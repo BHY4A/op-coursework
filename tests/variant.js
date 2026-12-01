@@ -21,6 +21,25 @@ try {
   if (!layout.includes('<path') || /NaN|Infinity/.test(layout)) fail('не построена компоновка для записки');
   const frame = ctx.DRWFRAME.frameLayout(R, P, T);
   if (Math.abs(frame.raise + frame.tm + frame.Hm - frame.tr - frame.Hin) > 0.01) fail('оси двигателя и редуктора не совпадают по высоте');
+  // Check for a gap under each flange bolt head and washer on a horizontal split.
+  if (P.task === 3 || P.task === 6) {
+    const housing = ctx.M3D.housing3d(R, P, T);
+    for (const item of housing.extra.filter(it => /^(bolt_M|washer_)/.test(it.file))) {
+      const part = housing.parts.find(p => p.file === item.file);
+      const head = part.kind === 'bolt';
+      const radius = (head ? part.geom.s : part.geom.D) / 2 - 0.2;
+      const ops = head ? housing.coverOps : housing.baseOps;
+      const [x, y, z] = item.pos;
+      for (let j = 0; j < 24; j++) {
+        const angle = j * Math.PI / 12;
+        const point = [x + radius * Math.cos(angle), y + radius * Math.sin(angle), z + (head ? -0.1 : 0.1)];
+        if (!ctx.M3D.inOps(ops, point)) {
+          fail('Нет опоры под ' + item.file + ' у ' + item.pos.join(', '));
+          break;
+        }
+      }
+    }
+  }
   if (P.task === 3) {
     const [worm, wheel] = model.shafts;
     const dot = worm.ax.reduce((sum, x, i) => sum + x * wheel.ax[i], 0);

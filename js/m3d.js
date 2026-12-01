@@ -253,7 +253,7 @@
       }
       return 250;
     };
-    const boltHoleOps = [];
+    const boltHoleOps = [], upperSeats = [], lowerSeats = [];
     const flBolt = (d, pts, key) => {
       if (!pts.length) return null;
       const [sk, kk, m] = hexOf(d), tw = +(0.25 * d).toFixed(1), Dw = +(1.75 * d).toFixed(1);
@@ -264,6 +264,11 @@
         const rr = Math.max(Dw, sk * 1.16) / 2 + 0.5;
         const dn = reach(solidB, q, rr, us - tf, -1), upw = reach(solidC, q, rr, us + tf, 1);
         const lo = us - tf - dn, hi = us + tf + upw, t = hi - lo;
+        // A curved bearing boss only touches the edge of the head/washer.
+        // Extend the flange to form a flat annular seat at the calculated height.
+        const seat = () => [circL(q[0], q[1], rr), circL(q[0], q[1], (d + 1) / 2)];
+        if (upw > 0) upperSeats.push(slab('бобышка под головку болта', us + tf - 1, hi, seat()));
+        if (dn > 0) lowerSeats.push(slab('бобышка под шайбу', lo, us - tf + 1, seat()));
         const L = lenUp(t + tw + m + 2.5 * (d <= 10 ? 1.5 : 1.75));
         const fb_ = stdPart(`bolt_M${d}x${L}`, `Болт М${d}×${L} ГОСТ 7798-70`, 'bolt', { d, L, s: sk, k: kk });
         extra.push({ file: fb_, pos: W(q[0], q[1], hi).map(r2), axes: axesFor(down) });
@@ -357,8 +362,8 @@
       if (D) { dip = dipstickBuild(D); dip.parts.forEach(p => { if (!parts.some(q => q.id === p.id)) parts.push(p); }); dip.items.forEach(it => extra.push(it)); coverOps.push(dip.boss, dip.hole); }
     }
     const insertBefore = (arr, add) => { const k = arr.findIndex(o => o.n === 'срез по разъёму'); arr.splice(k, 0, ...add); return arr; };
-    insertBefore(baseOps, (lan ? [lan.pad].concat(lan.cuts) : []).concat(holeOps, plugOps, boltHoleOps));
-    insertBefore(coverOps, holeOps.concat(boltHoleOps));
+    insertBefore(baseOps, (lan ? [lan.pad].concat(lan.cuts) : []).concat(lowerSeats, holeOps, plugOps, boltHoleOps));
+    insertBefore(coverOps, upperSeats.concat(holeOps, boltHoleOps));
     const lid = hatchLid({ base, can, nw, W, nDir: PL.n, rect: hatch, top: zTop + 5 });
     coverOps.push(lid.holeOp); lid.parts.forEach(p => { if (!parts.some(q => q.id === p.id)) parts.push(p); }); lid.items.forEach(it => extra.push(it));
     const fasteners = { b2: f2, b3: f3, pins: { d: 8, L: pinL, n: G.pins.length }, screws: { d: dks, L: scrL, n: nScr }, plug, plugAt, lid: { d: lid.d, L: lid.L, n: lid.n }, lantern: lan ? lan.fast : null, lanternAt: lan ? lan.at : (dip ? dip.at : null), vent: lid.vent };
