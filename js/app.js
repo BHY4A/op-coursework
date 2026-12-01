@@ -971,6 +971,7 @@
         ${kompasCatalog(K)}
         <h2>3. Проверка 3D-модели</h2>
         ${kompasCheck(K)}
+        <details class="adv" id="model-view"><summary>Предпросмотр деталей и разрезы</summary><div class="in"></div></details>
         <h2>4. Файлы</h2>
         <div class="files"><div class="files-head"><h3>Макросы и файлы для КОМПАС-3D</h3><button class="btn primary" id="kz">${dlIcon()} Скачать всё (.zip)</button></div>
           <div class="file-row builder-row"><span><b>${esc(exeName())}</b><small>KOMPAS Build со всеми макросами, вариантом и настройками внутри: запускается сам, без папки с файлами. Python, pywin32 и Pillow уже внутри, КОМПАС работает в фоне (≈18 МБ, Windows 10/11 x64). Нужен КОМПАС-3D v25 — подойдёт бесплатная <a href="${EDU_URL}" target="_blank" rel="noopener">Учебная версия</a></small></span><button class="btn sm" id="kb" aria-label="Скачать ${esc(exeName())}" title="Скачать">${dlIcon()}</button></div>
@@ -1007,6 +1008,20 @@
         ${hints}
         ${dbgOn() ? debugPanel() : ''}
       </div></article>`;
+    const preview = main.querySelector('#model-view');
+    preview.ontoggle = () => {
+      if (!preview.open || preview.querySelector('canvas')) return;
+      const key = S.P.task + '-' + S.P.v, settings = S.T.modelCuts || {};
+      const model = K.model3d(S.R, S.P, S.T, K.specs(S.R,S.P,S.T)[0]);
+      const exported = K.data(S.R,S.P,S.T);
+      const enabled = new Set(exported.parts.map(p=>p.file));
+      window.MODEL_VIEW.bind(preview.querySelector('.in'), {task:S.P.task, parts:model.parts.filter(p=>enabled.has(p.file)), asm:{items:exported.asm.off ? [] : model.asm.items.filter(it=>enabled.has(it.file))}}, settings[key] || {}, (id,cut)=>{
+        const cuts = Object.assign({}, settings[key]);
+        if (cut) cuts[id]=cut; else delete cuts[id];
+        S.T.modelCuts=Object.assign({},settings,{[key]:cuts});
+        saveT(); renderKompas(main,window.scrollY);
+      });
+    };
     bindDebug(main);
     $$('[data-koff]', main).forEach(cb => cb.onchange = () => {
       const k = cb.dataset.koff; S.T.koff = Object.assign({}, S.T.koff || {});

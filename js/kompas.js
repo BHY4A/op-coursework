@@ -260,7 +260,7 @@
     const sf = ['A4', 'A3', 'A2', 'A1', 'A0'].includes((T || {}).sheetFmt) ? T.sheetFmt : 'A1';   // формат листов чертежей
     const DEFV = root.DRWCORE ? root.DRWCORE.opts.VIEWS_DEF : { vo: {}, sb: {} }, tv = (T || {}).views || {};
     const vw = { vo: Object.assign({}, DEFV.vo, tv.vo || {}), sb: Object.assign({}, DEFV.sb, tv.sb || {}) };   // какие виды строить
-    const key = JSON.stringify({ c: codeOf(P, T || {}), s: (T || {}).student, t: (T || {}).teacher, nd, wf, su, vw, sf, detailFmt: (T || {}).sheetFmt || null });   // основная надпись в геометрию листов не входит — её поля кэш не сбрасывают
+    const key = JSON.stringify({ c: codeOf(P, T || {}), s: (T || {}).student, t: (T || {}).teacher, nd, wf, su, vw, sf, cuts: T?.modelCuts, cutOff: T?.modelCuts ? T.koff : undefined, detailFmt: (T || {}).sheetFmt || null });   // основная надпись в геометрию листов не входит — её поля кэш не сбрасывают
     const c = SHEETS.get(R); if (c && c.key === key) return c.v;
     // флаг действует только пока строятся листы (между шагами генератора — снят, чтобы не задеть рисунки записки)
     const on = () => { if (root.DRWCORE) Object.assign(root.DRWCORE.opts, { fmt: sf, noDims: nd, wormFa: wf, scaleUniform: su, views: vw }); }, off = () => { if (root.DRWCORE) Object.assign(root.DRWCORE.opts, { fmt: 'A1', noDims: false, wormFa: '3675', scaleUniform: false, views: JSON.parse(JSON.stringify(DEFV)) }); };
@@ -329,6 +329,14 @@
         });
       } catch (e) { console.error(e); }
       det.forEach(d => out.push(d));
+      const cuts = T?.modelCuts?.[P.task + '-' + P.v];
+      if (cuts && root.MODEL_VIEW) {
+        const M = model3d(R, P, T, sp);
+        for (const part of M.parts.filter(p => cuts[p.id] && root.MODEL_VIEW.operations(p) && !offSet(T).has('p:'+p.id))) {
+          const sheet = root.MODEL_VIEW.section(part, cuts[part.id]);
+          if (sheet) out.push(sheet);
+        }
+      }
       SHEETS.set(R, { key, v: { list: out, formats } });
       off();
       return { list: out, formats };

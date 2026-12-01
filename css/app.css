@@ -213,3 +213,4 @@ svg.fg g[data-tip]:hover .bx2, svg.fg g[data-tip]:hover .bx, svg.fg rect[data-ti
 /* KOMPAS Build — первая строка списка файлов: выделена, чтобы её не пропустили */
 .file-row.builder-row { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .file-row.builder-row b { color: var(--accent); }
+ #model-view canvas {display:block;width:100%;max-width:720px;height:auto;background:#edf2f4;margin:12px auto;touch-action:none;cursor:grab} #model-view input[type=number]{width:8em}
