@@ -133,9 +133,10 @@
   function bind(host, model, stored, apply) {
     if (!model.parts.length) return;
     host.innerHTML =
-      '<label>Деталь <select></select></label> <label>Плоскость <select><option>X</option><option>Y</option><option>Z</option></select></label> <label>Координата, мм <input type="number" step="any"></label><canvas width="720" height="340" aria-label="Объёмный вид детали"></canvas><p></p><button class="btn sm" type="button">Добавить разрез в альбом</button> <button class="btn sm" type="button">Убрать разрез</button>';
+      '<label>Деталь <select></select></label> <label>Плоскость <select><option>X</option><option>Y</option><option>Z</option></select></label> <label>Координата, мм <input type="number" step="any"></label> <label><input type="checkbox" checked> Отсечь переднюю часть</label><canvas width="720" height="340" aria-label="Объёмный вид детали"></canvas><p></p><button class="btn sm" type="button">Добавить разрез в альбом</button> <button class="btn sm" type="button">Убрать разрез</button>';
     const [parts, axis] = host.querySelectorAll('select'),
       pos = host.querySelector('input'),
+      clip = host.querySelector('[type=checkbox]'),
       canvas = host.querySelector('canvas'),
       ctx = canvas.getContext('2d'),
       note = host.querySelector('p'),
@@ -163,6 +164,7 @@
         cut = Number(pos.value);
       const pts = voxels.map((p) => ({ p, q: project(p.local) })).sort((a, b) => a.q[2] - b.q[2]);
       for (const { p, q } of pts) {
+        if (canCut && clip.checked && p.world[n] > cut + p.step / 2) continue;
         ctx.fillStyle =
           canCut && Math.abs(p.world[n] - cut) < p.step / 1.6
             ? '#cc682b'
@@ -179,7 +181,7 @@
       const valid = canCut && pos.value !== '' && Number(pos.value) > b[n] && Number(pos.value) < b[n + 3];
       add.disabled = !valid;
       del.disabled = !stored[part.id];
-      pos.disabled = axis.disabled = !canCut;
+      pos.disabled = axis.disabled = clip.disabled = !canCut;
       note.textContent = canCut
         ? 'Перетащите для вращения. Оранжевым отмечена секущая плоскость.'
         : 'Упрощённый объёмный вид. Перетащите для вращения.';
@@ -234,6 +236,7 @@
         plane(false);
       }
     }
+    clip.onchange = draw;
     parts.onchange = select;
     axis.onchange = () => plane(true);
     pos.oninput = () => plane(false);
