@@ -46,6 +46,37 @@ try {
     if (output.ax[1] !== 1 || !/звёздочк/.test(output.segs[0].name)) fail('выход тихоходного вала должен быть направлен вниз');
   }
   const S = K.sheets(R, P, T);
+  // Check exported placements (modelCheck runs before conversion to KOMPAS coordinates).
+  const files = K.files(R, P, T);
+  const exported = JSON.parse(files.find(f => f.path === 'params.json').gen());
+  const source = K.model3d(R, P, T);
+  const rotate = v => P.task === 1 ? v : [v[0], v[2], -v[1]];
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const world = (it, v) => {
+    const x = it.axes.slice(0, 3), y = it.axes.slice(3), z = cross(x, y);
+    return it.pos.map((p, k) => p + v[0]*x[k] + v[1]*y[k] + v[2]*z[k]);
+  };
+  source.asm.items.forEach((it, i) => {
+    const part = source.parts.find(p => p.file === it.file), dest = exported.asm.items[i];
+    if (!dest || dest.file !== it.file) return fail('export: ' + it.file);
+    for (const point of [[0,0,0], [1,0,0], [0,1,0], [0,0,1]]) {
+      const expected = rotate(world(it, point));
+      const actual = world(dest, part.kind === 'ops' ? rotate(point) : point);
+      if (expected.some((v, k) => Math.abs(v - actual[k]) > 1e-6)) return fail('export placement: ' + it.file);
+    }
+  });
+  for (const f of files.filter(f => f.path.endsWith('.dxf'))) {
+    const dxf = f.gen();
+    if (/NaN|Infinity|undefined/.test(dxf)) fail('invalid DXF: ' + f.path);
+    const part = exported.parts.find(p => f.path === 'DXF/' + p.id + '.dxf');
+    if (part.kind === 'wormwheel') {
+      const radii = Array.from(dxf.matchAll(/0\nCIRCLE\n8\nCONTOUR\n10\n[^\n]+\n20\n[^\n]+\n30\n0\n40\n([^\n]+)/g), m => Number(m[1]));
+      if (Math.abs(2 * Math.max(...radii) - part.geom.daM) > 0.001) fail('DXF daM: ' + f.path);
+    }
+  }
+  if (exported.check.error || exported.check.clashes || exported.check.drawingMismatch) {
+    fail('3D: ' + (exported.check.error || exported.check.lines.filter(s => s.startsWith('!!')).join(', ')));
+  }
   const ids = S.list.map(d => d.id);
   const wheels = S.list.filter(d => /^(koleso_|zvezdochka)/.test(d.id));
   for (const d of wheels) {

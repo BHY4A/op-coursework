@@ -217,10 +217,19 @@
   }
   function dxfWheel(pd) {
     const g = pd.geom, d = new Dxf();
-    const ra = (g.da || g.dae || g.De) / 2, rb = g.dbore / 2, rh = g.dst / 2, hb = (g.b || 20) / 2, hl = g.lst / 2, he = (g.e || hb * 2) / 2;
-    const rr = Math.max(rh + 2, (g.df || g.dfe || ra * 1.8) / 2 - (g.d0 || 6));
-    const pts = [[-hl, rb], [hl, rb], [hl, rh], [he, rh], [he, rr], [hb, rr], [hb, ra], [-hb, ra], [-hb, rr], [-he, rr], [-he, rh], [-hl, rh]];
-    d.poly(pts); d.poly(pts.map(([x, y]) => [x, -y]));
+    const profile = root.DRAWINGS.wheelProfile(g, pd.kind);
+    const { rb, rh, rmax: ra, kb, cb } = profile;
+    const center = (profile.x0 + profile.x1) / 2;
+    const hl = (profile.x1 - profile.x0) / 2;
+    for (const piece of profile.pieces) {
+      const top = piece.map(([x, y]) => [x - center, y]);
+      d.poly(top);
+      d.poly(top.map(([x, y]) => {
+        if (y === rb + kb) return [x, -rb];
+        if (Math.abs(y - (rb + kb + cb)) < 1e-9) return [x, -rb - cb];
+        return [x, -y];
+      }));
+    }
     d.line(-hl - 8, 0, hl + 8, 0, 'AXIS');
     // вид слева: окружности
     const cx = hl + ra + 30;
@@ -519,7 +528,15 @@
       return q;
     };
     M.parts = M.parts.map(p => p.kind === 'ops' ? Object.assign({}, p, { geom: Object.assign({}, p.geom, { ops: p.geom.ops.map(rotOp) }) }) : p);
-    M.asm = Object.assign({}, M.asm, { items: M.asm.items.map(it => Object.assign({}, it, { pos: rot(it.pos), axes: rot(it.axes.slice(0, 3)).concat(rot(it.axes.slice(3))) })) });
+    const rotatedParts = new Set(M.parts.filter(p => p.kind === 'ops').map(p => p.file));
+    M.asm = Object.assign({}, M.asm, { items: M.asm.items.map(it => {
+      const x = it.axes.slice(0, 3), y = it.axes.slice(3);
+      // Local ops have already been rotated. Their new Y corresponds to the old local Z.
+      const localY = rotatedParts.has(it.file)
+        ? [x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]]
+        : y;
+      return Object.assign({}, it, { pos: rot(it.pos), axes: rot(x).concat(rot(localY)) });
+    }) });
     return M;
   }
   /* проверка модели до выгрузки: пересечения деталей сборки и соответствие чертежам (результат — в журнал макроса и на сайт) */
