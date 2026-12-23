@@ -126,6 +126,11 @@
       const inner = pl.map(q => { const v1 = q.a[c], v2 = q.b[c]; return { lo: Math.min(v1, v2), hi: Math.max(v1, v2), q }; });
       const beyondHi = inner.filter(q => q.lo >= cav0[hi] - 1), beyondLo = inner.filter(q => q.hi <= cav0[lo] + 1);
       s.cartridge = (beyondHi.length === inner.length && inner.length > 0) ? 'hi' : (beyondLo.length === inner.length && inner.length > 0) ? 'lo' : '';
+      // Оба подшипника консольной конической шестерни находятся в одном
+      // стакане независимо от того, пересекает ли его расчётный зазор колеса.
+      if (R.task === 1 && s.horiz && inner.length && s.segs.some(q => q.gear && q.gear.kind === 'bevel')) {
+        s.cartridge = s.d[0] > 0 ? 'hi' : 'lo';
+      }
       s.inner = inner;
       if (s.cartridge || inner.length < 2) return;
       const sorted = inner.slice().sort((a, b) => a.lo - b.lo);
@@ -134,9 +139,15 @@
       const rMax = Math.max(...s.segs.map(g => g.r)) * k + G;
       cavs.push(c === 0 ? { x1: s.wlo, x2: s.whi, y1: ax - rMax, y2: ax + rMax } : { y1: s.wlo, y2: s.whi, x1: ax - rMax, x2: ax + rMax });
     });
-    // стенки шире полости на δ; для параллельных валов (задания 3, 6) полость — прямоугольник, у вала-шестерни (задание 1) — ступенчатая
-    let cav = cavs.reduce((a, b) => union(a, b), null);
-    if (R.task !== 1) { cavs.length = 0; cavs.push(Object.assign({}, cav)); }
+    // У коробчатого корпуса общая полость обеих ступеней. Стакан входного
+    // вала — отдельный местный прилив, поэтому габарит фланца в неё не входит.
+    const cav = cavs.reduce((a, b) => union(a, b), null);
+    if (R.task === 1) inPlane.filter(s => s.horiz && s.cartridge).forEach(s => {
+      const r = (s.b ? s.b.D / 2 : s.segs[0].r + 15) * k + Dl * 0.2;
+      cav.y2 = Math.max(cav.y2, s.o[1] + r);
+    });
+    cavs.length = 0;
+    cavs.push(Object.assign({}, cav));
     const RS = new RectSet();
     cavs.forEach(cv => RS.add({ x1: cv.x1 - Dl, y1: cv.y1 - Dl, x2: cv.x2 + Dl, y2: cv.y2 + Dl }));
     cavs.forEach(cv => RS.sub(cv));
@@ -158,13 +169,17 @@
       if (s.cartridge) {
         const qs = s.inner;
         const far = s.cartridge === 'hi' ? Math.max(...qs.map(q => q.hi)) + coverDepth : Math.min(...qs.map(q => q.lo)) - coverDepth;
-        const near = cavAlong(s, s.cartridge === 'hi' ? 1 : -1);
+        const wall = cavAlong(s, s.cartridge === 'hi' ? 1 : -1);
+        // Внутреннее кольцо и наружная обойма должны помещаться на всей ширине
+        // посадки, в том числе когда зазор колеса чуть выступает за начало опоры.
+        const near = R.task !== 1 ? wall : s.cartridge === 'hi'
+          ? Math.min(wall, ...qs.map(q => q.lo)) : Math.max(wall, ...qs.map(q => q.hi));
         const t1 = Math.min(near, far), t2 = Math.max(near, far);
         const tube = c === 0 ? { x1: t1, x2: t2, y1: ax - D - Dl * 1.2, y2: ax + D + Dl * 1.2 } : { y1: t1, y2: t2, x1: ax - D - Dl * 1.2, x2: ax + D + Dl * 1.2 };
         RS.add(tube);
         const fl = c === 0 ? { x1: s.cartridge === 'hi' ? far - flT : far, x2: s.cartridge === 'hi' ? far : far + flT, y1: ax - bossR, y2: ax + bossR } : { y1: s.cartridge === 'hi' ? far - flT : far, y2: s.cartridge === 'hi' ? far : far + flT, x1: ax - bossR, x2: ax + bossR };
         RS.add(fl); s.tubeFl = fl;
-        bores.push(c === 0 ? { x1: t1 - Dl * 2, x2: t2 + 0.01, y1: ax - D, y2: ax + D } : { y1: t1 - Dl * 2, y2: t2 + 0.01, x1: ax - D, x2: ax + D });
+        bores.push(c === 0 ? { c, x1: t1 - Dl * 2, x2: t2 + 0.01, y1: ax - D, y2: ax + D } : { c, y1: t1 - Dl * 2, y2: t2 + 0.01, x1: ax - D, x2: ax + D });
         const outerQ = s.cartridge === 'hi' ? qs.reduce((a, b) => a.hi > b.hi ? a : b) : qs.reduce((a, b) => a.lo < b.lo ? a : b);
         covers.push({ s, q: outerQ.q.p, face: far, dir: s.cartridge === 'hi' ? 1 : -1, D, bossR });
         s.tube = tube;
@@ -197,12 +212,77 @@
     pend.forEach(({ s, q, c, ax, D, bossR, outerSide, face, face0, wallIn }) => {
       const t1 = Math.min(face, wallIn), t2 = Math.max(face, wallIn);
       const bossRect = c === 0 ? { x1: t1, x2: t2, y1: ax - bossR, y2: ax + bossR } : { y1: t1, y2: t2, x1: ax - bossR, x2: ax + bossR };
-      RS.add(bossRect);
-      bosses.push({ s, rect: bossRect, ax, c, D, bossR, wallIn, face });
-      bores.push(c === 0 ? { x1: t1 - 1, x2: t2 + 1, y1: ax - D, y2: ax + D } : { y1: t1 - 1, y2: t2 + 1, x1: ax - D, x2: ax + D });
+      // Длинная внутренняя опора верхнего подшипника: вблизи венца
+      // оставляем только стенку расточки, а под резьбу крышки — широкий пояс.
+      const shoulder = R.task === 1 && c === 1 && outerSide > 0 && t2 - t1 > (3.25 * dks + 2 * del) * k
+        ? { y: t2 - 3.25 * dks * k, r: D + Dl } : null;
+      if (shoulder) {
+        RS.add({ ...bossRect, y1: shoulder.y });
+        RS.add({ x1: ax - shoulder.r, x2: ax + shoulder.r, y1: t1, y2: shoulder.y });
+        // На малом межосевом расстоянии оставляем выборку под венец
+        // со стороны соседнего вала, сохраняя сплошную посадку подшипника.
+        const cone = wheelsIn.find(w => w.kind === 'bevel' && w.bb.x1 > ax + D && w.bb.x1 < ax + shoulder.r + k);
+        if (cone) {
+          const x = Math.max(ax + D + 1.5 * k, cone.bb.x1 - k);
+          if (x < ax + shoulder.r) {
+            shoulder.relief = { x1: x, x2: ax + shoulder.r + k, y1: t1, y2: Math.min(shoulder.y, cone.bb.y2 + k) };
+            RS.sub(shoulder.relief);
+          }
+        }
+      } else RS.add(bossRect);
+      bosses.push({ s, rect: bossRect, ax, c, D, bossR, wallIn, face, shoulder });
+      bores.push(c === 0 ? { c, x1: t1 - 1, x2: t2 + 1, y1: ax - D, y2: ax + D } : { c, y1: t1 - 1, y2: t2 + 1, x1: ax - D, x2: ax + D });
       covers.push({ s, q: q.q.p, face, dir: outerSide, D, bossR, ext: Math.abs(face - face0) / k });
     });
     bores.forEach(b => RS.sub(b));
+    if (opt.geo) {
+      const { hatch, bolts, holes, ys, tf, screws } = opt.geo;
+      if (hatch) {
+        const { x1, x2, z1, z2, y } = hatch;
+        if (z1 <= 0 && z2 >= 0) {
+          RS.add({ x1: (x1 - 12) * k, x2: (x2 + 12) * k, y1: y * k - Dl, y2: (y + 5) * k });
+          RS.sub({ x1: x1 * k, x2: x2 * k, y1: y * k - Dl, y2: (y + 5) * k });
+        } else if (z1 > 0) sh.rect((x1 - 12) * k, y * k, (x2 + 12) * k, (y + 5) * k);
+      }
+      // Стяжной болт в плоскости разреза. Ствол и гайка остаются без штриховки.
+      if (bolts) for (const [x, z] of holes) {
+        if (Math.abs(z) > 0.1) continue;
+        const { d, L, hex: [s, h, m] } = bolts, u = ys + tf, v = ys - tf, t = d / 4;
+        const P = (dx, y) => [(x + dx) * k, y * k];
+        const r = s / Math.sqrt(3);
+        const hex = (y, H) => {
+          sh.rect(...P(-r, y), ...P(r, y + H));
+          for (const sg of [-1, 1]) sh.line(...P(sg * r / 2, y), ...P(sg * r / 2, y + H), 2);
+        };
+        RS.sub({ x1: (x - d / 2) * k, x2: (x + d / 2) * k, y1: v * k, y2: u * k });
+        hex(u, h);
+        sh.rect(...P(-0.875 * d, v - t), ...P(0.875 * d, v));
+        hex(v - t - m, m);
+        sh.rect(...P(-d / 2, u - L), ...P(d / 2, v - t - m));
+        sh.line(...P(0, u - L - 4), ...P(0, u + h + 4), 3);
+        items.push({ kind: 'boltSet', d, L, pt: P(0, u + h / 2) });
+      }
+      // В плоскости разреза стержни винтов занимают место материала прилива.
+      // У винтов за плоскостью видны только выступающие головки.
+      covers.forEach((cv, i) => {
+        const { g, out } = opt.geo.covers[i], { D, Df, n, phi, tf } = g;
+        cv.geom = g;
+        cv.heads = [];
+        for (let j = 0; j < n; j++) {
+          const a = (phi ?? Math.PI / n) + 2 * Math.PI * j / n, rb = (D + Df) / 4;
+          const z = rb * (cv.s.horiz ? Math.sin(a) : Math.cos(a));
+          if (z < -0.01) continue;
+          const r = rb * (cv.s.horiz ? Math.cos(a) : -out[1] * Math.sin(a));
+          cv.heads.push({ r, section: z < 0.01 });
+          if (z >= 0.01) continue;
+          const u = cv.face, v = u - cv.dir * (screws.L - tf) * k;
+          const p = cv.s.o[cv.s.horiz ? 1 : 0] + r * k, h = screws.d * k / 2;
+          RS.sub(cv.s.horiz
+            ? { x1: Math.min(u, v), x2: Math.max(u, v), y1: p - h, y2: p + h }
+            : { y1: Math.min(u, v), y2: Math.max(u, v), x1: p - h, x2: p + h });
+        }
+      });
+    }
     const hs = RS.solve();
     // штриховка корпуса
     const hatchOf = (st) => ({ ang: st.ang, step: st.step });
@@ -274,7 +354,16 @@
       });
       const last = s.segs[s.segs.length - 1], L = last.x1;
       { const a = P(L, -(last.r - last.cR)), b = P(L, last.r - last.cR); sh.line(a[0], a[1], b[0], b[1], 1); }
-      { const a = P(-6, 0), b = P(L + 6, 0); sh.line(a[0], a[1], b[0], b[1], 3); }
+      {
+        let lo = 0, hi = L;
+        // Линия оси продолжается до наружной поверхности глухой крышки,
+        // даже если торец вала находится глубоко внутри коробки.
+        if (opt.geo) covers.filter(q => q.s === s).forEach(q => {
+          const c = s.horiz ? 0 : 1, end = ((q.face - s.o[c]) / k + q.dir * q.geom.tf) / s.d[c];
+          lo = Math.min(lo, end); hi = Math.max(hi, end);
+        });
+        sh.line(...P(lo - 6, 0), ...P(hi + 6, 0), 3);
+      }
       items.push({ kind: 'shaft', s, pt: P(s.segs.reduce((a, g) => (g.role === 'free' || g.role === 'collar') && g.l > a.l ? g : a, s.segs[0]).x0 + 3, s.segs[0].r * 0.4) });
       // подшипники, втулки
       s.places.forEach(pl => {
@@ -378,8 +467,58 @@
       const dirL = Math.sign(s.horiz ? outSide * s.d[0] : outSide * s.d[1]);
       const xFace = bOut + dirL * (coverDepth / k + (cv.ext || 0));
       const Dh = (b.D || 60) / 2, Rk = cv.bossR / k;
-      const tF = 9, rIn = through ? (sealSeg.r + 1) : 0;
+      const tF = cv.geom ? cv.geom.tf : 9, rIn = through ? (sealSeg.r + 1) : 0;
       const seal = through ? root.MECH.seal(sealSeg.d) : null;
+      if (cv.geom) {
+        const { Df, ls } = cv.geom, { d, L, hex: [size, height] } = opt.geo.screws;
+        const Q = (x, y) => P(xFace + dirL * x, y);
+        const hset = hatchSeq[hs_i++ % hatchSeq.length], body = new RectSet();
+        const rc = Dh - Math.max(5, 0.16 * Dh), rf = Df / 2;
+        // Сплошное дно глухой крышки, полый поясок до наружного кольца.
+        body.add({ x1: 0, x2: tF, y1: -rf, y2: rf })
+          .add({ x1: -ls, x2: 0, y1: -Dh, y2: Dh })
+          .sub({ x1: -ls, x2: -3, y1: -rc, y2: rc });
+        if (seal) {
+          body.sub({ x1: -3, x2: tF, y1: -rIn, y2: rIn });
+          body.sub({ x1: tF - seal.h, x2: tF, y1: -seal.D / 2, y2: seal.D / 2 });
+          for (const sign of [-1, 1]) {
+            const a = Q(tF - seal.h, sign * sealSeg.r), b = Q(tF, sign * seal.D / 2);
+            sh.rect(...a, ...b).line(...a, ...b, 2).line(a[0], b[1], b[0], a[1], 2);
+          }
+          items.push({ kind: 'seal', s, pt: Q(tF - seal.h / 2, (sealSeg.r + seal.D / 2) / 2) });
+        }
+        for (const { r, section } of cv.heads) {
+          const w = size / Math.sqrt(3);
+          // Проекция головки заднего ряда может быть частично закрыта валом.
+          const hide = through && !section ? sealSeg.r : 0;
+          if (Math.abs(r) + w <= hide) continue;
+          const lo = hide && r > 0 ? Math.max(r - w, hide) : r - w;
+          const hi = hide && r < 0 ? Math.min(r + w, -hide) : r + w;
+          sh.rect(...Q(tF, lo), ...Q(tF + height, hi));
+          for (const sg of [-1, 1]) {
+            const u = r + sg * w / 2;
+            if (u > lo + 0.5 && u < hi - 0.5) sh.line(...Q(tF, u), ...Q(tF + height, u), 2);
+          }
+          if (section) {
+            body.sub({ x1: 0, x2: tF, y1: r - d / 2, y2: r + d / 2 });
+            sh.line(...Q(tF - L - 3, r), ...Q(tF + height + 3, r), 3);
+            for (const sg of [-1, 1]) sh.line(...Q(tF - L, r + sg * 0.37 * d), ...Q(0, r + sg * 0.37 * d), 2);
+          }
+          if (!items.some(q => q.kind === 'screw')) items.push({ kind: 'screw', s, pt: Q(tF + height / 2, r) });
+        }
+        const shape = body.solve();
+        shape.edges.forEach(([a, b, c, e]) => sh.line(...Q(a, b), ...Q(c, e)));
+        shape.rects.forEach(({ x1, x2, y1, y2 }) => sh.hatch([[Q(x1, y1), Q(x2, y1), Q(x2, y2), Q(x1, y2)]], hset));
+        for (const sign of [-1, 1]) {
+          const b = cv.heads.find(q => q.section && q.r * sign > 0);
+          if (b) sh.line(...Q(0.8, sign * Dh), ...Q(0.8, b.r - sign * d / 2), 2)
+            .line(...Q(0.8, b.r + sign * d / 2), ...Q(0.8, sign * rf), 2);
+          else sh.line(...Q(0.8, sign * Dh), ...Q(0.8, sign * rf), 2);
+        }
+        items.push({ kind: through ? 'coverT' : 'coverB', s, pt: Q(tF / 2, through ? Dh : Dh / 2) });
+        items.push({ kind: 'shim', s, pt: Q(0.4, rf - 3) });
+        return;
+      }
       // фланец
       const fl = [[xFace, rIn], [xFace + dirL * tF, rIn], [xFace + dirL * tF, Rk], [xFace, Rk]];
       // центрирующий поясок до подшипника
@@ -826,6 +965,7 @@
       const across = (x, r, txt, xa, xb) => {
         const xs = [x]; if (xa !== undefined) [0.3, 0.7, 0.4, 0.6, 0.15, 0.85, 0.25, 0.75].forEach(f => xs.push(xa + (xb - xa) * f)); else [1.5, -1.5, 3, -3].forEach(d => xs.push(x + d));
         const opts = [];
+        if (task === 1 && xa !== undefined) [0.1,0.2,0.35,0.45,0.55,0.65,0.8,0.9].forEach(t => xs.push(xa + (xb - xa) * t));
         for (const xx of xs) {
           const p1 = s.P(xx, -r), p2 = s.P(xx, r);
           // размерная линия — через сам диаметр (fixed: без отодвигания вдоль оси — иначе размер «уплывает» от поверхности на длинных выносных линиях)
@@ -839,12 +979,20 @@
       const gearAt = s.segs.filter(g => g.gear || g.role === 'gear' || g.role === 'hub');
       s.places.forEach(pl => {
         const b = s.b || {};
+        // На одинаковых опорах одного вала размер посадки наносят один раз.
+        if (task === 1 && part === 'fits' && pl !== s.places[s.places.length - 1]) return;
         across((pl.a + pl.b) / 2, pl.seg.r, `⌀${nf(pl.seg.d, 0)}k6`, pl.a, pl.b);
         const xo = pl.left ? pl.a - 3 : pl.b + 3;
         // крышка подшипника есть со стороны, где за подшипником нет зубчатого венца/ступицы и других подшипников (консольная шестерня — без крышки)
         const outer = pl.left ? !s.places.some(q => q !== pl && q.a < pl.a) && !gearAt.some(g => g.x1 <= pl.a + 0.5) : !s.places.some(q => q !== pl && q.b > pl.b) && !gearAt.some(g => g.x0 >= pl.b - 0.5);
         if (b.D) {
-          if (outer) { across(xo, b.D / 2, `⌀${nf(b.D, 0)}H7/h8`); across((pl.a + pl.b) / 2, b.D / 2, `⌀${nf(b.D, 0)}H7`, pl.a, pl.b); }
+          if (outer) {
+            if (task === 1) {
+              const edge = pl.left ? pl.a : pl.b, step = pl.left ? -1 : 1;
+              across(edge + step * 4, b.D / 2, `⌀${nf(b.D, 0)}H7/h8`, edge, edge + step * 8);
+            } else across(xo, b.D / 2, `⌀${nf(b.D, 0)}H7/h8`);
+            across((pl.a + pl.b) / 2, b.D / 2, `⌀${nf(b.D, 0)}H7`, pl.a, pl.b);
+          }
           else across(xo, b.D / 2, `⌀${nf(b.D, 0)}H7`);
         }
       });
@@ -855,7 +1003,8 @@
           // присоединительный размер: длина выходного конца
           const opts = [];
           [1, -1].forEach(sd => [9, 15, 22].forEach(o => { const p1 = s.P(g.x0, sd * g.r), p2 = s.P(g.x1, sd * g.r);
-            opts.push(s.horiz ? () => sh.dimH(p1[0], p1[1], p2[0], p2[1], p1[1] + sd * Math.sign(s.n2[1] || 1) * o, nf(g.l, 0)) : () => sh.dimV(p1[0], p1[1], p2[0], p2[1], p1[0] + sd * Math.sign(s.n2[0] || 1) * o, nf(g.l, 0))); }));
+            const edge = S.feetY !== undefined && Math.abs(p2[1] - S.feetY) < 0.6;
+            opts.push(s.horiz ? () => sh.dimH(p1[0], p1[1], p2[0], p2[1], p1[1] + sd * Math.sign(s.n2[1] || 1) * o, nf(g.l, 0)) : () => sh.dimV(p1[0], p1[1], p2[0], p2[1], p1[0] + sd * Math.sign(s.n2[0] || 1) * o, nf(g.l, 0), edge ? {noExt2:true} : {})); }));
           sh.attempt(opts);
         }
       });
@@ -942,7 +1091,7 @@
   }
 
   const VIEWS = {
-    1: { main: { u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1] }, top: true, extra: { u: [0, 0, 1], v: [0, 1, 0] } },
+    1: { main: { u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1] }, top: true },
     // по методичке (разд. 2.2): два вида редуктора, разрез — по основному виду; третий вид (extra) — если помещается
     // в том же масштабе (полнота проработки, без пустого поля): задание 1 — вид слева, 3 — вид сверху, 6 — вид слева.
     // задание 6: разрез по плоскости разъёма (основной) и над ним — вид вдоль валов (наблюдатель со стороны −X)
@@ -955,7 +1104,9 @@
   function asmSheet(R, P, T, spec, opt) {
     opt = opt || {};
     const A = asmData(R, P, T);
-    const V = VIEWS[R.task];
+    const V = R.task === 1 ? {
+      main: { u: [-1, 0, 0], v: [0, 1, 0], n: [0, 0, -1] }
+    } : VIEWS[R.task];
     const find = posFinder(spec);
     const notes = asmNotes(R, spec);
     // задание 3: корпус на разрезах — сечения 3D-модели (основание и крышка), чтобы чертёж и модель совпадали
@@ -1004,20 +1155,26 @@
     // hook(S) — после изображения и до размеров: позиции ставятся ближе к виду, наружные размеры — за ними
     // (линии-выноски позиций пересекают только выносные линии этих размеров, что допускает ГОСТ 2.109 п. 7.6)
     const mainSec = (k, hook) => {
-      const S = geo ? sectionView(A, R, V.main, k, { extra: [{ x1: geo.flR.x1 * k, x2: geo.flR.x2 * k, y1: (geo.ys - geo.tf) * k, y2: (geo.ys + geo.tf) * k }], split: geo.ys * k }) : sectionView(A, R, V.main, k, MS ? { model: MS.main } : {});
-      let feetDim = null;
+      const S = geo ? sectionView(A, R, VIEWS[1].main, k, { geo, extra: [{ x1: geo.flR.x1 * k, x2: geo.flR.x2 * k, y1: (geo.ys - geo.tf) * k, y2: (geo.ys + geo.tf) * k }], split: geo.ys * k }) : sectionView(A, R, V.main, k, MS ? { model: MS.main } : {});
       if (geo) {
         // лапы корпуса (за плоскостью разреза): видимый контур ниже стенок
         const x1 = (geo.xW1 - geo.K1) * k, x2 = (geo.xW2 + geo.K1) * k, yF = geo.yFeet * k, yT = (geo.yBot + geo.pF) * k;
         // нижние приливы и крышки подшипников закрывают лапы (они ближе к наблюдателю) — там линии не проводятся
         const gaps = geo.S.bosses.filter(b => b.c === 1 && b.face < b.wallIn).map(b => [(b.ax - b.bossR - 12) * k, (b.ax + b.bossR + 12) * k]);
         const hline = (xa, xb, y) => { let segs = [[xa, xb]]; gaps.forEach(([a, b]) => { segs = segs.flatMap(([p, q]) => (b <= p || a >= q) ? [[p, q]] : [[p, a], [b, q]].filter(([u, v]) => v - u > 0.3)); }); segs.forEach(([p, q]) => S.sh.line(p, y, q, y, 1)); };
-        S.sh.line(x1, yF, x2, yF, 1); hline(x1, geo.xW1 * k, yT); hline(geo.xW2 * k, x2, yT);
+        // Нижняя образующая дальней лапы прерывается у выступающего конца вала.
+        const out = S.inPlane.find(s=>!s.horiz && s.segs[0].role === 'out');
+        if (out) {
+          const end = out.segs[0], radius = (Math.abs(out.o[1] + end.x1 * k - yF) < 1 ? out.segs[1].r : end.r) * k;
+          S.sh.line(x1, yF, out.o[0] - radius, yF).line(out.o[0] + radius, yF, x2, yF);
+        } else S.sh.line(x1, yF, x2, yF, 1);
+        hline(x1, geo.xW1 * k, yT); hline(geo.xW2 * k, x2, yT);
         S.sh.line(x1, yF, x1, yT, 1).line(x2, yF, x2, yT, 1);
-        feetDim = () => S.sh.dimV(x1, yF, x1, geo.ys * k, Math.min(x1, S.sh.bbox(0).x1) - 12, nf(geo.ys - geo.yFeet, 0));
+        S.feetY = yF;
+        root.DRWA1.section(S);
       }
       if (hook) hook(S);
-      if (feetDim) feetDim();
+      if (geo && hook) return S;
       sectionDims(S, R, R.task, k, hook ? 'outer' : undefined);
       // установочные размеры: высоты осей над опорной плоскостью (вид-фасад) или отверстия в лапах (разрез в плане)
       axisHeights(S.sh, k, V.main.u, V.main.v, FEET, A.shafts);
@@ -1056,18 +1213,19 @@
       return S;
     };
     // все виды при масштабах k1 (основной) и k2 (неосновные); позиции — без повторов между видами
-    const build = (k1, k2) => {
+    const build = (k1, k2, compact) => {
       const used = new Set(), list = [], list2 = [], listE = [];
       const take = (items, arr) => items.forEach(it => { const p = find(it); if (p && !used.has(p)) { used.add(p); arr.push(Object.assign({ pos: p }, it)); } });
       const Nm = cr(V.main.u, V.main.v);
       const S = mainSec(k1, S => {
         const cutM = A.shafts.length ? dot(A.shafts[0].pos, Nm) : 0;
         accessories(S.sh, k1, F0, V.main.u, V.main.v, S.items, { cut: cutM });
-        extraFasteners(S.sh, k1, MF, V.main.u, V.main.v, S.items, { cut: cutM, draw: R.task === 3 });
+        if (!geo) extraFasteners(S.sh, k1, MF, V.main.u, V.main.v, S.items, { cut: cutM, draw: R.task === 3 });
         // посадки — до позиций: у выносок позиций вариантов больше, они обходят размеры
         sectionDims(S, R, R.task, k1, 'fits');
         take(S.items, list);
-        positions(S.sh, list);
+        if (geo) root.DRWA1.front(S, R, geo, list, k1, compact);
+        else positions(S.sh, list);
       });
       let G2 = null;
       const SBV = (C.opts.views && C.opts.views.sb) || {};
@@ -1076,13 +1234,14 @@
       else if (geo && root.DRWVERT) G2 = root.DRWVERT.topView(A, R, geo, k2);
       else if (V.second) { G2 = sectionView(A, R, V.second, k2, MS && MS.second ? { model: MS.second } : {}); sectionDims(G2, R, R.task, k2); }
       if (G2 && V.side) accessories(G2.sh, k2, F0, V.side.h, V.side.up, G2.items, {});
-      else if (G2 && geo) { accessories(G2.sh, k2, F0, [1, 0, 0], [0, 0, -1], G2.items, { lid: false }); extraFasteners(G2.sh, k2, MF, [1, 0, 0], [0, 0, -1], G2.items, { draw: false }); }
+      else if (G2 && geo) { accessories(G2.sh, k2, F0, [-1, 0, 0], [0, 0, 1], G2.items, { lid: false }); extraFasteners(G2.sh, k2, MF, [-1, 0, 0], [0, 0, 1], G2.items, { draw: false }); }
       else if (G2 && V.second) { const w = A.wheels.find(q => q.kind === 'wormwheel'); const N2 = cr(V.second.u, V.second.v); accessories(G2.sh, k2, F0, V.second.u, V.second.v, G2.items, { cut: w ? dot(w.pos, N2) : 0 }); const skip = new Set(S.items.filter(q => q.kind === 'boltSet').map(q => 'b' + q.d + 'x' + q.L)); extraFasteners(G2.sh, k2, MF, V.second.u, V.second.v, G2.items, { cut: w ? dot(w.pos, N2) : 0, hiddenFallback: true, skip }); }
       if (G2) take(G2.items, list2);
       const E = MX && V.extra && SBV.extra !== false ? modelView(A, R, MX, Fx, V.extra.u, V.extra.v, k2) : null;
       if (E) { take(E.items, listE); feetPlanDims(E.sh, k2, V.extra.u, V.extra.v, FEET, { draw: false }); }
       if (V.second && G2) { const w = A.wheels.find(q => q.kind === 'wormwheel'); if (w) { const bbm = S.sh.bbox(0); const x = dot(w.pos, V.main.u) * k1; S.sh.cutV(x, bbm.y1 - 2, bbm.y2 + 2, 'Б', 'r'); } }
-      if (G2) positions(G2.sh, list2);
+      if (G2 && geo) root.DRWA1.plan(G2.sh, list2);
+      else if (G2) positions(G2.sh, list2);
       if (E) positions(E.sh, listE);
       // надписи над неосновными видами: Б–Б и масштаб, если он отличается от масштаба основного вида
       const lab = (sh2, txt) => { if (!txt) return; const bb = sh2.bbox(0); sh2.text((bb.x1 + bb.x2) / 2, bb.y2 + 4, txt, { h: 7, anchor: 'cb' }); };
@@ -1091,6 +1250,7 @@
       if (E) lab(E.sh, kt2);
       return { S, G2, E, onlyE: listE.length > 0 };
     };
+    if (geo) return root.DRWA1.reducer(R, P, T, build, notes, geo);
     // Сначала пробуем 1:1 на выбранном формате. Уменьшаем второстепенные
     // виды отдельно, если пользователь разрешил разные масштабы.
     const plans = SC.flatMap(([k, kt]) => (C.opts.scaleUniform ? [[k, kt, k]]
@@ -1141,7 +1301,8 @@
   function asmNotes(R, spec) {
     const K = R.K || {};
     const last = R.task === 6 ? { T: K.TIII, n: K.nIII } : R.task === 3 ? { T: K.TII, n: K.nII } : { T: K.T2T || (R.K && R.K.T2T), n: K.n2T };
-    const u = R.task === 6 ? R.ub * R.ut : R.task === 3 ? R.g.uf : R.ured;
+    if (R.task === 1) Object.assign(last, root.DRWA1.actual(R));
+    const u = R.task === 6 ? R.ub * R.ut : R.task === 3 ? R.g.uf : last.u;
     const shim = (() => { let p = ''; spec.sections.forEach(sc => sc.items.forEach(it => { if (/прокладок/.test(it.name)) p = it.pos; })); return p; })();
     const req = ['1. *Размеры для справок.',
       '2. Плоскость разъёма покрыть тонким слоем герметика УТ-34 ГОСТ 24285-80 при окончательной сборке.',
@@ -1634,6 +1795,7 @@
     const model = asmData(R, P, T), views = VIEWS[R.task];
     const sections = [views.main, views.second].filter(Boolean).map(view => {
       const section = sectionView(model, R, view, 0.65);
+      if (R.task === 1) root.DRWA1.section(section);
       sectionDims(section, R, R.task, section.k);
       if (R.task === 3 && view === views.main) {
         const worm = model.shafts[0], wheel = model.shafts[1], k = section.k;

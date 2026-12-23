@@ -707,19 +707,31 @@
     const sXY = (name, z1, z2, loops, cut) => ({ n: name, base: 'XOY', a: r2(Math.min(z1, z2)), b: r2(Math.max(z1, z2)), loops, cut: !!cut });
     const sXZ = (name, y1, y2, loops, cut) => ({ n: name, base: 'XOZ', a: r2(Math.min(y1, y2)), b: r2(Math.max(y1, y2)), loops, cut: !!cut });
     const cyl = (name, ai, a1, a2, ctr, rr, cut) => { const b2 = BASE_OF_AXIS[ai], cc = CAN[b2]; return { n: name, base: b2, a: r2(Math.min(a1, a2)), b: r2(Math.max(a1, a2)), loops: [{ c: [r2(ctr[cc[0]]), r2(ctr[cc[1]]), r2(rr)] }], cut: !!cut }; };
-    // глубина полости (по Z) над каждой частью профиля — по колёсам и шестерням, которые в неё проецируются
-    const foot = [];
-    const boxAlong = (c2, d2, hl, rr) => { const e = [Math.abs(d2[0]) * hl + Math.abs(d2[1]) * rr, Math.abs(d2[1]) * hl + Math.abs(d2[0]) * rr]; return { x1: c2[0] - e[0], x2: c2[0] + e[0], y1: c2[1] - e[1], y2: c2[1] + e[1] }; };
-    A.wheels.forEach(w => { const r = (w.g.daM || w.g.da || w.g.dae || 100) / 2; foot.push(Object.assign(boxAlong([w.pos[0], w.pos[1]], [w.ax[0], w.ax[1]], Math.max(w.g.b || 20, w.g.lst || 0) / 2, r), { h: r })); });
-    A.shafts.forEach(sf => sf.segs.forEach(g => { const rr = g.gear ? (g.gear.da || 2 * g.r) / 2 : g.r, mid = (g.x0 + g.x1) / 2; foot.push(Object.assign(boxAlong([sf.pos[0] + sf.ax[0] * mid, sf.pos[1] + sf.ax[1] * mid], [sf.ax[0], sf.ax[1]], (g.x1 - g.x0) / 2, rr), { h: rr })); }));
-    const hit = (a, b) => a.x1 < b.x2 - 0.5 && b.x1 < a.x2 - 0.5 && a.y1 < b.y2 - 0.5 && b.y1 < a.y2 - 0.5;
-    const cavZ = S.cavs.map(cv => Math.round(Math.max(40, ...foot.filter(f => hit(f, cv)).map(f => f.h)) + gap));
-    const Wz = Math.max(...cavZ);
-    const ops = [];
-    const levels = [...new Set(cavZ)].sort((a, b) => a - b);
-    levels.forEach((h, i) => ops.push(sXY('стенки' + (levels.length > 1 ? ' ' + (i + 1) : ''), -h - del, h + del, outline(S.cavs.filter((c, j) => cavZ[j] === h).map(cv => ({ x1: cv.x1 - del, y1: cv.y1 - del, x2: cv.x2 + del, y2: cv.y2 + del }))).map(xy))));
+    // Одинаковая глубина по всей длине коробки, с зазором до наибольшего венца.
+    const gearDepth = Math.ceil(Math.max(40,
+      ...A.wheels.map(w => (w.g.daM || w.g.da || w.g.dae || 100) / 2),
+      ...A.shafts.flatMap(s => s.segs.map(q => q.gear && q.gear.da ? q.gear.da / 2 : q.r))) + gap);
+    // Угловой проём не менее 32×30 с ободком 12 и запасом 2 по краю.
+    const hatchDepth = S.bosses.filter(b => b.c === 1 && b.face > b.wallIn).map(b => {
+      const dx = Math.max(0, b.ax - S.cav.x1 - 58);
+      return 56 + Math.ceil(Math.sqrt(Math.max(0, (b.bossR + 3) ** 2 - dx ** 2)));
+    });
+    const Wz = Math.max(gearDepth, ...hatchDepth);
+    const cavZ = [Wz], { x1, x2, y1, y2 } = S.cav;
+    const xW1 = x1 - del, xW2 = x2 + del, yBot = y1 - del, yTop = y2 + del, zB = Wz + del;
+    // Посадки оставляем на исходных местах. Внутренние приливы под верхние
+    // подшипники формируют ПОСЛЕ полости, иначе они срежутся при её выборке.
+    const ops = [
+      sXY('стенки', -zB, zB, [rectXY({ x1: xW1, y1: yBot, x2: xW2, y2: yTop })]),
+      sXY('полость', -Wz, Wz, [rectXY(S.cav)], true)
+    ];
     // приливы под подшипники (цилиндры по осям валов) и стакан вала-шестерни
-    S.bosses.forEach((b, i) => { const ai = b.c === 0 ? 0 : 1, ctr = b.c === 0 ? [0, b.ax, 0] : [b.ax, 0, 0]; ops.push(cyl('прилив ' + (i + 1), ai, b.wallIn, b.face, ctr, b.bossR)); });
+    S.bosses.forEach((b, i) => {
+      const ai = b.c === 0 ? 0 : 1, ctr = b.c === 0 ? [0, b.ax, 0] : [b.ax, 0, 0];
+      ops.push(cyl('прилив ' + (i + 1), ai, b.shoulder ? b.shoulder.y : b.wallIn, b.face, ctr, b.bossR));
+      if (b.shoulder) ops.push(cyl('опора подшипника ' + (i + 1), ai, b.wallIn, b.shoulder.y, ctr, b.shoulder.r));
+      if (b.shoulder && b.shoulder.relief) ops.push(sXY('выборка под конический венец', -b.shoulder.r, b.shoulder.r, [rectXY(b.shoulder.relief)], true));
+    });
     const tubeCuts = [];
     S.inPlane.filter(s => s.tube).forEach(s => {
       const c = s.horiz ? 0 : 1, t = s.tube, ax = s.o[1 - c], ctr = c === 0 ? [0, ax, 0] : [ax, 0, 0];
@@ -735,27 +747,18 @@
     const lowIn = vb.filter(b => b.face < b.wallIn).map(b => b.wallIn), upIn = vb.filter(b => b.face > b.wallIn).map(b => b.wallIn);
     let ys = 0;
     if (lowIn.length && upIn.length) { const a = Math.max(...lowIn) + del + 4, b = Math.min(...upIn) - del - 4; ys = Math.round(b > a ? b : (a + b) / 2); }
-    // полость
-    levels.forEach((h, i) => ops.push(sXY('полость' + (i ? ' ' + (i + 1) : ''), -h, h, outline(S.cavs.filter((c, j) => cavZ[j] === h)).map(xy), true)));
+    // Весь торцевой фланец стакана принадлежит крышке.
+    S.inPlane.filter(s => s.tubeFl).forEach(s => { ys = Math.min(ys, Math.floor(s.tubeFl.y1 - 1)); });
     S.inPlane.forEach(s => {
       const c = s.horiz ? 0 : 1, ax = s.o[1 - c], D = (s.b ? s.b.D : 2 * s.segs[0].r + 30) / 2;
-      S.bores.filter(b => Math.abs((c === 0 ? (b.y1 + b.y2) : (b.x1 + b.x2)) / 2 - ax) < 0.5).forEach((b, i) => ops.push(cyl('расточка ⌀' + Math.round(2 * D) + ' ' + (i + 1), c, c === 0 ? b.x1 : b.y1, c === 0 ? b.x2 : b.y2, c === 0 ? [0, ax, 0] : [ax, 0, 0], D, true)));
+      S.bores.filter(b => b.c === c && Math.abs((c === 0 ? (b.y1 + b.y2) : (b.x1 + b.x2)) / 2 - ax) < 0.5).forEach((b, i) => ops.push(cyl('расточка ⌀' + Math.round(2 * D) + ' ' + (i + 1), c, c === 0 ? b.x1 : b.y1, c === 0 ? b.x2 : b.y2, c === 0 ? [0, ax, 0] : [ax, 0, 0], D, true)));
     });
-    // габариты стенок
-    const yBot = Math.min(...S.cavs.map(c => c.y1)) - del;
-    // лапы — только под той частью основания, стенки которой доходят до опорной плиты (над мелкой частью у вала-шестерни лапы повисли бы в воздухе)
-    const deep = S.cavs.filter(c => c.y1 - del < yBot + pF + 1);
-    const xW1 = Math.min(...deep.map(c => c.x1)) - del, xW2 = Math.max(...deep.map(c => c.x2)) + del;
-    const atS = S.cavs.map((c, j) => ({ c, h: cavZ[j] })).filter(q => q.c.y1 - del < ys + tf && q.c.y2 + del > ys - tf);
-    const xa = Math.min(...atS.map(q => q.c.x1)) - del, xb = Math.max(...atS.map(q => q.c.x2)) + del, zW = Math.max(...atS.map(q => q.h)) + del;
-    // фланцы разъёма — горизонтальная плита по контуру стенок в плоскости разъёма
-    const flR = { x1: xa - K, x2: xb + K, z1: -(zW + K), z2: zW + K };
-    ops.push(sXZ('фланцы разъёма', ys - tf, ys + tf, [rectXZ(flR.x1, flR.z1, flR.x2, flR.z2)]));
-    ops.splice(ops.findIndex(o => o.cut), 0, ops.pop());
+    // Фланец и две опорные полосы доходят до обеих торцевых стенок.
+    const zW = zB, flR = { x1: xW1 - K, x2: xW2 + K, z1: -(zW + K), z2: zW + K };
+    ops.splice(1, 0, sXZ('фланцы разъёма', ys - tf, ys + tf, [rectXZ(flR.x1, flR.z1, flR.x2, flR.z2)]));
     // лапы: две полосы вдоль X по бокам, опора ниже нижних крышек подшипников
     const lowFace = vb.filter(b => b.face < b.wallIn).map(b => b.face);
     const yFeet = Math.round(Math.min(yBot, ...(lowFace.length ? lowFace.map(f => f - 20) : [yBot])));
-    const zB = Wz + del;
     const strips = [[-(zB + K1), -(zB - del)], [zB - del, zB + K1]];
     ops.splice(ops.findIndex(o => o.cut), 0, sXZ('лапы', yFeet, yBot + pF, strips.map(([z1, z2]) => rectXZ(xW1 - K1, z1, xW2 + K1, z2))));
     // отверстия: фланец (по контуру), штифты, лапы
@@ -768,8 +771,10 @@
       return x > flR.x1 + r && x < flR.x2 - r && z > flR.z1 + r && z < flR.z2 - r;
     };
     const holes = [], step = Math.max(110, 12 * d3);
-    const nx = Math.max(2, Math.round((flR.x2 - flR.x1 - K) / step) + 1);
-    for (const z of [flR.z1 + K / 2, flR.z2 - K / 2]) for (let i = 0; i < nx; i++) { const x = flR.x1 + K / 2 + (flR.x2 - flR.x1 - K) * i / (nx - 1); if (clear(x, z, dh * 0.9)) holes.push([x, z]); }
+    // Разнести по X отверстия под стяжки и под болты крепления к раме.
+    const inset = K / 2 + Math.max(3 * d3, d1 + dh), span = flR.x2 - flR.x1 - 2 * inset;
+    const nx = Math.max(2, Math.ceil(span / step) + 1);
+    for (const z of [flR.z1 + K / 2, flR.z2 - K / 2]) for (let i = 0; i < nx; i++) { const x = flR.x1 + inset + span * i / (nx - 1); if (clear(x, z, dh * 0.9)) holes.push([x, z]); }
     for (const x of [flR.x1 + K / 2, flR.x2 - K / 2]) if (clear(x, 0, dh * 0.9)) holes.push([x, 0]);
     const pinC = [[flR.x1 + K / 2, (flR.z1 + flR.z2) / 2 - zW * 0.5], [flR.x2 - K / 2, zW * 0.5]].filter(([x, z]) => clear(x, z, 6) && !holes.some(h => Math.hypot(h[0] - x, h[1] - z) < 3 * dh));
     if (holes.length) ops.push(sXZ('отверстия под болты фланца', ys - tf - 5, ys + tf + 5, holes.map(([x, z]) => ({ c: [r2(x), r2(z), r2(dh / 2)] })), true));
@@ -777,28 +782,26 @@
     const feetH = [];
     for (const x of [xW1 - K1 / 2, xW2 + K1 / 2]) for (const z of [-(zB + K1 / 2 - del / 2), zB + K1 / 2 - del / 2]) feetH.push([x, z]);
     ops.push(sXZ('отверстия в лапах', yFeet - 1, yBot + pF + 1, feetH.map(([x, z]) => ({ c: [r2(x), r2(z), r2(d1 / 2)] })), true));
-    // крышка: верх — по верхней стенке; смотровой люк над самой высокой частью, в стороне от приливов
-    const yTops = S.cavs.map(c => c.y2 + del), yTop = Math.max(...yTops);
-    // смотровой люк: в верхней стенке крышки над той частью полости, где есть место между приливами
-    let hatch = null;
-    // люк может быть смещён по Z (перед/за приливом вертикального вала), если посередине места нет
-    const upB = vb.filter(b => b.face > b.wallIn);
-    const rectCirc = (x1, z1, x2, z2, cx, cz) => Math.hypot(Math.max(x1 - cx, 0, cx - x2), Math.max(z1 - cz, 0, cz - z2));
-    S.cavs.forEach((cT, j) => {
-      const yT = cT.y2 + del;
-      if (yT < ys + tf + 6) return;
-      for (let hx = Math.min(60, (cT.x2 - cT.x1) / 2 - 20); hx >= 20; hx -= 5) for (let hz = Math.min(60, cavZ[j] - 20); hz >= 15; hz -= 5) {
-        const zcs = [0]; for (let zc = 4; zc + hz <= cavZ[j] - 14; zc += 2) zcs.push(zc, -zc);
-        for (let x = cT.x1 + hx + 12; x <= cT.x2 - hx - 12; x += 4) for (const zc of zcs) {
-          const x1 = x - hx, x2 = x + hx, z1 = zc - hz, z2 = zc + hz;
-          if (upB.some(b => rectCirc(x1 - 12, z1 - 12, x2 + 12, z2 + 12, b.ax, 0) < b.bossR + 3)) continue;
-          // над этим местом не должно быть более высокой части корпуса
-          const covered = S.cavs.some((c2, i2) => i2 !== j && c2.y2 + del > yT && x2 > c2.x1 - del && x1 < c2.x2 + del);
-          if (covered) continue;
-          const sc = hx * hz - Math.abs(zc) * 0.01; if (!hatch || sc > hatch.s) hatch = { x1, x2, z1, z2, y: yT, s: sc };
-        }
-      }
-    });
+    // В первую очередь ставим люк между крышками подшипников, оставляя
+    // 12 мм на ободок и 4 мм между ободком и круглым приливом.
+    const upB = vb.filter(b => b.face > b.wallIn).sort((a, b) => a.ax - b.ax);
+    const hatchAt = (a, b, c, d) => {
+      const hx = Math.min(60, Math.floor((b - a) / 2)), hz = Math.min(60, Math.floor((d - c) / 2));
+      const x = (a + b) / 2, z = (c + d) / 2;
+      return hx >= 20 && hz >= 15 ? { x1: x - hx, x2: x + hx, z1: z - hz, z2: z + hz, y: yTop } : null;
+    };
+    const first = upB[0], last = upB[upB.length - 1], zMax = Wz - 16;
+    let hatch = upB.length === 2 ? hatchAt(first.ax + first.bossR + 16, last.ax - last.bossR - 16, -zMax, zMax) : null;
+    // На тесной компоновке — над большим колесом или за рядами опор.
+    if (!hatch && first) hatch = hatchAt(x1 + 16, first.ax - first.bossR - 16, -zMax, zMax);
+    if (!hatch) hatch = hatchAt(x1 + 16, x2 - 16, Math.max(0, ...upB.map(b => b.bossR)) + 16, zMax);
+    if (!hatch && last) hatch = hatchAt(last.ax + last.bossR + 16, x2 - 16, -zMax, zMax);
+    // Угловой проём не задевает круглую крышку даже при малом межосевом расстоянии.
+    for (let hx = 30; !hatch && hx >= 16; hx -= 2) {
+      const a = x1 + 14, b = a + 2 * hx, d = Wz - 14, c = d - 30;
+      const fits = upB.every(q => Math.hypot(Math.max(a - 12 - q.ax, 0, q.ax - b - 12), c - 12) >= q.bossR + 3);
+      if (c > 12 && fits) hatch = { x1: a, x2: b, z1: c, z2: d, y: yTop };
+    }
     const big = rectXZ(flR.x1 - 600, flR.z1 - 600, flR.x2 + 600, flR.z2 + 600);
     const HW = makeHW(H);
     // подшипники и крышки
@@ -848,8 +851,8 @@
         const y = y0 + dy; if (y + LAN.D / 2 + 4 > ys - tf) continue;
         S.cavs.forEach((cv, j) => {
           if (y - LAN.D / 2 < cv.y1 || y + LAN.D / 2 > cv.y2 + del) return;
-          // торцевые стенки за плоскостью главного разреза (z < 0) — маслоуказатель виден на сборочном чертеже
-          [-0.5, -0.35, -0.65, -0.2, -0.8].forEach(f => { const z = f * cavZ[j]; cands.push({ c: [cv.x1 + 2, y, z], d: [-1, 0, 0] }, { c: [cv.x2 - 2, y, z], d: [1, 0, 0] }); });
+          // Наблюдатель со стороны −Z. Маслоуказатель за плоскостью разреза.
+          [0.5, 0.35, 0.65, 0.2, 0.8].forEach(f => { const z = f * cavZ[j]; cands.push({ c: [cv.x1 + 2, y, z], d: [-1, 0, 0] }, { c: [cv.x2 - 2, y, z], d: [1, 0, 0] }); });
 
         });
       }
@@ -881,14 +884,17 @@
       const lvl = oilLevel(A, [0, 1, 0]), tops = [];
       const fr = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9];
       S.cavs.forEach((cv, j) => fr.forEach(fu => fr.forEach(fv => tops.push([cv.x1 + (cv.x2 - cv.x1) * fu, yTop + 60, (2 * fv - 1) * cavZ[j]]))));
-      tops.sort((a, b) => (a[2] > 0) - (b[2] > 0) || Math.abs(a[2]) - Math.abs(b[2]));   // за плоскостью разреза (z ≤ 0) — виден в разрезе
-      const avoid = HW.covList.map(cv => ({ p: cv.pos, r: cv.g.Df / 2 })).concat(hatch ? [{ p: [(hatch.x1 + hatch.x2) / 2, hatch.y, 0], r: Math.hypot(hatch.x2 - hatch.x1, hatch.z2 - hatch.z1) / 2 + 14 }] : []);
+      tops.sort((a, b) => (a[2] < 0) - (b[2] < 0) || Math.abs(a[2]) - Math.abs(b[2]));
+      const avoid = HW.covList.map(cv => ({ p: cv.pos, r: cv.g.Df / 2 })).concat(hatch ? [{ p: [(hatch.x1 + hatch.x2) / 2, hatch.y, (hatch.z1 + hatch.z2) / 2], r: Math.hypot(hatch.x2 - hatch.x1, hatch.z2 - hatch.z1) / 2 + 14 }] : []);
       const D = findDipstick(solid, tops, [0, 1, 0], lvl === null ? yBot + del + 30 : lvl, partHitFn(A), avoid);
       if (D) { dip = dipstickBuild(D); dip.parts.forEach(p => { if (!HW.parts.some(q => q.id === p.id)) HW.parts.push(p); }); dip.items.forEach(it => HW.extra.push(it)); coverOps.push(dip.boss, dip.hole); }
     }
     const fasteners = { b2: null, b3: fl3, pins: { d: 8, L: pinL, n: pinC.length }, screws: { d: H.dks || 8, L: sc.L, n: sc.n }, plug, plugAt, lid: lid ? { d: lid.d, L: lid.L, n: lid.n } : null, lantern: lan ? lan.fast : null, lanternAt: lan ? lan.at : (dip ? dip.at : null), vent: lid ? lid.vent : null };
     const feet = { up: [0, 1, 0], bottom: yFeet, d: d1, holes: feetH.map(([x, z]) => [x, yFeet, z]) };
-    const geo = { S, ys, cavZ, Wz, del, tf, K, K1, pF, xW1, xW2, yBot, yFeet, yTop, flR, zW, zB, holes, pinC, feetH, hatch, dh, d1, d3, plugAt, lanternAt: lan ? lan.at : (dip ? dip.at : null) };
+    const geo = { S, ys, cavZ, Wz, del, tf, K, K1, pF, xW1, xW2, yBot, yFeet, yTop, flR, zW, zB, holes, pinC, feetH, hatch, dh, d1, d3, plugAt, lanternAt: lan ? lan.at : (dip ? dip.at : null),
+      covers: HW.covList.map(({ pos, out, g }) => ({ pos, out, g })), vent: fasteners.vent,
+      screws: { ...fasteners.screws, hex: hexOf(fasteners.screws.d) },
+      bolts: fl3 ? { ...fl3, hex: hexOf(fl3.d) } : null };
     return { baseOps, coverOps, parts: HW.parts, extra: HW.extra, fasteners, feet, geo, vertical: true, lvl: { us: ys, zFoot: yBot + pF, zBot: yFeet } };
   }
 

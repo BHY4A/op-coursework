@@ -937,5 +937,5 @@
     return { x1: x, y1: ytop - H, x2: f.x2, y2: ytop };
   }
 
-  root.DRAWINGS = { prepSegsPublic: prepSegs, detailSheets, partInfo, massOf, wheelMain, hubView, placeGroup, placeViews, wheelSheet, wheelProfile, shaftSheet, gearTable, segRole, fitOf, raOf, tolCyl, tolRun, tolPerp, tolSym, keyFit, chamf, deg, scaleText, SCALES, nf, IT };
+  root.DRAWINGS = { prepSegsPublic: prepSegs, detailSheets, partInfo, massOf, wheelMain, hubView, placeGroup, placeViews, shiftPrim, wheelSheet, wheelProfile, shaftSheet, gearTable, segRole, fitOf, raOf, tolCyl, tolRun, tolPerp, tolSym, keyFit, chamf, deg, scaleText, SCALES, nf, IT };
 })(typeof window !== 'undefined' ? window : globalThis);

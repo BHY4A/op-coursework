@@ -132,7 +132,8 @@
     else { brg(R.BR1 ? R.BR1.b : R.b1, 2); brg(R.BR2 ? R.BR2.b : R.b2, 2); brg(R.BR3 ? R.BR3.b : R.b3, 2); }
     const H = R.H || {};
     const seals = []; for (const k of Object.keys(R.shafts || {})) for (const s of R.shafts[k]) if (/манжет/.test(s.name)) { const sl = root.MECH.seal(s.d); seals.push({ name: `Манжета 1-${sl.d}×${sl.D} ГОСТ 8752-79`, qty: 1 }); }
-    const keys = (R.keys || []).filter(k => k.joint !== 'coupling1').map(k => ({ name: `Шпонка ${k.b}×${k.h}×${k.l} ГОСТ 23360-78`, qty: k.two ? 2 : 1 }));
+    const keyItem = k => ({ name: `Шпонка ${k.b}×${k.h}×${k.l} ГОСТ 23360-78`, qty: k.two ? 2 : 1 });
+    const keys = (R.keys || []).filter(k => k.joint !== 'coupling1' && !(R.task === 1 && k.joint === 'sprocket')).map(keyItem);
     const nShafts = Object.keys(R.shafts || {}).length;
     // крышки подшипников: у вала-шестерни в стакане (задание 1) — одна, у остальных — по две; сквозная — где есть манжета
     let nB = 0, nT = 0, nSl = 0;
@@ -181,6 +182,23 @@
         S('Стандартные изделия', 25, [{ name: `Электродвигатель ${R.motor.type}`, qty: 1 }, { name: R.cp ? R.cp.code.replace('Муфта упругая втулочно-пальцевая', 'Муфта') : 'Муфта упругая втулочно-пальцевая', qty: 1 }].concat(R.chn ? [{ name: `Цепь ${R.chn.code} ГОСТ 13568-75`, qty: 1 }] : [], [{ name: `Болт фундаментный М${H.d1 || 16}`, qty: 8 }]).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })))
       ]
     };
+    if (R.task === 1) {
+      // Звёздочка и её крепление относятся к приводу. Шпонка не должна
+      // повторно попадать в спецификацию редуктора.
+      const z = root.DRWDETAILS1.sprocketGeom(R), f = root.DRWFRAME.frameLayout(R, P, T);
+      const std = drv.sections.pop().items;
+      pos = 2;
+      drv.sections.push(S('Детали', 20, [
+        { fmt: 'БЧ', code: code + ' 00.00.01', name: 'Звёздочка ведущая', qty: 1 },
+        { fmt: 'БЧ', code: code + ' 00.00.02', name: 'Шайба концевая', qty: 1 }
+      ]));
+      const bolt = std.find(q => /^Болт фундаментный/.test(q.name));
+      bolt.qty = f.floor.length;
+      bolt.name = 'Болт фундаментный М' + (f.dF === 18 ? 16 : 20);
+      std.push({name: `Винт М${z.bolt}×${z.Lbolt}`, qty: 1}, keyItem(keyOf(R, 'sprocket')));
+      std.forEach(q => { delete q.pos; });
+      drv.sections.push(S('Стандартные изделия', 25, std.sort((a,b) => a.name.localeCompare(b.name, 'ru', { numeric: true }))));
+    }
     const out = [red, drv];
     if (root.DRWFRAME) { try { const fr = root.DRWFRAME.frameSpec(R, P, T, code); if (fr) { if ((opt.formats || {}).rama_sb) fr.sections[0].items[0].fmt = opt.formats.rama_sb; out.push(fr); } } catch (e) { console.error(e); } }
     if (R.task === 6 && R.drum && root.DRWDRUM) { try { const ds = root.DRWDRUM.spec(R, P, T, code, `${code} 03.00.01`); if (ds) { if ((opt.formats || {}).val_baraban_sb) ds.sections[0].items[0].fmt = opt.formats.val_baraban_sb; out.push(ds); } } catch (e) { console.error(e); } }

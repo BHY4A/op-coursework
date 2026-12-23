@@ -303,15 +303,296 @@
         sh.attempt([1, -1].map(sg => () => Math.abs(q2[0] - q1[0]) > Math.abs(q2[1] - q1[1]) ? sh.dimH(q1[0], q1[1], q2[0], q2[1], q1[1] + off * sg, nf(a)) : sh.dimV(q1[0], q1[1], q2[0], q2[1], q1[0] + off * sg, nf(a))));
       });
     }
-    if (R.task === 1) {
-      const o = L.out, tip = o.pos;
-      const q = W2F(tip), x = L.sig * q.fy * k, y = q.fz * k;
-      res.front.sh.leader(x, y + 2, x + 20, y - 14, 'к звёздочке', 'конвейера');
-    }
     return { res, items, axZ: F.Hin + F.tr, zM0: F.raise + F.tm, rot: true };
   }
 
+  /* Задание 1. Проекции привода в системе рамы. Все элементы задаются в
+     натуральных миллиметрах, у обоих видов одна абсцисса оси каждого узла.
+     Внешние элементы, которых нет в каталоге АИР, показаны условно. */
+  function box(v, x1, y1, x2, y2, style) {
+    v.poly([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], style);
+  }
+  function hexTop(v, x, y, d, nut) {
+    const s = 1.55 * d, r = s / Math.sqrt(3);
+    v.circle(x, y, d * 1.06);
+    v.poly(Array.from({ length: 6 }, (_, j) => [x + r * Math.cos(j * Math.PI / 3), y + r * Math.sin(j * Math.PI / 3)]));
+    v.circle(x, y, nut ? d / 2 : 0.46 * s, 2);
+    v.line(x - d * 1.4, y, x + d * 1.4, y, 3).line(x, y - d * 1.4, x, y + d * 1.4, 3);
+  }
+  // Проекция шестигранной головки. Локальная ось y направлена от опоры.
+  function hexSide(v, x, y, s, h, nx = 0, ny = 1) {
+    const p = (a, b) => [x + ny * a + nx * b, y - nx * a + ny * b], c = Math.min(1.6, h / 4);
+    v.poly([p(-s / 2, 0), p(-s / 2, h - c), p(-s / 2 + c, h), p(s / 2 - c, h), p(s / 2, h - c), p(s / 2, 0)]);
+    for (const sign of [-1, 1]) v.line(...p(sign * s / 4, 0), ...p(sign * s / 4, h), 2);
+  }
+
+  const motorRadius = m => Math.min(m.d30 * 0.4, m.b10 / 2 - 1.2 * m.d10, m.h * 0.78);
+  function airMotor(v, F, plan) {
+    const m = F.m, Y = plan ? F.axY : F.tr + F.Hin, x = F.mSh, l = m.l30 - m.l1, end = x + l;
+    const r = motorRadius(m);
+    const fan = m.d30 / 2, a = x + 0.115 * l, b = x + 0.74 * l, f = x + 0.805 * l;
+    const foot = F.tm + F.raise, d = m.d10, boxL = 0.305 * l, left = x + 0.273 * l, right = left + boxL, half = r * 0.66;
+    const boltRows = F.motHoles.filter(q => q.fy > F.axY).map(q => q.fx);
+    const deck = foot + m.h31, cap = deck - 8, floor = Y + r + 10;
+    const ss = (xa, xb, rad) => box(v, xa, Y - rad, xb, Y + rad);
+    // Подшипниковый щит, наружная крышка, прилив и фланец статора.
+    ss(x, x + 7, r * 0.54);
+    for (const u of [-1, 1]) {
+      v.poly([[x + 7, Y + u * r * 0.49], [x + 11, Y + u * r * 0.61], [a - 9, Y + u * r * 0.88], [a - 9, Y + u * r * 1.04]], 1, false);
+      hexSide(v, a - 9, Y + u * 0.92 * r, 9, 4, -1, 0);
+    }
+    ss(a - 9, a, r * 1.04);
+    ss(a, b, r);
+    ss(b, b + 8, r * 1.04);
+    ss(b + 8, f, r * 0.89);
+    // Пары продольных кромок рёбер. На плане их закрывают коробка и ввод кабеля.
+    const n = Math.max(5, Math.round(r / 13)), dx = 0.032 * l, inlet = Math.min(25, 0.085 * l);
+    for (let i = -n; i <= n; i++) {
+      if (!i) continue;
+      const y = r * Math.sin(i / (n + 1.5) * Math.PI / 2);
+      const gap = plan && Math.abs(y) < half + 2;
+      for (const sign of [-1, 1]) {
+        const yy = Y + y + sign * 1.15;
+        if (gap) {
+          v.line(a + dx, yy, left - (Math.abs(y) < 16 ? inlet : 0), yy, 2);
+          v.line(right, yy, b - dx, yy, 2);
+        } else v.line(a + dx, yy, b - dx, yy, 2);
+      }
+      for (const q of [a + dx, b - dx]) v.line(q, Y + y - 1.15, q, Y + y + 1.15, 2);
+    }
+    // Кожух вентилятора: отбортовка, радиус гиба, щели жалюзи с закруглениями.
+    const bend = 0.15 * fan;
+    ss(f, f + 9, fan);
+    v.line(end, Y - fan + bend, end, Y + fan - bend);
+    for (const sign of [-1, 1]) {
+      v.line(f + 9, Y + sign * fan, end - bend, Y + sign * fan);
+      v.arc(end - bend, Y + sign * (fan - bend), bend, sign > 0 ? 0 : 270, sign > 0 ? 90 : 360);
+    }
+    for (let i = -5; i <= 5; i++) {
+      if (!i) continue;
+      const y = Y + i * fan * 0.151, xa = f + 18, xb = end - 14, rr = 2.1;
+      v.line(xa, y - rr, xb, y - rr, 2).line(xa, y + rr, xb, y + rr, 2);
+      v.arc(xa, y, rr, 90, 270, 2).arc(xb, y, rr, -90, 90, 2);
+    }
+    if (plan) {
+      // Крышка коробки с четырьмя винтами и кабельным вводом.
+      box(v, left, Y - half, right, Y + half);
+      box(v, left + 4, Y - half + 4, right - 4, Y + half - 4, 2);
+      for (const xx of [left + 10, right - 10]) for (const yy of [Y - half + 10, Y + half - 10]) {
+        v.circle(xx, yy, 3.8).line(xx - 2.5, yy - 2.5, xx + 2.5, yy + 2.5, 2);
+      }
+      for (const q of F.motHoles) {
+        const sign = Math.sign(q.fy - F.axY), edge = Y + sign * m.b11 / 2, w = Math.min(23, F.padsM[0].x2 - F.padsM[0].x1 - 15);
+        const pad = F.padsM.find(p => q.fx >= p.x1 && q.fx <= p.x2), stop = Y + sign * r;
+        if (pad) {
+          const outer = sign > 0 ? pad.y2 : pad.y1;
+          v.poly([[pad.x1, stop], [pad.x1, outer], [pad.x2, outer], [pad.x2, stop]], 1, false);
+        }
+        v.poly([[q.fx - w, stop], [q.fx - w, edge - sign * 4], [q.fx - w + 4, edge],
+          [q.fx + w - 4, edge], [q.fx + w, edge - sign * 4], [q.fx + w, stop]], 1, false);
+        hexTop(v, q.fx, q.fy, d);
+      }
+    } else {
+      box(v, left + 12, Y + r, right - 12, floor);
+      box(v, left + 3, floor, right - 3, cap);
+      v.poly([[left, cap], [left, deck - 4], [left + 4, deck], [right - 4, deck], [right, deck - 4], [right, cap]]);
+      for (const q of [left + 10, right - 10]) v.circle(q, cap - 7, 2.5);
+      // Лапы, ребра опор и головки болтов на подкладках.
+      const leg = foot + 0.12 * m.h;
+      for (const xx of boltRows) {
+        box(v, xx - 23, foot, xx + 23, leg);
+        for (const sign of [-1, 1]) v.line(xx + sign * 21, leg, xx + sign * 14, Y - r);
+        box(v, xx - d, leg, xx + d, leg + 2);
+        hexSide(v, xx, leg + 2, 1.6 * d, d * 0.65);
+      }
+    }
+    const cy = plan ? Y : (cap + floor) / 2;
+    box(v, left - inlet, cy - 9, left - 4 - 0.48 * inlet, cy + 9);
+    box(v, left - 4, cy - 9, plan ? left : left + 3, cy + 9);
+    hexSide(v, left - 4, cy, 25, 0.48 * inlet, -1, 0);
+  }
+
+  // Два конца валов заходят в полумуфты вплоть до торцов с зазором C.
+  function coupling(v, F, plan, g) {
+    const y = plan ? F.axY : F.tr + F.Hin, end = F.mEnd, r = g.D / 2, hub = g.Dst / 2;
+    const n = (F.R.cp.dims || F.R.cp.c.pins).z || 6, dl = g.dp;
+    const pinY = [...new Set(Array.from({ length: n }, (_, j) => Math.round(100 * g.D0 / 2 * Math.cos(2 * Math.PI * j / n + (plan ? Math.PI / 2 : 0))) / 100))];
+    for (const sign of [-1, 1]) {
+      const split = sign < 0 ? end - g.C : end, back = split + sign * g.b, far = split + sign * g.l;
+      const d = sign < 0 ? g.d : F.m.d1;
+      for (const u of [-1, 1]) {
+        v.poly([[split, y + u * (r - 2)], [split + sign * 2, y + u * r], [back - sign * 2, y + u * r],
+          [back, y + u * (r - 2)], [back, y + u * (hub + 3)], [back + sign * 3, y + u * hub],
+          [far - sign * 2, y + u * hub], [far, y + u * (hub - 2)], [far, y]], 1, false);
+        v.line(far, y + u * d / 2, split, y + u * d / 2, 4);
+      }
+      v.line(split, y - r + 2, split, y + r - 2).line(back, y - hub - 3, back, y + hub + 3);
+      if (sign > 0 && far < F.mSh) box(v, far, y - d / 2, F.mSh, y + d / 2);
+    }
+    pinY.forEach(py => {
+      const a = end - g.C - g.b, b = end + g.b, yy = y + py;
+      if (Math.abs(py) < 0.9 * dl) return; // скрыт ступицей
+      for (const u of [-1, 1]) {
+        v.line(a, yy + u * dl / 2, end - g.C, yy + u * dl / 2, 4);
+        v.line(end - g.C, yy + u * dl / 2, end, yy + u * dl / 2);
+        v.line(end, yy + u * dl / 2, b, yy + u * dl / 2, 4);
+        v.line(a + 2, yy + u * dl, end - g.C - 2, yy + u * dl, 4);
+      }
+      if (Math.abs(py) - 0.9 * dl < hub) return;
+      box(v, b, yy - 0.9 * dl, b + 2, yy + 0.9 * dl);
+      hexSide(v, b + 2, yy, 1.5 * dl, 0.7 * dl, 1, 0);
+      box(v, b + 2 + 0.7 * dl, yy - dl / 2, b + 5 + 0.7 * dl, yy + dl / 2);
+      v.line(a - 5, yy, b + 10 + 0.7 * dl, yy, 3);
+    });
+  }
+
+  function driveHousing(v, L, end) {
+    const { F, H3 } = L, g = H3.geo, top = g.yTop, f = g.flR;
+    const foot = g.yBot + g.pF, lo = g.ys - g.tf, hi = g.ys + g.tf;
+    const x1 = g.xW1, x2 = g.xW2, wf = g.K1;
+    // Отдельные пояса лап и разъёма проходят по всей длине коробки.
+    box(v, x1 - wf, g.yFeet, x2 + wf, foot);
+    box(v, x1, foot, x2, lo);
+    box(v, f.x1, lo, f.x2, hi);
+    v.line(f.x1, g.ys, f.x2, g.ys);
+    box(v, x1, hi, x2, top);
+    for (const [x, z] of g.holes) {
+      if (z > 0) continue;
+      const d = g.d3;
+      hexSide(v, x, hi, d * 1.6, 0.65 * d);
+      box(v, x - d, lo - 2, x + d, lo);
+      hexSide(v, x, lo - 2, d * 1.6, d * 0.8, 0, -1);
+      box(v, x - d / 2, lo - 0.8 * d - 5, x + d / 2, lo - 0.8 * d - 2);
+    }
+    for (const [x, z] of g.feetH) {
+      if (z > 0) continue;
+      const d = g.d1 - 2;
+      box(v, x - 0.85 * d, foot, x + 0.85 * d, foot + 2.5);
+      hexSide(v, x, foot + 2.5, 1.55 * d, 0.65 * d);
+      v.line(x, g.yFeet - 7, x, foot + d + 6, 3);
+    }
+    for (const cover of g.covers.filter(q => q.out[1] > 0)) {
+      const x = cover.pos[0], r = cover.g.Df / 2, h = top + cover.g.tf;
+      box(v, x - r, top, x + r, h);
+      v.line(x, g.yFeet - 6, x, h + 14, 3);
+    }
+    // Крепёж крышек подшипников по той же окружности, что на плане.
+    const drawn = new Set();
+    H3.extra.filter(it => /^screw_M/.test(it.file) && it.axes[1] < -0.9 && it.pos[1] > top).forEach(it => {
+      const [x, y] = it.pos, key = Math.round(x * 10);
+      if (drawn.has(key)) return;
+      drawn.add(key);
+      const screw = H3.parts.find(p => p.file === it.file).geom;
+      hexSide(v, x, y, screw.s, screw.k);
+    });
+    const h = g.hatch;
+    if (h) {
+      box(v, h.x1, top, h.x2, top + 5);
+      box(v, h.x1 - 12, top + 5, h.x2 + 12, top + 11);
+    }
+    if (g.vent) {
+      const [x, y] = g.vent.at;
+      box(v, x - 8, y, x + 8, y + 10);
+      box(v, x - 5, y + 10, x + 5, y + 22);
+      box(v, x - 12.5, y + 22, x + 12.5, y + 35);
+      v.line(x, top - 7, x, y + 42, 3);
+    }
+    // Пробка, спрятанная за передней лапой и её болтом, здесь не видна.
+    if (g.plugAt && g.plugAt.face[1] > foot + g.d1 + 12) {
+      const [x, y] = g.plugAt.face;
+      box(v, x - 2, y - 12, x, y + 12);
+      hexSide(v, x - 2, y, 22, 9, -1, 0);
+    }
+    const a = g.S.inPlane.find(s => s.horiz), t = a.tube, fl = a.tubeFl;
+    const cap = g.covers.find(c => c.out[0] > 0), r = cap.g.Df / 2, face = cap.pos[0] + cap.g.tf;
+    if (t && fl) {
+      box(v, x2, t.y1, fl.x1, t.y2);
+      box(v, fl.x1, fl.y1, fl.x2, fl.y2);
+    } else box(v, x2, -r, cap.pos[0], r);
+    box(v, cap.pos[0], -r, face, r);
+    const seal = a.segs.find(q => q.role === 'seal');
+    box(v, face, -seal.d / 2, end, seal.d / 2);
+    const bolt = cap.g.dks, offset = (cap.g.Df + cap.g.D) / 4 / Math.SQRT2;
+    for (const sign of [-1, 1]) hexSide(v, face, sign * offset, 1.6 * bolt, 0.65 * bolt, 1, 0);
+    v.line(L.A.shafts[1].pos[0] - 8, 0, F.mSh + F.m.l30 - F.m.l1 + 8, 0, 3);
+  }
+
+  function verticalDriveViews(R, L, k) {
+    const { F, H3, A, out } = L;
+    const c = root.DRWDETAILS1.couplingGeom(R), sp = root.DRWDETAILS1.sprocketGeom(R);
+    const axZ = F.Hin + F.tr, start = F.mEnd - c.l - c.C;
+    const fr = new Sheet('A1', true);
+    fr.frame = { x1: -1e5, y1: -1e5, x2: 1e5, y2: 1e5 };
+    const tp = root.DRWVERT.topView(A, R, H3.geo, k, { drive: true, reverse: true, shaftEnd: start }).sh;
+    const f = new C.View(fr, 0, 0, k), p = new C.View(tp, 0, 0, k);
+    driveHousing(new C.View(fr, 0, L.zOff * k, k), L, start);
+    box(f, F.fx0, -F.hc, F.fx1, 0);
+    // Край плиты за электродвигателем закрыт его корпусом.
+    const u = (F.fx1 - F.mSh) / (F.m.l30 - F.m.l1), mr = motorRadius(F.m);
+    const edge = u >= 1 ? 0 : u >= 0.805 ? F.m.d30 / 2 : u > 0.74 ? mr * 0.89 : mr;
+    p.poly([[F.fx1, -edge], [F.fx1, -F.Wf / 2], [F.fx0, -F.Wf / 2],
+      [F.fx0, F.Wf / 2], [F.fx1, F.Wf / 2], [F.fx1, edge]], 1, false);
+    for (const pad of F.padsR.slice(0, 1).concat(F.padsM)) {
+      box(f, pad.x1, 0, pad.x2, pad.t);
+      const hs = pad === F.padsR[0] ? F.redHoles : F.motHoles, d = (hs === F.redHoles ? F.dRed : F.dMot) / 2;
+      for (const q of hs.filter(q => q.fy < 0 && q.fx > pad.x1 && q.fx < pad.x2)) {
+        for (const s of [-1, 1]) f.line(q.fx + s * d, -F.hc, q.fx + s * d, pad.t, 4);
+        f.line(q.fx, -F.hc - 5, q.fx, pad.t + 8, 3);
+      }
+    }
+    // Подкладки частично перекрыты лапами и фланцем редуктора.
+    const g = H3.geo, xl = g.flR.x1, xr = g.flR.x2;
+    for (const pad of F.padsR) {
+      const outer = pad.y1 < 0 ? pad.y1 : pad.y2, inner = pad.y1 < 0 ? pad.y2 : pad.y1;
+      p.poly([[xl, inner], [pad.x1, inner], [pad.x1, outer], [pad.x2, outer], [pad.x2, inner], [xr, inner]], 1, false);
+    }
+    const d = F.dF / 2;
+    for (const q of F.floor) {
+      p.circle(q.fx, q.fy, d);
+      p.line(q.fx - d - 5, q.fy, q.fx + d + 5, q.fy, 3).line(q.fx, q.fy - d - 5, q.fx, q.fy + d + 5, 3);
+      if (q.fy < 0) {
+        f.line(q.fx - d, 0, q.fx - d, -F.hc, 4).line(q.fx + d, 0, q.fx + d, -F.hc, 4);
+        f.line(q.fx, 6, q.fx, -F.hc - 6, 3);
+      }
+    }
+    // Звёздочка посажена на выходной конец, выполнен проход в плите.
+    const x = out.pos[0], y = out.pos[1] + L.zOff - 2, yc = y + sp.centerFromBottom;
+    const yb = yc - sp.b / 2, yt = yc + sp.b / 2, radius = sp.D / 2, hub = sp.Dst / 2;
+    for (const s of [-1, 1]) {
+      const r = x + s * hub;
+      f.line(x + s * F.bore.d / 2, 0, x + s * F.bore.d / 2, -F.hc, 4);
+      f.line(r, -F.hc, r, y + sp.l, 4).line(r, -F.hc, r, yt);
+      f.line(r, yb, r, y + 2).line(r, y + 2, r - s * 2, y);
+      f.line(x + s * sp.d / 2, y + 2, x + s * sp.d / 2, y + sp.l, 4);
+      for (const u of [0.69, 0.93]) f.line(x + s * radius * u, yb, x + s * radius * u, yt);
+    }
+    f.line(x - hub + 2, y, x + hub - 2, y);
+    box(f, x - radius, yb, x + radius, yt);
+    box(f, x - sp.Dwasher / 2, y - sp.tw, x + sp.Dwasher / 2, y);
+    hexSide(f, x, y - sp.tw, sp.S, sp.H, 0, -1);
+    f.line(x, y - sp.tw - sp.H - 7, x, 8, 3);
+    for (const [v, plan] of [[f, false], [p, true]]) {
+      airMotor(v, F, plan);
+      coupling(v, F, plan, c);
+    }
+    p.line(start, F.axY, F.mSh + F.m.l30 - F.m.l1 + 8, F.axY, 3);
+    const point = (kind, a, b) => ({ kind, pt: [a * k, b * k] });
+    const items = {
+      front: [
+        point('red', g.xW1 + 0.19 * (g.xW2 - g.xW1), axZ + g.yTop * 0.35),
+        point('frame', F.mEnd + 52, -F.hc / 2),
+        point('motor', F.mSh + (F.m.l30 - F.m.l1) * 0.63, axZ + F.m.h * 0.35),
+        point('coupling', F.mEnd + c.b * 0.52, axZ + c.D * 0.31),
+        point('sprocket', x - radius * 0.81, yc)
+      ],
+      top: [point('foundation', F.floor[0].fx, F.floor[0].fy)]
+    };
+    return { res: { front: { sh: fr }, top: { sh: tp } }, items, axZ };
+  }
+
+
   function views(R, P, T, L, k, rot) {
+    if (R.task === 1) return verticalDriveViews(R, L, k);
     if (rot) return viewsRot(R, L, k);
     const { F, M, up, zOff, fyAx, sT } = L;
     const TY = fy => sT * fy;
@@ -458,12 +739,6 @@
       const scn = driveScene(R, L, { sp, spIt, W2F });
       want.forEach(vw => { const g = genericView(L, M, scn, vw, k); res[vw] = { sh: g.sh }; items[vw] = g.items; });
     }
-    // выходной вал задания 1 — к ведущей звёздочке подвесного конвейера
-    if (R.task === 1) {
-      const o = L.out, tip = o.pos;
-      const q = W2F(tip), sh = res.front.sh;
-      sh.leader(q.fx * k, q.fz * k + 2, q.fx * k + 20, q.fz * k - 14, 'к звёздочке', 'конвейера');
-    }
     return { res, items, axZ, zM0 };
   }
 
@@ -505,6 +780,10 @@
   }
 
   function compose(R, P, T, drvSpec, build, meta) {
+    if (R.task === 1 && build.vertical && /^eskiz_vo(_do)?$/.test(meta.id)) {
+      const sheet = root.DRWA1.drive(R, P, T, drvSpec, build.vertical, build.views);
+      return sheet && Object.assign(sheet, meta);
+    }
     const findPos = re => { let p = ''; drvSpec.sections.forEach(sc => sc.items.forEach(it => { if (!p && it.pos && re.test(it.name)) p = it.pos; })); return p; };
     const POS = { red: findPos(/^Редуктор/), frame: findPos(/^Рама/), drum: findPos(/барабан/), clamp: findPos(/^Ведущий зажим/), motor: findPos(/Электродвигатель/), coupling: findPos(/Муфта/), chain: findPos(/^Цепь/) };
     const K = R.K || {};
@@ -557,6 +836,7 @@
 
   function driveSheet(R, P, T, drvSpec) {
     const L = layout(R, P, T); if (!L) return null;
+    if (R.task === 1) return root.DRWA1.drive(R, P, T, drvSpec, L, k => views(R, P, T, L, k, false));
     const { F, sT } = L, TY = fy => sT * fy;
     // размеры повёрнутого привода: главный вид — габариты и высота оси, вид сверху — габарит и разметка отверстий под фундаментные болты
     const dimsRot = (V, k) => {

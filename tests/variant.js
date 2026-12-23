@@ -97,6 +97,22 @@ try {
     fail('3D: ' + (exported.check.error || exported.check.lines.filter(s => s.startsWith('!!')).join(', ')));
   }
   const ids = S.list.map(d => d.id);
+  if (P.task === 1) {
+    const geo = ctx.M3D.housing3d(R, P, T).geo;
+    if (geo.S.cavs.length !== 1) fail('корпус задания 1 должен иметь общую коробчатую полость');
+    const spec = K.specs(R, P, T)[1].sections.flatMap(s => s.items);
+    for (const d of S.list.filter(d => /^(reduktor_sb|obshiy_vid|eskiz_vo|eskiz_vo_do)$/.test(d.id))) {
+      if (d.fmt !== 'A1' || !/^1:[1-9]\d*$/.test(d.scale)) fail(d.id + ': нужен А1 с целочисленным масштабом');
+      if (d.sh.p.some(q => q.t === 'T' && /^[АБ]\s*[-–—]\s*[АБ]/.test(String(q.s)))) fail(d.id + ': лишний разрез');
+      if (d.id === 'reduktor_sb') continue;
+      const location = re => {
+        const n = spec.find(it => re.test(it.name))?.pos;
+        return d.sh.p.find(q => q.t === 'D' && q.k === 'P' && q.ns.includes(String(n)))?.a[0];
+      };
+      const motor = location(/^Электродвигатель/), joint = location(/^Муфта/), reducer = location(/^Редуктор/);
+      if (!(motor < joint && joint < reducer)) fail(d.id + ': неверный порядок двигателя, муфты и редуктора');
+    }
+  }
   const wheels = S.list.filter(d => /^(koleso_|zvezdochka)/.test(d.id));
   for (const d of wheels) {
     if (!d.scale.startsWith('1:')) fail(d.id + ': масштаб колеса больше 1:1');

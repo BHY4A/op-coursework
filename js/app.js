@@ -994,15 +994,18 @@
             <div class="opt has-seg"><div class="opt-t"><b>Формат листов чертежей</b><span>ГОСТ 2.301. По умолчанию сборка редуктора строится на А1, колёса и звёздочки — на А3. Сначала пробуется масштаб 1:1. Масштаб рабочего чертежа указан в основной надписи, отличающийся масштаб вида — рядом с видом. Спецификации — А4.</span></div><div class="opt-c">${fmtSeg}</div><div class="opt-ex">${fmtEx}</div></div>
             ${opt('Без размеров', 'Размеры и посадки проставите сами в КОМПАС; позиции, шероховатость и техтребования останутся.', ksw('nodims', S.T.noDims, 'Без размеров'))}
             ${opt('Обозначения — объектами КОМПАС', 'Размеры, позиции, шероховатость и надписи можно выделять и править. Выключено — всё отрезками и текстом.', ksw('kdims', S.T.kompasDims !== 'lines', 'Обозначения объектами КОМПАС'))}
+            ${S.P.task === 1 ? `<div class="opt opt-views"><div class="opt-t"><b>Привод и редуктор · А1</b><span>Привод показан спереди и сверху. Для редуктора строится главный разрез и по выбору вид сверху. Формат этих двух листов не зависит от настройки остальных чертежей.</span></div>
+              <div class="vgroups"><div class="vgroup"><span class="vgroup-t">Редуктор</span><div class="vchips">${vch('sb', 'second', SBN[0], sb.second)}</div></div></div></div>` : `
             <div class="opt opt-views"><div class="opt-t"><b>Виды на чертежах</b><span>Главный вид строится всегда, остальные — по ГОСТ 2.305. Не помещаются на лист — масштаб станет мельче.</span></div>
               <div class="vgroups">
                 <div class="vgroup"><span class="vgroup-t">Общий вид привода</span><div class="vchips">${vch('vo', 'top', 'сверху', vo.top)}${vch('vo', 'left', 'слева', vo.left)}${vch('vo', 'right', 'справа', vo.right)}${vch('vo', 'bottom', 'снизу', vo.bottom)}${vch('vo', 'back', 'сзади', vo.back)}</div></div>
                 <div class="vgroup"><span class="vgroup-t">Сборочный чертёж редуктора</span><div class="vchips">${vch('sb', 'second', SBN[0], sb.second)}${vch('sb', 'extra', SBN[1], sb.extra)}</div><small>Позиции деталей, видных только на выключенном виде, пропадут.</small></div>
-              </div></div>
+              </div></div>`}
             ${opt('Все виды редуктора в одном масштабе', 'Выключено — как в методичке: неосновные виды можно мельче.', ksw('scaleu', S.T.scaleUniform, 'Один масштаб'))}
             ${S.P.task === 3 ? `<div class="opt has-seg"><div class="opt-t"><b>Допуск межосевого расстояния</b><span>В методичке не задан. ГОСТ 3675-81 — для червячных передач, ГОСТ 1643-81 — как для цилиндрических.</span></div><div class="opt-c"><div class="seg" role="radiogroup" aria-label="Допуск межосевого расстояния" id="wormfa">${[['3675', 'ГОСТ 3675-81'], ['1643', 'ГОСТ 1643-81']].map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === wf}" data-val="${v}">${l}</button>`).join('')}</div></div></div>` : ''}
           </div>`; })()}
         <div class="dw-top"><span class="dhint">Нажмите на лист, чтобы открыть его крупно.</span><button class="btn primary" id="pdfall">${dlIcon()} Альбом чертежей и спецификаций (.pdf)</button></div>
+        ${S.P.task === 1 ? `<div class="dw-top"><button class="btn" data-pdf="obshiy_vid">${dlIcon()} Привод · А1 (.pdf)</button><button class="btn" data-pdf="reduktor_sb">${dlIcon()} Редуктор · А1 (.pdf)</button></div>` : ''}
         <div class="dw-grid" id="dwg"><p class="progress"><span class="spinner"></span>Строю листы…</p></div>
         <h2>6. Размеры для построения вручную</h2>
         ${hints}
@@ -1030,6 +1033,7 @@
     });
     { const nd = $('#nodims', main); if (nd) nd.onchange = () => { S.T.noDims = nd.checked; saveT(); renderKompas(main, window.scrollY); }; }
     { const pb = $('#pdfall', main); if (pb) pb.onclick = () => makeAlbum(pb); }
+    $$('[data-pdf]', main).forEach(btn => btn.onclick = () => makeAlbum(btn, btn.dataset.pdf));
     { const kd = $('#kdims', main); if (kd) kd.onchange = () => { S.T.kompasDims = kd.checked ? 'native' : 'lines'; saveT(); renderKompas(main, window.scrollY); }; }
     { const su = $('#scaleu', main); if (su) su.onchange = () => { S.T.scaleUniform = su.checked; saveT(); renderKompas(main, window.scrollY); }; }
     main.querySelectorAll('[data-vw]').forEach(el => { el.onchange = () => { const [g, k] = el.dataset.vw.split('.'); S.T.views = S.T.views || {}; S.T.views[g] = Object.assign({}, S.T.views[g] || {}, { [k]: el.checked }); saveT(); renderKompas(main, window.scrollY); }; });
@@ -1085,19 +1089,22 @@
 
   /* альбом PDF: те же листы, что в предпросмотре (с учётом снятых отметок), каждый в своём формате; jsPDF подгружается по требованию */
   function loadScript(src) { return new Promise((res, rej) => { if (window.jspdf) return res(); const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('не загрузился ' + src)); document.head.appendChild(el); }); }
-  async function makeAlbum(btn) {
+  async function makeAlbum(btn, sheetId) {
     const K = window.KOMPAS; if (!K || !window.DRWPDF) return;
     btn.disabled = true; const label = btn.innerHTML; btn.textContent = 'Готовлю PDF…';
     try {
       await loadScript('vendor/jspdf.umd.min.js');
       const off = K.offSet(S.T);
-      let list = K.sheets(S.R, S.P, S.T).list.filter(d => !off.has('s:' + d.id)).concat(K.specSheets(S.R, S.P, S.T));
-      list = K.albumOrder(list);
+      const all = K.sheets(S.R, S.P, S.T).list;
+      const list = sheetId ? all.filter(d => d.id === sheetId)
+        : K.albumOrder(all.filter(d => !off.has('s:' + d.id)).concat(K.specSheets(S.R, S.P, S.T)));
+      if (!list.length) throw Error('Нет листа для экспорта');
       await new Promise(r => setTimeout(r, 30));
       const code = (S.T.code || codeDefault());
-      const doc = DRWPDF.album(list, d => K.sheetPrims(d, S.T), { title: code + ' — чертежи и спецификации' });
-      downloadBlob(`${code.replace(/\s+/g, '_')}_альбом.pdf`, doc.output('blob'));
-      toast(`Альбом: ${list.length} листов`);
+      const name = sheetId ? (sheetId === 'obshiy_vid' ? 'Привод' : 'Редуктор') : 'альбом';
+      const doc = DRWPDF.album(list, d => K.sheetPrims(d, S.T), { title: code + ' — ' + (sheetId ? name : 'чертежи и спецификации') });
+      downloadBlob(`${code.replace(/\s+/g, '_')}_${name}.pdf`, doc.output('blob'));
+      toast(sheetId ? name + ' · А1, ' + list[0].scale : `Альбом: ${list.length} листов`);
     } catch (e) { console.error(e); toast('Не удалось собрать PDF: ' + e.message); }
     finally { btn.disabled = false; btn.innerHTML = label; }
   }

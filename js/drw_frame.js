@@ -26,7 +26,7 @@
     const endX = s0.pos[0] + L0 * Math.sign(s0.ax[0] || 1);
     const axY = R.task === 1 ? s0.pos[2] : s0.pos[1];
     const m = R.motor || {};
-    const mEnd = endX + 4, mSh = mEnd + (m.l1 || 80);
+    const mEnd = endX + (R.task === 1 ? root.DRWDETAILS1.couplingGeom(R).C : 4), mSh = mEnd + (m.l1 || 80);
     const motHoles = [];
     for (const x of [mSh + (m.l31 || 70), mSh + (m.l31 || 70) + (m.l10 || 140)]) for (const sg of [-1, 1]) motHoles.push({ fx: x, fy: axY + sg * (m.b10 || 190) / 2 });
     // высоты: ось входного вала над подошвой редуктора и ось двигателя над его лапами
@@ -67,10 +67,114 @@
     // знак ориентации видов (ГОСТ 2.305, без зеркального отражения): +1, если наблюдатель главного вида — со стороны +fy
     const upW = (H3 && H3.feet && H3.feet.up) || [0, 0, 1], fyW = R.task === 1 ? [0, 0, 1] : [0, 1, 0];
     const sig = Math.sign(-upW[2] * fyW[1] + upW[1] * fyW[2]) || 1;
-    return { sig, R, m, no, hc, bc, sc, tc, qm, Lf, Wf, fx0, fx1, yL, yR, axY, redHoles, motHoles, redFoot, cross, padsR, padsM, tr, tm, raise, floor, dF, dRed: (ft.d || 18) + 1, dMot: (m.d10 || 12) + 1, Hin, Hm, mEnd, mSh };
+    const F = { sig, R, m, no, hc, bc, sc, tc, qm, Lf, Wf, fx0, fx1, yL, yR, axY, redHoles, motHoles, redFoot, cross, padsR, padsM, tr, tm, raise, floor, dF, dRed: (ft.d || 18) + 1, dMot: (m.d10 || 12) + 1, Hin, Hm, mEnd, mSh };
+    return R.task === 1 ? plateLayout(F, A.shafts[2]) : F;
   }
 
+  // Подвесной конвейер. Нижний конец вертикального вала проходит через плиту.
+  // Толщина ограничена плоскостью верхнего торца венца, а не высотой швеллера.
+  function plateLayout(F, out) {
+    const sp = root.DRWDETAILS1.sprocketGeom(F.R);
+    const bottom = out.pos[1] + F.Hin + F.tr - 2;
+    const space = -bottom - sp.centerFromBottom - sp.b / 2;
+    // Если вал короткий, уменьшаем высоту подкладки и толщину плиты, сохраняя соосность.
+    const delta = Math.min(F.tr - 4, Math.max(0, Math.ceil(20 - space)), F.tm + F.raise - 8);
+    F.tr -= delta;
+    F.tm += F.raise - delta;
+    F.raise = 0;
+    F.hc = [30, 25, 20, 16, 12, 10, 8].find(t => space + delta >= t + 4) || 8;
+    F.bore = { fx: out.pos[0], fy: out.pos[2], d: Math.ceil((sp.Dst + 18) / 5) * 5 };
+    F.plate = true;
+    F.padsR.forEach(p => { p.t = F.tr; });
+    F.padsM.forEach(p => { p.z0 = 0; p.t = F.tm; });
+    // Ряды фундаментных отверстий оставляем снаружи опор и габарита редуктора.
+    const half = Math.ceil(Math.max(F.yR + 35, F.padsR[1].y2 + 4, F.padsM[0].y2 + 18) / 5) * 5;
+    F.Wf = 2 * half; F.bc = F.Wf - (F.yR - F.yL);
+    const xr = Math.ceil((F.padsR[0].x2 + 45) / 5) * 5;
+    const xm = Math.floor((F.padsM[0].x1 - 40) / 5) * 5;
+    const edge = F.dF <= 18 ? 22 : 25;
+    const xs = [F.fx0 + edge, xr, xm, F.fx1 - edge];
+    F.floor = [F.yL, F.yR].flatMap(fy => xs.map(fx => ({ fx, fy })));
+    F.cross = [];
+    return F;
+  }
+
+  function plateParts(F) {
+    const part = (key, h, b, l, qty, removed) => ({
+      key, name: (key === 'plate' ? 'Плита ' : 'Подкладка ') + [h, b, l].map(t => nf(t, 1)).join('×'), note: 'Ст3', qty,
+      mass: 7.85e-6 * h * (b * l * qty - removed)
+    });
+    const area = (d, n) => n * Math.PI * d * d / 4;
+    const motor = F.padsM[0], reducer = F.padsR[0];
+    const aR = area(F.dRed, F.redHoles.length), aM = area(F.dMot, F.motHoles.length);
+    return [part('plate', F.hc, F.Wf, F.Lf, 1, area(F.bore.d, 1) + area(F.dF, F.floor.length) + aR + aM),
+      part('padR', F.tr, reducer.y2 - reducer.y1, reducer.x2 - reducer.x1, 2, aR),
+      part('padM', F.tm, motor.x2 - motor.x1, motor.y2 - motor.y1, 2, aM)];
+  }
+
+  // Две проекции в той же ориентации, что и на общем виде привода.
+  function plateViews(F, k) {
+    const empty = () => {
+      const sh = new Sheet('A1', true);
+      sh.frame = { x1: -1e5, y1: -1e5, x2: 1e5, y2: 1e5 };
+      return sh;
+    };
+    const f = empty(), p = empty(), X = x => (F.fx1 - x) * k, Y = y => y * k;
+    const L = F.Lf * k, W = F.Wf * k, t = F.hc * k, half = W / 2;
+    const b = F.bore, h = X(b.fx), a = b.d * k / 2;
+    f.rect(0, -t, L, 0).line(h - a, 0, h - a, -t, 4).line(h + a, 0, h + a, -t, 4).line(h, 6, h, -t - 6, 3);
+    p.rect(0, -half, L, half);
+    F.padsM.concat(F.padsR).forEach(q => p.rect(X(q.x2), Y(q.y1), X(q.x1), Y(q.y2)));
+    F.padsM.concat(F.padsR[0]).forEach(q => f.rect(X(q.x2), 0, X(q.x1), Y(q.t)));
+    const mark = (q, d) => {
+      const x = X(q.fx), y = Y(q.fy), r = Y(d / 2);
+      p.circle(x, y, r).line(x - r - 3, y, x + r + 3, y, 3).line(x, y - r - 3, x, y + r + 3, 3);
+    };
+    const row = (hs, d, z) => {
+      hs.forEach(q => mark(q, d));
+      hs.filter(q => q.fy > 0).forEach(q => {
+        const c = X(q.fx), r = Y(d / 2);
+        f.line(c - r, Y(z), c - r, -t, 4).line(c + r, Y(z), c + r, -t, 4).line(c, Y(z) + 3, c, -t - 3, 3);
+      });
+    };
+    row(F.redHoles, F.dRed, F.tr); row(F.motHoles, F.dMot, F.tm); row(F.floor, F.dF, 0);
+    mark(b, b.d);
+    f.dimV(0, -t, 0, 0, -12, nf(F.hc));
+    f.dimV(X(F.padsM[1].x2), 0, X(F.padsM[1].x2), Y(F.tm), -23, nf(F.tm, 1));
+    f.dimV(X(F.padsR[0].x1), 0, X(F.padsR[0].x1), Y(F.tr), L + 12, nf(F.tr, 1));
+    f.dimH(0, -t, L, -t, -t - 12, nf(F.Lf));
+    p.dimV(0, -half, 0, half, -12, nf(F.Wf));
+    p.dimV(X(F.motHoles[2].fx), Y(F.motHoles[2].fy), X(F.motHoles[3].fx), Y(F.motHoles[3].fy), -24, nf(F.m.b10));
+    p.dimV(L, Y(F.yL), L, Y(F.yR), L + 12, nf(F.yR - F.yL, 1));
+    const chain = (holes, y, yd) => {
+      const row = holes.filter(q => q.fy * y > 0).sort((a, b) => b.fx - a.fx);
+      let prev = { x: 0, y: Math.sign(y) * half };
+      for (const h of row) {
+        const x = X(h.fx);
+        p.dimH(prev.x, prev.y, x, Y(h.fy), yd, nf((x - prev.x) / k, 2));
+        prev = { x, y: Y(h.fy) };
+      }
+    };
+    chain(F.floor, Y(F.yL), -half - 12);
+    chain(F.redHoles.concat(F.motHoles).filter(q => q.fy > 0), Y(F.yR), half + 12);
+    p.dimH(h, Y(b.fy), L, -half, -a - 12, nf(b.fx - F.fx0, 2), { noExt2: true, fixed: true });
+    p.line(-6, 0, h - a - 3, 0, 3).line(h + a + 3, 0, L + 6, 0, 3);
+    p.dimV(h, 0, L, half, h - a - 15, nf(F.Wf / 2), { noExt2: true, fixed: true });
+    const call = (q, d, n, s) => p.leader(X(q.fx) + s * Y(d) / Math.sqrt(8), Y(q.fy) + Y(d) / Math.sqrt(8),
+      X(q.fx) + s * (Y(d / 2) + 14), Y(q.fy) + Y(d / 2) + 14, '⌀' + nf(d, 1), n ? n + ' отв.' : '', { side: s > 0 ? 'r' : 'l' });
+    call(b, b.d, 0, 1); call(F.floor[1], F.dF, F.floor.length, -1);
+    call(F.motHoles[0], F.dMot, F.motHoles.length, 1); call(F.redHoles[0], F.dRed, F.redHoles.length, -1);
+    return {
+      front: { sh: f, items: [{ kind: 'plate', pt: [L / 2, -t / 2] },
+        { kind: 'padR', pt: [h + a + 8, Y(F.tr / 2)] },
+        { kind: 'padM', pt: [X(F.padsM[1].x2) + 5, Y(F.tm / 2)] }] },
+      plan: { sh: p, items: [] }
+    };
+  }
+
+
   function partsOf(F) {
+    if (F.plate) return plateParts(F);
     const crossLen = F.yR - F.yL - F.bc, topLen = F.Wf;
     const ends = F.cross.filter(c => c.kind === 'end').length, mots = F.cross.filter(c => c.kind === 'motor').length;
     const plR = F.padsR[0], plM = F.padsM[0];
@@ -99,6 +203,7 @@
 
   /* ---------------------------------------------------------------- чертёж */
   function frameViews(F, k, posOf) {
+    if (F.plate) return plateViews(F, k);
     const out = {};
     // ---- вид спереди (вдоль fy): продольный швеллер, подкладки, поперечины (невидимые)
     {
@@ -178,7 +283,13 @@
   function frameSheet(R, P, T, code, spec) {
     const F = spec.F;
     const find = kind => { const it = partsOf(F); const idx = it.findIndex(q => q.key === kind); return idx >= 0 ? String(idx + 1) : ''; };
-    const notes = ['1. Сварка ручная дуговая электродами Э42 ГОСТ 9467-75.', '2. Швы сварных соединений по ГОСТ 5264-80:', '   №1 — ГОСТ 5264-80-Т3-△5; №2 — ГОСТ 5264-80-Н1-△4.', '3. Опорные поверхности подкладок обработать после сварки; неплоскостность — не более 0,2 мм на длине 1000 мм.', '4. Острые кромки притупить. Окалину и брызги металла удалить.', '5. Покрытие: грунт ГФ-021 ГОСТ 25129-82, эмаль ПФ-115 ГОСТ 6465-76.'];
+    const notes = F.plate ? [
+      '1. Подкладки приварить к плите по контуру.',
+      '2. Опорные поверхности подкладок обработать после сварки.',
+      '3. Отверстия в подкладках и плите под крепление редуктора и двигателя сверлить совместно.',
+      '4. Парные ряды отверстий расположить симметрично относительно продольной оси плиты.',
+      '5. Острые кромки притупить. Окалину и брызги металла удалить.'
+    ] : ['1. Сварка ручная дуговая электродами Э42 ГОСТ 9467-75.', '2. Швы сварных соединений по ГОСТ 5264-80:', '   №1 — ГОСТ 5264-80-Т3-△5; №2 — ГОСТ 5264-80-Н1-△4.', '3. Опорные поверхности подкладок обработать после сварки; неплоскостность — не более 0,2 мм на длине 1000 мм.', '4. Острые кромки притупить. Окалину и брызги металла удалить.', '5. Покрытие: грунт ГФ-021 ГОСТ 25129-82, эмаль ПФ-115 ГОСТ 6465-76.'];
     for (const fmt of C.fmts()) {
       for (const [k, kt] of C.scales(1)) {
         const V = frameViews(F, k);
@@ -190,13 +301,14 @@
         // главный вид и вид сверху (под ним) — единым блоком в проекционной связи
         const PV = DR.placeViews(sh, [{ p: V.front.sh.p }, { p: V.plan.sh.p, rel: 'below', of: 0 }], { near: (w, h) => [f.x1 + 12 + w / 2, f.y2 - 12 - h / 2] });   // слева сверху: справа — место для вида А
         if (!PV) continue;
-        const p1 = PV[0], p2_ = PV[1];
         // обозначение вида «А» и подпись — над видом, вместе с ним (чтобы при раскладке не легли на соседние надписи)
-        if (!V.bottom.titled) { const b0 = V.bottom.sh.bbox(0), cx = (b0.x1 + b0.x2) / 2; V.bottom.sh.text(cx, b0.y2 + 3, 'Отверстия для крепления к полу', { h: 3.5, anchor: 'cb' }); V.bottom.sh.text(cx, b0.y2 + 10, 'А', { h: 7, anchor: 'cb' }); V.bottom.titled = true; }
-        const bb = V.bottom.sh.bbox(0);
-        const p3 = DR.placeGroup(sh, V.bottom.sh.p, { near: [p2_.box.x2 + 20 + (bb.x2 - bb.x1) / 2, p2_.box.y1 + (bb.y2 - bb.y1) / 2] });
-        if (!p3) continue;
-        // стрелка взгляда «А» снизу на виде спереди
+        if (V.bottom) {
+          const p2_ = PV[1];
+          if (!V.bottom.titled) { const b0 = V.bottom.sh.bbox(0), cx = (b0.x1 + b0.x2) / 2; V.bottom.sh.text(cx, b0.y2 + 3, 'Отверстия для крепления к полу', { h: 3.5, anchor: 'cb' }); V.bottom.sh.text(cx, b0.y2 + 10, 'А', { h: 7, anchor: 'cb' }); V.bottom.titled = true; }
+          const bb = V.bottom.sh.bbox(0);
+          const p3 = DR.placeGroup(sh, V.bottom.sh.p, { near: [p2_.box.x2 + 20 + (bb.x2 - bb.x1) / 2, p2_.box.y1 + (bb.y2 - bb.y1) / 2] });
+          if (!p3) continue;
+        }
         const mass = partsOf(F).reduce((a, it) => a + it.mass, 0);
         return { id: 'rama_sb', file: 'rama_SB.cdw', code: `${code} 02.00.00 СБ`, name: 'Рама сварная\nСборочный чертёж', material: '', mass: nf(mass, 0), scale: kt, fmt, landscape: sh.landscape, sh };
       }

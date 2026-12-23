@@ -332,7 +332,7 @@
      (надпись на линии, размерная линия на контуре, размер на размере), заново выбирает лучший из своих вариантов
      с учётом ВСЕХ остальных элементов листа; повторяется, пока есть улучшения. Варианты — те же, что заданы
      при простановке (правила ГОСТ 2.307 соблюдены в каждом), меняется только выбор между ними. */
-  S.repair = function (maxIter) {
+  S.repair = function (maxIter, pairs = true) {
     const recs = (this._atts || []).filter(r => r.fns.length > 1 && r.prims.length);
     let moved = 0;
     const P = this.p;
@@ -360,7 +360,7 @@
       }
       if (!changed) break;
     }
-    if (!globalThis.NOPAIRS) moved += this.repairPairs(recs);
+    if (pairs && !globalThis.NOPAIRS) moved += this.repairPairs(recs);
     return moved;
   };
   /* перестановка парами: два обозначения, которые мешают друг другу, перебирают сочетания своих вариантов
