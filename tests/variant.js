@@ -68,8 +68,26 @@ try {
   // Check exported placements (modelCheck runs before conversion to KOMPAS coordinates).
   const files = K.files(R, P, T);
   const exported = JSON.parse(files.find(f => f.path === 'params.json').gen());
+  if (!T.koff?.drive) {
+    const drive = exported.drive;
+    if (drive.file !== 'privod.a3d' || !drive.items.length || !drive.bbox.every(Number.isFinite)) fail('Привод не собран');
+    const byFile = new Map(exported.parts.map(p=>[p.file,p]));
+    if (byFile.size !== exported.parts.length) fail('Повторяются имена моделей');
+    for (const it of drive.items) {
+      const part = byFile.get(it.file);
+      if (!part || !it.pos.every(Number.isFinite) || !it.axes.every(Number.isFinite)) fail('Элемент привода: ' + it.file);
+      const [x,y,z,u,v,w] = it.axes;
+      if (Math.max(Math.abs(x*u+y*v+z*w),Math.abs(Math.hypot(x,y,z)-1),Math.abs(Math.hypot(u,v,w)-1)) > 2e-6) fail('Оси ' + it.file);
+    }
+    const count = id => drive.items.filter(it=>it.file === id + '.m3d').length;
+    for (const id of ['drive_air_body','drive_muvp_input','drive_muvp_motor']) if (count(id)!==1) fail('Привод: ' + id);
+    if (R.chn && (count('drive_out_pin')!==R.chn.Lp || count('drive_out_roller')!==R.chn.Lp)) fail('Комплектность цепи');
+    if (P.task===6 && !T.koff?.['p:val_barabana'] && (count('val_barabana')!==1 || count('drive_out_shaft') || count('drive_out_key_drum')!==2)) fail('Вал барабана');
+    if (!files.find(f=>f.path==='10_parts.py').gen().includes('def _worm_threads(') ||
+        !files.find(f=>f.path==='20_assembly.py').gen().includes("DATA.get('drive')")) fail('Макросы привода не включены');
+  }
   const source = K.model3d(R, P, T);
-  const rotate = v => P.task === 1 ? v : [v[0], v[2], -v[1]];
+  const rotate = v => P.task === 1 ? [-v[0], v[1], -v[2]] : [v[0], v[2], -v[1]];
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
   const world = (it, v) => {
     const x = it.axes.slice(0, 3), y = it.axes.slice(3), z = cross(x, y);
@@ -80,7 +98,7 @@ try {
     if (!dest || dest.file !== it.file) return fail('export: ' + it.file);
     for (const point of [[0,0,0], [1,0,0], [0,1,0], [0,0,1]]) {
       const expected = rotate(world(it, point));
-      const actual = world(dest, part.kind === 'ops' ? rotate(point) : point);
+      const actual = world(dest, P.task !== 1 && part.kind === 'ops' ? rotate(point) : point);
       if (expected.some((v, k) => Math.abs(v - actual[k]) > 1e-6)) return fail('export placement: ' + it.file);
     }
   });

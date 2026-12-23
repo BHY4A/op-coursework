@@ -888,7 +888,7 @@
       `5. Общее передаточное число привода ${nf(last.u, 2)}.`];
     const req = ['1. *Размеры для справок.', `2. Смещение осей валов электродвигателя и редуктора не более ${R.cp && R.cp.c ? nf(R.cp.c.dr, 1) : '0,3'} мм, перекос — не более ${R.cp && R.cp.c ? R.cp.c.da : '1°'}.`,
       ...(R.chn ? [`3. Звёздочки цепной передачи установить в одной плоскости; отклонение — не более 0,2 мм на 100 мм межосевого расстояния. Стрела провисания цепи ${nf(0.02 * R.chn.a, 0)} мм.`] : []),
-      `${R.chn ? 4 : 3}. Ограждения муфты${R.chn ? ' и цепной передачи' : ''} условно не показаны.`, `${R.chn ? 5 : 4}. Раму крепить к полу фундаментными болтами М${(R.H && R.H.d1) || 16}.`];
+      `${R.chn ? 4 : 3}. Ограждения муфты${R.chn ? ' и цепной передачи' : ''} условно не показаны.`, `${R.chn ? 5 : 4}. Раму крепить к полу фундаментными болтами М${F.dF === 18 ? 16 : 20}.`];
     const fmt = 'A1';
     const VO = (meta.id === 'obshiy_vid' && C.opts.views && C.opts.views.vo) || { top: true };
     const pair = VO.top !== false && !['left','right','bottom','back'].some(key => VO[key]);
@@ -1020,5 +1020,5 @@
     } }, { id: 'obshiy_vid', file: 'privod_VO.cdw', nameSub: 'Чертёж общего вида' });
   }
 
-  root.DRWDRIVE = { driveSheet, compose, projectReducer, Raster };
+  root.DRWDRIVE = { driveSheet, compose, projectReducer, Raster, layout, motorRadius, inputCoupling };
 })(typeof window !== 'undefined' ? window : globalThis);

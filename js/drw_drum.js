@@ -29,6 +29,15 @@
     return { dr, b, B, D, d: dr.dp, lz, L3, L, xB, xA, xC, Rh, H0, Wh, tb, Lb, hole, hx, Db, Bb, s, td, hubD, hubL, discs, hubC, sp, cov, seal, segs: [[0, lz, dr.dv], [lz, lz + 30 + B, dr.dp], [lz + 30 + B, lz + 30 + B + L3, dr.dbar], [L - 30 - B, L, dr.dp]] };
   }
 
+  // Общие для чертежа и 3D координаты шпонок. Длинные шпонки
+  // сдвигаем внутрь барабана до выхода из зоны крышек и уступов.
+  function keyCenters(g, key) {
+    if (key.joint === 'sprocket2') return [g.sp.c];
+    const first = Math.max(g.segs[2][0], g.xB + g.Wh / 2 + g.cov.t + 0.5);
+    const last = Math.min(g.segs[2][1], g.xA - g.Wh / 2 - g.cov.t - 0.5);
+    return g.hubC.map(x => Math.max(first + key.l / 2, Math.min(last - key.l / 2, x)));
+  }
+
   /* ---------------- главный вид: разрез по оси вала */
   function mainView(R, g, k) {
     const sh = new Sheet('A1', true); sh.frame = { x1: -1e5, y1: -1e5, x2: 1e5, y2: 1e5 };
@@ -45,7 +54,7 @@
     // шпоночные пазы (под звёздочкой и под ступицами)
     (g.dr.keys || []).forEach(kq => {
       const seg = kq.joint === 'sprocket2' ? g.segs[0] : g.segs[2];
-      const xs = kq.joint === 'sprocket2' ? [seg[0] + (seg[1] - seg[0] - kq.l) / 2] : g.hubC.map(x => x - kq.l / 2);
+      const xs = keyCenters(g, kq).map(x => x - kq.l / 2);
       xs.forEach(x0 => { sh.line(x0 * k, (seg[2] / 2 - kq.t1) * k, (x0 + kq.l) * k, (seg[2] / 2 - kq.t1) * k, 1); hatch(x0, seg[2] / 2 - kq.t1, x0 + kq.l, seg[2] / 2 + kq.t2 * 0 + kq.h - kq.t1, 135, 1.2); });
     });
     // звёздочка ведомая
@@ -168,5 +177,5 @@
     return null;
   }
 
-  root.DRWDRUM = { geom, spec, sheet, mainView, sideView };
+  root.DRWDRUM = { geom, spec, sheet, mainView, sideView, keyCenters };
 })(typeof window !== 'undefined' ? window : globalThis);

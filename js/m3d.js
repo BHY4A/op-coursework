@@ -188,7 +188,7 @@
       if (!s.b) return;
       const c = s.horiz ? 0 : 1, av = planAxis(c), ax = s.o[1 - c];
       const id = 'podsh_' + String(s.b.id).replace(/[^0-9A-Za-z]/g, '');
-      if (!bPart[id]) { bPart[id] = { id, name: 'Подшипник ' + s.b.id, kind: 'bearing', geom: { d: s.b.d, D: s.b.D, B: s.b.T || s.b.B, roller: !!s.b.T }, file: id + '.m3d', material: 'ШХ15 ГОСТ 801-78', std: true }; parts.push(bPart[id]); }
+      if (!bPart[id]) { bPart[id] = { id, name: 'Подшипник ' + s.b.id, kind: 'bearing', geom: { d: s.b.d, D: s.b.D, B: s.b.T || s.b.B, roller: s.b.kind === 'taper' }, file: id + '.m3d', material: 'ШХ15 ГОСТ 801-78', std: true }; parts.push(bPart[id]); }
       (s.inner || []).forEach(q => {
         const mid = (q.lo + q.hi) / 2;
         const pos = c === 0 ? W(mid, ax, us) : W(ax, mid, us);
@@ -199,7 +199,7 @@
     // подшипники валов вне плоскости разъёма (червяк)
     A.shafts.filter(s => Math.abs(dot(s.pos, PL.n) - us) >= 1 && s.b).forEach(s => {
       const id = 'podsh_' + String(s.b.id).replace(/[^0-9A-Za-z]/g, '');
-      if (!bPart[id]) { bPart[id] = { id, name: 'Подшипник ' + s.b.id, kind: 'bearing', geom: { d: s.b.d, D: s.b.D, B: s.b.T || s.b.B, roller: !!s.b.T }, file: id + '.m3d', material: 'ШХ15 ГОСТ 801-78', std: true }; parts.push(bPart[id]); }
+      if (!bPart[id]) { bPart[id] = { id, name: 'Подшипник ' + s.b.id, kind: 'bearing', geom: { d: s.b.d, D: s.b.D, B: s.b.T || s.b.B, roller: s.b.kind === 'taper' }, file: id + '.m3d', material: 'ШХ15 ГОСТ 801-78', std: true }; parts.push(bPart[id]); }
       AS.bearingPlaces(s).forEach(q => { const x = (q.a + q.b) / 2; extra.push({ file: bPart[id].file, pos: s.pos.map((p, i) => r2(p + s.ax[i] * x)), axes: axesFor(s.ax) }); });
       const bp = AS.bearingPlaces(s); if (!bp.length) return;
       const lo = bp.reduce((a, b) => a.a < b.a ? a : b), hi = bp.reduce((a, b) => a.b > b.b ? a : b);
@@ -384,7 +384,7 @@
     const parts = [], extra = [];
     const stdPart = (id, name, kind, g, mat) => { if (!parts.some(p => p.id === id)) parts.push({ id, name, kind, geom: g, file: id + '.m3d', material: mat || 'Сталь 35 ГОСТ 1050-2013', std: true }); return id + '.m3d'; };
     const bPart = {};
-    const bearingPart = b => { const id = 'podsh_' + String(b.id).replace(/[^0-9A-Za-z]/g, ''); if (!bPart[id]) { bPart[id] = { id, name: 'Подшипник ' + b.id, kind: 'bearing', geom: { d: b.d, D: b.D, B: b.T || b.B, roller: !!b.T }, file: id + '.m3d', material: 'ШХ15 ГОСТ 801-78', std: true }; parts.push(bPart[id]); } return bPart[id].file; };
+    const bearingPart = b => { const id = 'podsh_' + String(b.id).replace(/[^0-9A-Za-z]/g, ''); if (!bPart[id]) { bPart[id] = { id, name: 'Подшипник ' + b.id, kind: 'bearing', geom: { d: b.d, D: b.D, B: b.T || b.B, roller: b.kind === 'taper' }, file: id + '.m3d', material: 'ШХ15 ГОСТ 801-78', std: true }; parts.push(bPart[id]); } return bPart[id].file; };
     const dks = H.dks || 8;
     const covList = [];
     const cover = (pos, out, Dd, sealSeg, ext) => {

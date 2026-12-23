@@ -46,6 +46,31 @@
     const X1 = Math.min(Math.min(...xs) - 70, clampX === null ? Infinity : clampX - bc / 2), X2 = Math.max(...xs) + 70;
     let fx0 = Math.floor(X1 / 5) * 5, fx1 = Math.ceil(X2 / 5) * 5;
     const Lf = fx1 - fx0, Wf = (yR - yL) + bc;
+    // Нижняя огибающая ветви цепи у дальнего края рамы. В № 3 цепь
+    // идёт вдоль -fx к зажиму, в № 6 — вдоль +fy к барабану.
+    let padLimit = -Infinity;
+    if ((R.task === 3 || R.task === 6) && R.chn && A.sprockets.length) {
+      const { a, dd1, dd2, chain } = R.chn, sp = A.sprockets[0];
+      const [x, y] = sp.pos, axis = dot(sp.pos, UP) - ft.bottom;
+      const gap = 5, end = R.task === 3 ? x - fx0 : yR + bc / 2 - y;
+      const slope = (dd2 - dd1) / (2 * a);
+      // Общая касательная к делительным окружностям со смещением
+      // на полувысоту пластины. У ведомой звёздочки предел задаёт её радиус.
+      const depth = u => Math.min((dd2 + chain.h) / 2,
+        ((dd1 + chain.h) / 2 + slope * u) / Math.sqrt(1 - slope * slope));
+      const reaches = R.task === 3 ? y - chain.b / 2 <= yR + bc / 2 : x + chain.b / 2 >= fx0;
+      if (reaches) {
+        const lift = 5 * Math.max(0, Math.ceil((depth(end) + gap - axis - tr) / 5));
+        tr += lift;
+        tm += lift;
+      }
+      // Подъём не меняет зазор до верхней грани подкладок. Убираем
+      // их свес со стороны цепи, оставляя от отверстия до торца 10 мм.
+      if (R.task === 6 && axis - depth(end + 5) < gap) {
+        padLimit = Math.min(Math.ceil(x + chain.b / 2 + gap),
+          Math.floor(Math.min(...redHoles.map(h => h.fx)) - ((ft.d || 18) + 1) / 2 - 10));
+      }
+    }
     // поперечины: торцевые и под лапы двигателя
     const mx = [...new Set(motHoles.map(h => Math.round(h.fx)))];
     const cross = [{ x: fx0 + bc / 2, kind: 'end' }, { x: fx1 - bc / 2, kind: 'end' }];
@@ -56,7 +81,12 @@
     cross.sort((a, b) => a.x - b.x);
     // подкладки
     const rx = [...new Set(redHoles.map(h => Math.round(h.fx)))].sort((a, b) => a - b);
-    const padsR = [yL, yR].map(y => ({ x1: rx[0] - 35, x2: rx[rx.length - 1] + 35, y1: y - bc / 2 - 5, y2: y + bc / 2 + 5, t: tr }));
+    // У некоторых двигателей шаг лап больше, чем у редуктора. В этом
+    // случае обе одинаковые подкладки расширяем внутрь до ряда отверстий.
+    const edge = bc / 2 + 5;
+    const inner = Math.max(edge, Math.ceil(Math.max(Y1 - yL, yR - Y2) + (ft.d + 1) / 2 + 10));
+    const padsR = [yL, yR].map((y,i) => ({ x1: Math.max(rx[0] - 35, padLimit), x2: rx[rx.length - 1] + 35,
+      y1: y - (i ? inner : edge), y2: y + (i ? edge : inner), t: tr }));
     const padsM = mx.map(x => ({ x1: x - bc / 2 - 5, x2: x + bc / 2 + 5, y1: axY - (m.b10 || 190) / 2 - 30, y2: axY + (m.b10 || 190) / 2 + 30, t: tm, z0: raise }));
     const mxMax = Math.max(...mx); if (fx1 < mxMax + bc / 2) fx1 = Math.ceil((mxMax + bc / 2) / 5) * 5;
     // отверстия для крепления к полу: по 4 на продольный швеллер

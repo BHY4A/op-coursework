@@ -10,12 +10,12 @@ import os, sys, re, json, queue, threading, subprocess, datetime, traceback, run
 
 APP = 'KOMPAS Build'
 EDU_URL = 'https://kompas.ru/kompas-educational/about/'   # КОМПАС-3D Учебная версия (бесплатная)
-VERSION = '1.5'
+VERSION = '1.6'
 
 # порядок как в 00_build_all.py: номера позиций чертежей берутся из спецификаций
 STEPS = [
-    ('10_parts.py', 'Детали', '3D-модели валов, колёс, корпуса, крышек и подшипников (.m3d)'),
-    ('20_assembly.py', 'Сборка', 'Сборка редуктора из моделей деталей (.a3d)'),
+    ('10_parts.py', 'Детали', 'Детали редуктора и привода, двигатель, муфта и рама (.m3d)'),
+    ('20_assembly.py', 'Сборки', 'Редуктор и привод в сборе (.a3d)'),
     ('40_spec.py', 'Спецификации', 'Спецификации редуктора, рамы и привода (.spw)'),
     ('30_drawings.py', 'Чертежи', 'Сборочные и рабочие чертежи с основной надписью (.cdw)'),
     ('50_snapshots.py', 'Снимки и архив', 'PNG всех файлов и архив для_отправки.zip'),
@@ -402,12 +402,13 @@ def main_gui():
         txt.pack(side='left', fill='x', expand=True)
         tl = tk.Label(txt, text=title, font=FN['b'], fg=C['fg'], bg=bg, anchor='w')
         tl.pack(anchor='w')
-        tk.Label(txt, text=desc + '  ·  ' + fn, font=FN['small'], fg=C['muted'], bg=bg, anchor='w').pack(anchor='w')
+        detail = tk.Label(txt, text=desc + '  ·  ' + fn, font=FN['small'], fg=C['muted'], bg=bg, anchor='w')
+        detail.pack(anchor='w')
         stl = tk.Label(row, text='', font=FN['small'], bg=bg, anchor='e', width=34)
         stl.pack(side='right')
         for w in (row, txt, tl):
             w.bind('<Button-1>', lambda e, v=var: (not st['running']) and v.set(not v.get()))
-        rows.append(dict(fn=fn, var=var, no=no, status=stl, bg=bg, n=i + 1, row=row))
+        rows.append(dict(fn=fn, var=var, no=no, status=stl, bg=bg, n=i + 1, row=row, detail=detail))
 
     def set_no(r, state):
         c = r['no']
@@ -536,6 +537,12 @@ def main_gui():
         stamp_cells['kompas'].configure(text={True: 'найден', False: 'не найден', None: '—'}[ki],
                                         fg=C['ok'] if ki else C['bad'] if ki is False else C['muted'])
         for r, h in zip(rows, have):
+            if not st['subs'] and info and r['fn'] == '20_assembly.py':
+                models = [a for a in (info.get('asm'), info.get('drive')) if a and a.get('items') and not a.get('off')]
+                names = ' и '.join(a['file'] for a in models) or 'Сборки отключены при выгрузке'
+                r['detail'].configure(text=names + '  ·  ' + r['fn'])
+            if not st['subs'] and info and r['fn'] == '10_parts.py':
+                r['detail'].configure(text='Моделей деталей (.m3d) — %d  ·  %s' % (len(info.get('parts', [])), r['fn']))
             if not h and r['fn'] in DEBUG_ONLY:
                 r['var'].set(False)
                 r['row'].pack_forget()

@@ -14,7 +14,7 @@
       tcontr: T.stTcontr || '', utv: T.stUtv || '', lit: T.stLit === undefined || T.stLit === '' ? 'У' : String(T.stLit).trim(), dateDev: T.stDate || '' };   // литера по умолчанию «У» — учебная, как в записке
   }
   function codeOf(P, T) { return (T.code || ('ОП КП ' + p2(P.task) + '-' + p2(P.v))).trim(); }
-  const keyDim = k => k ? { b: k.b, h: k.h, t1: k.t1, t2: k.t2, l: k.l } : null;
+  const keyDim = k => k ? { b: k.b, h: k.h, t1: k.t1, t2: k.t2, l: k.l, two: !!k.two } : null;
   const segsOut = segs => segs.map(s => ({ d: r1(s.d), l: r1(s.l), name: s.name, key: keyDim(s.keyDim), gear: s.gear ? Object.assign({}, s.gear) : null }));
   const sumL = segs => segs.reduce((a, s) => a + s.l, 0);
   const midOf = (segs, test) => { let x = 0; for (const s of segs) { if (test(s)) return x + s.l / 2; x += s.l; } return x / 2; };
@@ -47,7 +47,7 @@
       const pk = box(L.l1c + 2 * (H.del || 8) + 20, L.l2c + 2 * (H.del || 8), Hh, [{ axis: 'x', y: 0, z: r1(-zb - Hh / 2), D: R.b1.D }, { axis: 'y', x: 0, z: r1(g.aw - zb - Hh / 2), D: R.b2.D }]);
       const p1 = add('val_cherv', 'Червяк', 'shaft', { segs: sI }, 'Сталь 45 ГОСТ 1050-2013');
       const p2_ = add('val_kolesa', 'Вал', 'shaft', { segs: sII });
-      const p3 = add('koleso_cherv', 'Колесо червячное', 'wormwheel', wheelGeom({ da: g.da2, daM: g.daM2, df: g.df2, d: g.d2, b: g.b2, aw: g.aw, Ra: g.Ra, z: g.z2, m: g.m, dbore: w.dpos, dst: w.dst, lst: w.lst, e: w.e, d0: w.del0, key: keyDim(kW) }), 'БрА9Ж3Л ГОСТ 493-79 / СЧ15', { density: 7.6 });
+      const p3 = add('koleso_cherv', 'Колесо червячное', 'wormwheel', wheelGeom({ da: g.da2, daM: g.daM2, z1: g.z1, df: g.df2, d: g.d2, b: g.b2, aw: g.aw, Ra: g.Ra, z: g.z2, m: g.m, dbore: w.dpos, dst: w.dst, lst: w.lst, e: w.e, d0: w.del0, key: keyDim(kW) }), 'БрА9Ж3Л ГОСТ 493-79 / СЧ15', { density: 7.6 });
       const p4 = add('zvezdochka', 'Звёздочка ведущая', 'sprocket', { z: chn.z1, t: chn.t, dd: r1(chn.dd1), De: r1(chn.De1), d1: chn.chain.d1, b: r1(0.93 * chn.chain.Bvn - 0.15), dbore: dims.dv2, dst: Math.round(1.6 * dims.dv2), lst: dims.lv2, key: keyDim(kS) });
       asm.push({ file: pk.file, pos: [xw, 0, zb + Hh / 2], axes: AX_X }, { file: p1.file, pos: [0, 0, 0], axes: AX_X }, { file: p2_.file, pos: [xw, -xh, g.aw], axes: AX_Y }, { file: p3.file, pos: [xw, 0, g.aw], axes: AX_Y }, { file: p4.file, pos: [xw, xs - xh, g.aw], axes: AX_Y });
       dShaft(p1, sI); dShaft(p2_, sII);
@@ -111,7 +111,7 @@
     }
     // облегчающие отверстия в диске колеса — те же, что на чертеже колеса (DRAWINGS.wheelProfile)
     // коническое колесо — по профилю рабочего чертежа (ступица, диск, венец); x — от середины ступицы, +x — к вершине делительного конуса (к оси шестерни)
-    parts.forEach(pd => { if (pd.kind === 'bevel' && root.DRAWINGS && root.DRAWINGS.wheelProfile && pd.geom.Re) { try { const W = root.DRAWINGS.wheelProfile(pd.geom, 'bevel'), x0 = pd.geom.Re * Math.cos(pd.geom.delta * Math.PI / 180); const xc = (W.x0 + W.x1) / 2; pd.geom.prof = W.pieces[0].map(([x, y]) => [Math.round((xc - x) * 100) / 100, Math.round(y * 100) / 100]).reverse(); pd.geom.hubx = [Math.round((xc - W.x1) * 100) / 100, Math.round((xc - W.x0) * 100) / 100]; void x0; } catch (e) { /* упрощённо */ } } });
+    parts.forEach(pd => { if (pd.kind === 'bevel' && root.DRAWINGS && root.DRAWINGS.wheelProfile && pd.geom.Re) { try { const W = root.DRAWINGS.wheelProfile({ ...pd.geom, key: null }, 'bevel'), x0 = pd.geom.Re * Math.cos(pd.geom.delta * Math.PI / 180); const xc = (W.x0 + W.x1) / 2; pd.geom.prof = W.pieces[0].map(([x, y]) => [Math.round((xc - x) * 100) / 100, Math.round(y * 100) / 100]).reverse(); pd.geom.hubx = [Math.round((xc - W.x1) * 100) / 100, Math.round((xc - W.x0) * 100) / 100]; void x0; } catch (e) { /* упрощённо */ } } });
     parts.forEach(pd => { if ((pd.kind === 'wheel' || pd.kind === 'wormwheel') && root.DRAWINGS && root.DRAWINGS.wheelProfile) { try { const h = root.DRAWINGS.wheelProfile(pd.geom, pd.kind).holes; if (h) pd.geom.holes = { d: h.d, Dc: h.Dc, n: h.n }; } catch (e) { /* без отверстий */ } } });
     return { code, parts, asm: { file: 'reduktor.a3d', code: `${code} 01.00.00`, name: 'Редуктор', items: asm }, drawings };
   }
@@ -174,27 +174,35 @@
       ]
     };
     pos = 0;
+    const f = root.DRWFRAME.frameLayout(R, P, T);
+    const coupling = R.task === 1 ? root.DRWDETAILS1.couplingGeom(R)
+      : root.DRWDRIVE.inputCoupling({F:f,A:root.DRWASM.asmData(R,P,T)});
+    const mounting = [
+      {name:'Болт фундаментный М' + (f.dF === 18 ? 16 : 20), qty:f.floor.length},
+      {name:'Болт М' + Math.min(f.dRed-3,H.d1 || 16), qty:f.redHoles.length, note:'Редуктор'},
+      {name:'Болт М' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'},
+      {name:'Шайба ' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'},
+      keyItem(keyOf(R,'coupling1')),
+      keyItem({b:f.m.b1,h:f.m.h1,l:Math.min(f.m.l1,coupling.l)-10})
+    ];
     const drv = {
       file: 'spec_privod.cdw', code: `${code} 00.00.00`, name: task.title,
       sections: [
         S('Документация', 5, [{ fmt: (opt.formats || {}).obshiy_vid || 'А1', code: `${code} 00.00.00 ВО`, name: 'Чертёж общего вида', noPos: true }, { fmt: 'А4', code: `${code} 00.00.00 ПЗ`, name: 'Пояснительная записка', noPos: true }]),
         S('Сборочные единицы', 15, [{ fmt: (opt.formats || {}).reduktor_sb || 'А1', code: `${code} 01.00.00`, name: 'Редуктор', qty: 1 }, { fmt: (opt.formats || {}).rama_sb || 'А2', code: `${code} 02.00.00`, name: 'Рама', qty: 1 }].concat(R.task === 6 ? [{ fmt: (opt.formats || {}).val_baraban_sb || 'А1', code: `${code} 03.00.00`, name: 'Вал приводной с барабаном', qty: 1 }] : R.task === 3 ? [{ name: 'Ведущий зажим кантователя', qty: 1 }] : [])),
-        S('Стандартные изделия', 25, [{ name: `Электродвигатель ${R.motor.type}`, qty: 1 }, { name: R.cp ? R.cp.code.replace('Муфта упругая втулочно-пальцевая', 'Муфта') : 'Муфта упругая втулочно-пальцевая', qty: 1 }].concat(R.chn ? [{ name: `Цепь ${R.chn.code} ГОСТ 13568-75`, qty: 1 }] : [], [{ name: `Болт фундаментный М${H.d1 || 16}`, qty: 8 }]).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })))
+        S('Стандартные изделия', 25, [{ name: `Электродвигатель ${R.motor.type}`, qty: 1 }, { name: R.cp ? R.cp.code.replace('Муфта упругая втулочно-пальцевая', 'Муфта') : 'Муфта упругая втулочно-пальцевая', qty: 1 }].concat(R.chn ? [{ name: `Цепь ${R.chn.code} ГОСТ 13568-75`, qty: 1 }] : [], mounting).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })))
       ]
     };
     if (R.task === 1) {
       // Звёздочка и её крепление относятся к приводу. Шпонка не должна
       // повторно попадать в спецификацию редуктора.
-      const z = root.DRWDETAILS1.sprocketGeom(R), f = root.DRWFRAME.frameLayout(R, P, T);
+      const z = root.DRWDETAILS1.sprocketGeom(R);
       const std = drv.sections.pop().items;
       pos = 2;
       drv.sections.push(S('Детали', 20, [
         { fmt: 'БЧ', code: code + ' 00.00.01', name: 'Звёздочка ведущая', qty: 1 },
         { fmt: 'БЧ', code: code + ' 00.00.02', name: 'Шайба концевая', qty: 1 }
       ]));
-      const bolt = std.find(q => /^Болт фундаментный/.test(q.name));
-      bolt.qty = f.floor.length;
-      bolt.name = 'Болт фундаментный М' + (f.dF === 18 ? 16 : 20);
       std.push({name: `Винт М${z.bolt}×${z.Lbolt}`, qty: 1}, keyItem(keyOf(R, 'sprocket')));
       std.forEach(q => { delete q.pos; });
       drv.sections.push(S('Стандартные изделия', 25, std.sort((a,b) => a.name.localeCompare(b.name, 'ru', { numeric: true }))));
@@ -446,6 +454,18 @@
   /* модель для макросов: корпус — основание и крышка по геометрии сборочного чертежа, плюс подшипники и крышки подшипников */
   function model3d(R, P, T, spec) {
     const M = model(R, P, T);
+    // Угол зуба относительно локальной +Y. На линии центров зуб
+    // шестерни должен попадать в середину впадины колеса.
+    for (const pd of M.parts) {
+      if (pd.kind === 'wheel') pd.geom.phase = (pd.id === 'koleso_cil' ? -Math.PI/2 : Math.PI) + Math.PI/pd.geom.z;
+      for (const s of pd.geom.segs || []) {
+        if (s.gear?.kind === 'spur') s.gear.phase = R.task === 1 ? Math.PI/2 : 0;
+      }
+      if (R.task === 1 && pd.id === 'val_III') {
+        const z = root.DRWDETAILS1.sprocketGeom(R);
+        pd.geom.segs[0].endHole = {d:z.bolt, depth:z.Lbolt-z.tw};
+      }
+    }
     if (!root.M3D) return M;
     let h = null;
     try { h = root.M3D.housing3d(R, P, T || {}); } catch (e) { console.error(e); }
@@ -501,12 +521,13 @@
           let B = null;
           // каждый элемент обрезается большими вырезами, которые перекрывают его целиком поперёк своей нормали (срез по разъёму):
           // элемент целиком по ту сторону среза (стакан вала-шестерни в крышке) в габарит основания не входит
-          const cuts = g.ops.filter(o => o.cut).map(o => ({ b: box(o), n: NRM[o.base], c: CAN[o.base] }));
+          const cuts = g.ops.flatMap((o,i) => o.cut && o.loops.length===1 && o.loops[0].p?.length===4 ?
+            [{ b:box(o), n:NRM[o.base], c:CAN[o.base], i }] : []);
           g.ops.forEach((o, k) => {
             if (o.cut) return;
             let b = box(o);
             for (const ct of cuts) {
-              if (g.ops.indexOf(g.ops.find(q => q.cut && box(q).join() === ct.b.join())) < k) continue;   // вырез раньше элемента его не обрезает
+              if (ct.i < k) continue;
               const { n, c } = ct, cb = ct.b;
               if (!c.every(i => cb[i] <= b[i] + 0.01 && cb[i + 3] >= b[i + 3] - 0.01)) continue;
               if (cb[n] <= b[n] + 0.01 && cb[n + 3] >= b[n + 3] - 0.01) { b = null; break; }
@@ -532,6 +553,7 @@
     const M = model3d(R, P, T, specs(R, P, T)[0]), SH = sheets(R, P, T), task = P.task;
     const req = REQ_SHEETS[task] || [];
     const g3 = [{ key: 'asm', title: 'Сборка редуктора (' + M.asm.file + ')', req: true }];
+    g3.unshift({key:'drive', title:'Привод в сборе (privod.a3d)', note:'Включает детали рамы, двигателя, муфты и выходного узла'});
     M.parts.filter(p => !GROUPS.some(g => g.test(p))).forEach(p => g3.push({ key: 'p:' + p.id, title: p.name + (p.code ? ' — ' + p.code : ''), note: p.file }));
     GROUPS.forEach(g => { const n = M.parts.filter(g.test).length; if (n) g3.push({ key: g.key, title: g.title, note: 'разных деталей: ' + n }); });
     const g2 = SH.list.map(d => ({ key: 's:' + d.id, title: d.name.replace(/\n(.)/, (m, c) => ', ' + c.toLowerCase()) + ' — ' + d.code, note: d.fmt.replace('A', 'А').replace('x', '×') + ', ' + d.scale, req: req.includes(d.id) }));
@@ -543,7 +565,10 @@
      для КОМПАС модель поворачивается на −90° вокруг X: (x, y, z) → (x, z, −y); задание 1 уже повёрнуто в model().
      Повёрнутые копии: исходные операции и вхождения кэшируются и используются чертежами. */
   function yUp(M, task) {
-    if (task === 1) return M;
+    if (task === 1) {
+      M.asm = { ...M.asm, items:M.asm.items.map(root.DRIVE3D.left) };
+      return M;
+    }
     const rot = v => [v[0], v[2], -v[1]].map(x => Object.is(x, -0) ? 0 : x);
     const rotOp = o => {
       const q = Object.assign({}, o);
@@ -589,6 +614,26 @@
     });
     return B && B.map(v => Math.round(v * 10) / 10);
   }
+  function reducerKeys(M, task) {
+    for (const shaft of M.parts.filter(p => p.kind === 'shaft')) {
+      const at = M.asm.items.find(q => q.file === shaft.file);
+      if (!at) continue;
+      let x = 0;
+      for (const [j, s] of shaft.geom.segs.entries()) {
+        const mid = x + s.l/2, k = s.key;
+        x += s.l;
+        // Шпонки муфты и отдельной звёздочки задания 1 входят в привод.
+        if (!k || /муфт/.test(s.name) || (task === 1 && /звёздоч/.test(s.name))) continue;
+        const a = s.d/2 - k.t1, id = 'key_' + shaft.id + '_' + j;
+        const ops = [{ n:'Шпонка', base:'XOZ', a, b:a+k.h, loops:[root.DRIVE_INPUT3D.keyOutline(mid,k)] }];
+        const p = {id, file:id+'.m3d', code:'', name:'Шпонка '+[k.b,k.h,k.l].join('×'), kind:'ops', std:true, geom:{ops}};
+        p.bbox = partBox(p);
+        M.parts.push(p);
+        M.asm.items.push({...at, file:p.file});
+        if (k.two) M.asm.items.push({...at, file:p.file, axes:at.axes.map((v,i)=>i<3?v:-v)});
+      }
+    }
+  }
   function data(R, P, T) {
     const M = yUp(model3d(R, P, T, specs(R, P, T)[0]), P.task);
     M.parts.forEach(p => { const b = partBox(p); if (b) p.bbox = b; });
@@ -599,7 +644,29 @@
     const partOff = p => off.has('p:' + p.id) || GROUPS.some(g => off.has(g.key) && g.test(p));
     const dropFiles = new Set(M.parts.filter(partOff).map(p => p.file));
     M.parts = M.parts.filter(p => !partOff(p));
-    M.asm = Object.assign({}, M.asm, { items: off.has('asm') ? [] : M.asm.items.filter(it => !dropFiles.has(it.file)), off: off.has('asm') });
+    M.asm = { ...M.asm, items:M.asm.items.filter(it=>!dropFiles.has(it.file)) };
+    if (!off.has('g:fasteners')) reducerKeys(M, P.task);
+    if (!off.has('drive')) {
+      const drive = root.DRIVE3D.build(R,P,T,M.asm);
+      for (const p of drive.parts) {
+        p.bbox=partBox(p);
+        // У вала барабана одна модель для обеих ступиц и звёздочки.
+        // Для таблицы ступеней и DXF сохраняем исходный профиль вала.
+        if (R.task === 6 && p.id === 'drive_out_shaft') {
+          const shaft = M.parts.find(q=>q.id==='val_barabana');
+          if (shaft) {
+            shaft.geom.driveOps = p.geom.ops;
+            shaft.bbox = p.bbox;
+            for (const it of drive.asm.items) if (it.file === p.file) it.file = shaft.file;
+          } else drive.asm.items = drive.asm.items.filter(it=>it.file!==p.file);
+          continue;
+        }
+        M.parts.push(p);
+      }
+      M.drive=drive.asm;
+      M.drive.bbox=asmBox({parts:M.parts,asm:M.drive});
+    }
+    if (off.has('asm')) M.asm={...M.asm,items:[],off:true};
     const sh = SH.list.filter(d => !off.has('s:' + d.id));
     const sp = specs(R, P, T, { formats: SH.formats }).filter(s => !off.has('c:' + s.file));
     if (!M.asm.off) M.asm.bbox = asmBox(M);
@@ -620,8 +687,8 @@
     try { d = data(R, P, T); } catch (e) { console.error(e); return []; }
     const out = [];
     out.push({ path: '00_build_all.py', desc: 'Запускает все макросы по очереди', gen: () => `# -*- coding: utf-8 -*-\n# Запуск всех макросов: детали → сборка → спецификации → чертежи (номера позиций берутся из спецификаций) → снимки\nimport os, sys, runpy, traceback\nfor _st in (sys.stdout, sys.stderr):\n    try:\n        _st.reconfigure(encoding='utf-8', errors='replace')\n    except Exception:\n        pass\ntry:\n    HERE = os.path.dirname(os.path.abspath(__file__))\nexcept NameError:\n    HERE = os.getcwd()\n# новый запуск — новый журнал (старый сохраняется как log_prev.txt)\nLOG = os.path.join(HERE, 'out', 'log.txt')\nif os.path.exists(LOG):\n    try:\n        os.replace(LOG, os.path.join(HERE, 'out', 'log_prev.txt'))\n    except Exception:\n        pass\nfor name in ['10_parts.py', '20_assembly.py', '40_spec.py', '30_drawings.py', '50_snapshots.py']:\n    print('>>> ' + name)\n    try:\n        runpy.run_path(os.path.join(HERE, name), run_name='__main__')\n    except Exception:\n        traceback.print_exc()\nprint('Готово. Результаты — в папке out, журнал — out/log.txt, снимки и журнал для отправки — out/для_отправки.zip')\n` });
-    out.push({ path: '10_parts.py', desc: '3D-модели деталей: валы и колёса с эвольвентными зубьями, звёздочка, основание и крышка корпуса, подшипники, крышки подшипников (.m3d)', gen: () => py(K.parts, d, 'run_parts()') });
-    out.push({ path: '20_assembly.py', desc: 'Сборка редуктора из моделей деталей (.a3d)', gen: () => py(K.asm, d, 'run_assembly()') });
+    out.push({ path: '10_parts.py', desc: 'Модели деталей редуктора и привода (.m3d)', gen: () => py(root.GEAR_MACRO + '\n' + K.parts, d, 'run_parts()') });
+    out.push({ path: '20_assembly.py', desc: 'Сборки редуктора и привода из моделей деталей (.a3d)', gen: () => py(K.asm, d, 'run_assembly()') });
     out.push({ path: '30_drawings.py', desc: 'Сборочные чертежи редуктора и рамы, чертежи корпуса, крышки корпуса, валов и колёс (.cdw)', gen: () => py(K.drw, d, 'run_drawings()') });
     out.push({ path: '40_spec.py', desc: 'Спецификации редуктора, рамы и привода (.spw или вычерченная на А4)', gen: () => py(K.spec, d, 'run_spec()') });
     out.push({ path: '50_snapshots.py', desc: 'Снимки PNG сборки, деталей, чертежей и спецификаций + архив для отправки (out/для_отправки.zip)', gen: () => py(K.snap, d, 'run_snapshots()') });
@@ -646,6 +713,7 @@
     s += '1. Распакуйте папку в путь без кириллицы (например C:\\KP\\).\r\n2. Запустите KOMPAS Build.exe — Python ставить не нужно, он внутри. Отметьте этапы и нажмите «Построить».\r\n   КОМПАС-3D запустится сам, по умолчанию в фоне без окна; за ходом следите в окне KOMPAS Build.\r\n   Если Windows предупредит о неизвестном издателе: «Подробнее» → «Выполнить в любом случае».\r\n3. Без KOMPAS Build: установите Python 3 с python.org (отметьте «Add python.exe to PATH»), один раз запустите 01_install_pywin32.bat, затем 02_run_all.bat\r\n   (или в командной строке: py 00_build_all.py, или каждый макрос отдельно). Так КОМПАС работает с открытым окном.\r\n4. Результаты: папка out (детали .m3d, сборка .a3d, чертежи .cdw, спецификации .spw/.cdw), журнал out/log.txt.\r\n';
     s += '5. Если шаг не выполнился, в журнале указано, что построить вручную. Размеры — в params.json и на вкладке «КОМПАС» утилиты; контуры — в папке DXF (Файл → Открыть → тип DXF).\r\n\r\nДетали:\r\n';
     d.parts.forEach(p => { s += `  ${p.code}  ${p.name}  (${p.file})\r\n`; });
+    if (d.drive) s += `\r\nПривод в сборе: ${d.drive.file} (компонентов: ${d.drive.items.length}). Положения приведены в params.json, раздел drive.\r\n`;
     s += `\r\nСборка: ${d.asm.code} ${d.asm.name} (${d.asm.file})\r\nПоложения компонентов (мм, ось детали X → направление):\r\n`;
     d.asm.items.forEach(it => { s += `  ${it.file}: (${it.pos.map(v => r1(v)).join('; ')}) ось ${it.axes[0] ? 'X' : it.axes[1] ? 'Y' : 'Z'}\r\n`; });
     return s;
@@ -656,7 +724,7 @@
     let d; try { d = data(R, P, T); } catch (e) { return '<div class="note bad">Не удалось подготовить данные: ' + esc(e.message) + '</div>'; }
     let h = '<p>Порядок ручного построения в КОМПАС: деталь → эскиз на плоскости XY → контур по таблице → операция «Вращение» (для валов и колёс) → пазы «Вырезать выдавливанием» на смещённой плоскости. Размеры ниже — в миллиметрах.</p>';
     const tbl = (cap, head, rows) => `<div class="tbl"><table><caption>${esc(cap)}</caption><thead><tr>${head.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${esc(c)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
-    for (const p of d.parts) {
+    for (const p of d.parts.filter(q => !q.drivePart)) {
       const g = p.geom;
       if (p.kind === 'shaft') {
         let x = 0;
