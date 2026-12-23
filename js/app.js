@@ -971,7 +971,8 @@
         ${kompasCatalog(K)}
         <h2>3. Проверка 3D-модели</h2>
         ${kompasCheck(K)}
-        <details class="adv" id="model-view"><summary>Предпросмотр деталей и разрезы</summary><div class="in"></div></details>
+        <details class="adv" id="model-view"><summary>3D-модель и разрезы</summary><div class="in"></div></details>
+        ${(K.sheets(S.R,S.P,S.T).cutErrors || []).map(msg=>`<div class="note warn">Разрез не добавлен. ${esc(msg)}</div>`).join('')}
         <h2>4. Файлы</h2>
         <div class="files"><div class="files-head"><h3>Макросы и файлы для КОМПАС-3D</h3><button class="btn primary" id="kz">${dlIcon()} Скачать всё (.zip)</button></div>
           <div class="file-row builder-row"><span><b>${esc(exeName())}</b><small>KOMPAS Build со всеми макросами, вариантом и настройками внутри: запускается сам, без папки с файлами. Python, pywin32 и Pillow уже внутри, КОМПАС работает в фоне (≈18 МБ, Windows 10/11 x64). Нужен КОМПАС-3D v25 — подойдёт бесплатная <a href="${EDU_URL}" target="_blank" rel="noopener">Учебная версия</a></small></span><button class="btn sm" id="kb" aria-label="Скачать ${esc(exeName())}" title="Скачать">${dlIcon()}</button></div>
@@ -1013,19 +1014,30 @@
         ${dbgOn() ? debugPanel() : ''}
       </div></article>`;
     const preview = main.querySelector('#model-view');
-    preview.ontoggle = () => {
-      if (!preview.open || preview.querySelector('canvas')) return;
+    let editor;
+    const showModel = initial => {
+      if (editor) { if (initial) editor.select(initial); return; }
       const key = S.P.task + '-' + S.P.v, settings = S.T.modelCuts || {};
       const model = K.model3d(S.R, S.P, S.T, K.specs(S.R,S.P,S.T)[0]);
       const exported = K.data(S.R,S.P,S.T);
       const enabled = new Set(exported.parts.map(p=>p.file));
-      window.MODEL_VIEW.bind(preview.querySelector('.in'), {task:S.P.task, parts:model.parts.filter(p=>enabled.has(p.file)), asm:{items:exported.asm.off ? [] : model.asm.items.filter(it=>enabled.has(it.file))}}, settings[key] || {}, (id,cut)=>{
+      const available=K.sheets(S.R,S.P,S.T).list.filter(d=>!K.offSet(S.T).has('s:'+d.id));
+      editor=window.MODEL_VIEW.bind(preview.querySelector('.in'), {
+        task:S.P.task, exported, parts:model.parts.filter(p=>enabled.has(p.file)),
+        asm:{items:exported.asm.off ? [] : model.asm.items.filter(it=>enabled.has(it.file))}
+      }, settings[key] || {}, (id,cut)=>{
         const cuts = Object.assign({}, settings[key]);
         if (cut) cuts[id]=cut; else delete cuts[id];
         S.T.modelCuts=Object.assign({},settings,{[key]:cuts});
-        saveT(); renderKompas(main,window.scrollY);
-      });
+        const sheetId=cut && (cut.target || 'section_'+id);
+        if (sheetId && S.T.koff) delete S.T.koff['s:'+sheetId];
+        saveT();
+        preview.querySelector('.in').classList.remove('mv-large');
+        renderKompas(main,window.scrollY);
+        toast(cut ? (cut.target?'Разрез сохранён на чертеже':'Разрез добавлен в альбом') : 'Разрез удалён');
+      },{initial, sheets:available, settings:S.T});
     };
+    preview.ontoggle=()=>{ if (preview.open) showModel(); };
     bindDebug(main);
     $$('[data-koff]', main).forEach(cb => cb.onchange = () => {
       const k = cb.dataset.koff; S.T.koff = Object.assign({}, S.T.koff || {});
@@ -1073,6 +1085,21 @@
         document.addEventListener('keydown', onKey);
         $('#dwx', ov).onclick = close; $('#dwx', ov).focus();
         $('#dwzoom', ov).onclick = () => { const big = $('.dw-big', ov), z = big.classList.toggle('zoom'); $('#dwzoom', ov).setAttribute('aria-pressed', String(z)); };
+        const partId=d.sh.cutViews?.[0]?.part;
+        if (partId && !K.offSet(S.T).has('p:'+partId)) {
+          const edit=document.createElement('button');
+          edit.className='btn sm';
+          edit.textContent='Разрез';
+          edit.onclick=()=>{
+            close();
+            preview.open=true;
+            showModel(partId);
+            preview.scrollIntoView({block:'center'});
+            const expand=preview.querySelector('.mv-expand');
+            if (expand && !preview.querySelector('.mv-large')) expand.click();
+          };
+          $('#dwzoom',ov).before(edit);
+        }
         if (guide?.isDrive(d)) {
           const spec = K.specs(S.R,S.P,S.T).find(s => s.file === 'spec_privod.cdw');
           disposeGuide = guide.mount(ov, d, spec, d.id === 'eskiz_vo_do' && S.R.pre || S.R);

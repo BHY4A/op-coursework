@@ -277,7 +277,13 @@
           let hN = 0; notes.forEach(t => { hN += C.wrap(String(t), 176, 3.5).length; }); hN *= 3.5 * 1.65;
           sh.notes(sh.stamp.x1 + 2, sh.stamp.y2 + 6, 180, notes); sh.occupy({ x1: sh.stamp.x1, y1: sh.stamp.y2 + 4, x2: f.x2 - 2, y2: sh.stamp.y2 + 8 + hN }, 2);
           // главный вид и вид сверху (под ним) — единым блоком в проекционной связи
-          if (!DR.placeViews(sh, [{ p: El.sh.p }, { p: Pl.sh.p, rel: 'below', of: 0 }])) continue;
+          const placed = DR.placeViews(sh, [{ p: El.sh.p }, { p: Pl.sh.p, rel: 'below', of: 0 }]);
+          if (!placed) continue;
+          const id = part === 'base' ? 'korpus' : 'kryshka_korpusa';
+          sh.cutViews = [
+            DR.cutView(id, placed[0], 0, 1, k, k, El.sh.geoBox()),
+            DR.cutView(id, placed[1], 0, 2, k, -k, Pl.sh.geoBox())
+          ];
           done = { sh, scale: kt, fmt };
           break;
         }

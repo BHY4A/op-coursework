@@ -1,0 +1,54 @@
+/* Редактор плоскости разреза в разделе КОМПАС. */
+#model-view .in { container-type:inline-size }
+#model-view .in [hidden] { display:none !important }
+#model-view .in.mv-large {
+  position:fixed; inset:0; z-index:2000; overflow:auto;
+  padding:clamp(12px,2vw,32px); background:var(--sheet); color:var(--fg);
+}
+body:has(#model-view .mv-large) { overflow:hidden }
+#model-view :is(.mv-top,.mv-tools,.mv-controls,.mv-position) {
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px;
+}
+#model-view :is(.mv-top,.mv-controls) { justify-content:space-between; padding:10px 0 }
+#model-view .mv-controls { border-top:1px solid var(--line); margin-top:12px }
+#model-view .mv-controls label { margin-right:auto }
+#model-view .mv-top label { flex:1; min-width:min(100%,240px) }
+#model-view label { display:flex; align-items:center; gap:7px; color:var(--fg); font-size:14px; max-width:100% }
+#model-view :is(select,input[type=number]) {
+  border-radius:6px; border:1px solid var(--line-strong); min-height:36px;
+  min-width:0; font:inherit; color:var(--fg); background:var(--sheet); padding:3px 6px;
+}
+#model-view .mv-part { flex:1; max-width:520px }
+#model-view .mv-grid { display:grid; grid-template-columns:minmax(0,0.82fr) minmax(0,1.4fr); gap:18px; align-items:start }
+#model-view .mv-alone { grid-template-columns:1fr }
+#model-view .mv-model canvas {
+  background:radial-gradient(ellipse at 42% 34%,#fff,#e3edf2); margin:0 auto 10px;
+  height:clamp(240px,32vw,56vh); width:100%; max-width:none;
+  border-radius:9px; border:1px solid var(--line);
+}
+#model-view .mv-alone canvas { height:clamp(280px,42vw,62vh) }
+#model-view .mv-model canvas:active { cursor:grabbing }
+#model-view .mv-clip { margin-top:10px }
+#model-view :is(.mv-help,.mv-status) { font-size:14px; line-height:1.45; color:var(--muted) }
+#model-view .mv-error { color:var(--bad) }
+#model-view .mv-paper {
+  position:relative; margin:10px auto; width:100%; cursor:crosshair; touch-action:none;
+  background:#fff; box-shadow:0 0 0 1px var(--line); user-select:none;
+}
+#model-view .mv-paper.mv-ready { cursor:auto; touch-action:auto }
+#model-view .mv-ready .mv-pointer { display:none }
+#model-view .mv-paper svg { display:block; position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+#model-view .mv-area { fill:#087b6212; stroke:#087b62; stroke-dasharray:6 4; vector-effect:non-scaling-stroke }
+#model-view .mv-line { stroke:#d95810; stroke-width:2.5; vector-effect:non-scaling-stroke }
+#model-view .mv-dot { fill:#d95810; stroke:white; stroke-width:1.5; vector-effect:non-scaling-stroke }
+#model-view .mv-position { margin-top:10px }
+#model-view input[type=range] { flex:1; min-width:80px; width:100%; accent-color:var(--accent); cursor:pointer }
+#model-view .mv-number input { width:7em; text-align:right }
+#model-view button:disabled { opacity:.55; cursor:default }
+@container (max-width:760px) {
+  #model-view .mv-grid { grid-template-columns:minmax(0,1fr); gap:12px }
+  #model-view .mv-model canvas { height:clamp(160px,24vh,240px) }
+  #model-view .mv-help { font-size:13px }
+  #model-view .mv-tools { gap:6px }
+  #model-view .mv-position input[type=range] { flex-basis:100% }
+}

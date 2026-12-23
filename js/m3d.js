@@ -1073,6 +1073,9 @@
     const s0 = Math.floor(Math.min(...pos.map(q => q.b[0]))) - 2, t0 = Math.floor(Math.min(...pos.map(q => q.b[1]))) - 2, s1 = Math.ceil(Math.max(...pos.map(q => q.b[2]))) + 2, t1 = Math.ceil(Math.max(...pos.map(q => q.b[3]))) + 2;
     h = Math.max(h, Math.sqrt((s1 - s0) * (t1 - t0) / 450000));       // не более ~450 тыс. точек на вид
     const nx = Math.ceil((s1 - s0) / h), ny = Math.ceil((t1 - t0) / h), D = new Float32Array(nx * ny).fill(-1e9), D2 = o.hidden ? new Float32Array(nx * ny).fill(-1e9) : null;
+    // В разрезе оставляем материал за плоскостью. Контур штриховки и
+    // видимые за срезом рёбра получаем из одних и тех же интервалов луча.
+    const mask = Number.isFinite(o.cutAt) ? new Uint8Array(nx * ny) : null;
     const union = (A, B) => { const all = A.concat(B).sort((x, y) => x[0] - y[0]), r = []; all.forEach(q => { const l = r[r.length - 1]; if (l && q[0] <= l[1] + 1e-6) l[1] = Math.max(l[1], q[1]); else r.push([q[0], q[1]]); }); return r; };
     const sub = (A, B) => { let r = A; B.forEach(([c1, c2]) => { r = r.flatMap(([a1, a2]) => (c2 <= a1 || c1 >= a2) ? [[a1, a2]] : [[a1, Math.min(a2, c1)], [Math.max(a1, c2), a2]].filter(q => q[1] - q[0] > 1e-6)); }); return r; };
     for (let j = 0; j < ny; j++) {
@@ -1089,15 +1092,25 @@
           const iv = q.dep(s); if (!iv) continue;
           I = q.cut ? sub(I, iv) : union(I, iv);
         }
+        if (mask) {
+          while (I.length && I[I.length - 1][0] >= o.cutAt) I.pop();
+          if (I.length && I[I.length - 1][1] >= o.cutAt) {
+            mask[j * nx + i] = 1;
+            D[j * nx + i] = o.cutAt;
+            continue;
+          }
+        }
         if (I.length) { D[j * nx + i] = I[I.length - 1][1]; if (D2) D2[j * nx + i] = I[0][0]; }
       }
     }
     const circles = [];
     ops.forEach(op => { const n = NORM[op.base], c = CAN[op.base]; if (Math.abs(N[n]) < 0.9) return; const E0 = e(c[0]), E1 = e(c[1]); op.loops.forEach(l => { if (l.c) circles.push([dot(E0, U) * l.c[0] + dot(E1, U) * l.c[1], dot(E0, V) * l.c[0] + dot(E1, V) * l.c[1], l.c[2], !!op.cut]); }); });
-    return Object.assign(edgesOf(D, nx, ny, s0, t0, h, circles), { depth: (s, t) => { const i = Math.floor((s - s0) / h), j = Math.floor((t - t0) / h); return (i < 0 || j < 0 || i >= nx || j >= ny) ? -1e9 : D[j * nx + i]; } });
+    const result = edgesOf(D, nx, ny, s0, t0, h, circles, mask);
+    if (mask) result.rings = traceGrid(mask, nx, ny, s0, t0, h).map(l => simplify(l, h * 0.75));
+    return Object.assign(result, { depth: (s, t) => { const i = Math.floor((s - s0) / h), j = Math.floor((t - t0) / h); return (i < 0 || j < 0 || i >= nx || j >= ny) ? -1e9 : D[j * nx + i]; } });
   }
   // рёбра по карте глубины (скачки, изломы, граница) — общая часть depthView / rayView
-  function edgesOf(D, nx, ny, s0, t0, h, circles) {
+  function edgesOf(D, nx, ny, s0, t0, h, circles, mask) {
     const thr = 0.8, at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny) ? -1e9 : D[j * nx + i];
     const ok = v => v > -1e8;
     const sharp = q => {
@@ -1112,8 +1125,11 @@
       return ch > 0.3 && ch > 3 * Math.max(Math.abs(g1 - g0), Math.abs(g4 - g3)) && d <= thr * 4;
     };
     const adj = new Map(), key = (i, j) => i * 100003 + j, link = (p, q) => { [[p, q], [q, p]].forEach(([a, b]) => { const kk = key(a[0], a[1]); const arr = adj.get(kk); if (arr) arr.push(b); else adj.set(kk, [b]); }); };
-    for (let j = 0; j <= ny; j++) for (let i = 0; i < nx; i++) if (sharp([at(i, j + 2), at(i, j + 1), at(i, j), at(i, j - 1), at(i, j - 2), at(i, j - 3)])) link([i, j], [i + 1, j]);
-    for (let i = 0; i <= nx; i++) for (let j = 0; j < ny; j++) if (sharp([at(i - 3, j), at(i - 2, j), at(i - 1, j), at(i, j), at(i + 1, j), at(i + 2, j)])) link([i, j], [i, j + 1]);
+    // У касательного перехода за границей разреза перепад глубины может быть
+    // мал. Добавляем границу в общий граф, чтобы не обводить дуги дважды.
+    const section = (i,j) => i>=0 && j>=0 && i<nx && j<ny && mask[j*nx+i]===1;
+    for (let j = 0; j <= ny; j++) for (let i = 0; i < nx; i++) if ((mask && section(i,j)!==section(i,j-1)) || sharp([at(i, j + 2), at(i, j + 1), at(i, j), at(i, j - 1), at(i, j - 2), at(i, j - 3)])) link([i, j], [i + 1, j]);
+    for (let i = 0; i <= nx; i++) for (let j = 0; j < ny; j++) if ((mask && section(i,j)!==section(i-1,j)) || sharp([at(i - 3, j), at(i - 2, j), at(i - 1, j), at(i, j), at(i + 1, j), at(i + 2, j)])) link([i, j], [i, j + 1]);
     const used = new Set(), ek = (a, b) => { const k1 = key(a[0], a[1]), k2 = key(b[0], b[1]); return k1 < k2 ? k1 + ':' + k2 : k2 + ':' + k1; };
     const lines = [];
     // метка ребра: номер окружности (отверстие, бобышка), на которой оно лежит, иначе −1 — цепочки не смешивают метки
@@ -1147,7 +1163,7 @@
     });
     // то, что видно сквозь отверстие (дно, нижележащие детали), не изображается
     const inHole = P2 => (circles || []).some(([cx, cy, r, cut]) => cut && r > 1.5 && P2.every(q => Math.hypot(q[0] - cx, q[1] - cy) < r - 1.2 * h));
-    const out = rest.filter(p => !inHole(p)).map(p => dpOpen(p, h * 0.75)).filter(p => p.length >= 2 && !(p.length === 2 && Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) < 0.6));
+    const out = rest.filter(p => mask || !inHole(p)).map(p => dpOpen(p, h * 0.75)).filter(p => p.length >= 2 && !(p.length === 2 && Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) < (mask ? h*0.9 : 0.6)));
     return { lines: out, arcs, box: { x1: s0, y1: t0, x2: s0 + nx * h, y2: t0 + ny * h } };
   }
 

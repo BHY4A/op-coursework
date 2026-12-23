@@ -89,6 +89,7 @@ try {
         !files.find(f=>f.path==='20_assembly.py').gen().includes("DATA.get('drive')")) fail('Макросы привода не включены');
   }
   const source = K.model3d(R, P, T);
+  require('./model_geometry')(ctx, source, fail);
   const rotate = v => P.task === 1 ? [-v[0], v[1], -v[2]] : [v[0], v[2], -v[1]];
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
   const world = (it, v) => {
@@ -200,7 +201,10 @@ try {
     const lint = ctx.DRWLINT.lint(d.sh).map(q => q.msg);
     out.sheets[d.id] = { dims, lint: lint.length, lintMsgs: lint.slice(0, 40) };
   }
-  if (!process.argv[3]) checkGuide(ctx, S.list, driveSpec, R, fail);
+  if (!process.argv[3]) {
+    checkGuide(ctx, S.list, driveSpec, R, fail);
+    require('./model_cuts')(ctx, no, source, S.list, fail);
+  }
   if (P.task === 3 || P.task === 6) {
     const items = driveSpec.sections.flatMap(s => s.items);
     const positions = [/^Цепь/, P.task === 3 ? /^Ведущий зажим/ : /барабан/, /^Редуктор/, /^Рама/, /^Электродвигатель/, /^Муфта/]

@@ -283,7 +283,30 @@
 
   /* ---------- файлы ---------- */
   /* листы чертежей (рабочие + сборочный), с кешем на объект результата расчёта */
-  const SHEETS = new WeakMap();
+  const SHEETS = new WeakMap(), SECTIONS = new WeakMap();
+  // При перемещении секущей плоскости проекции исходных деталей не меняются.
+  // Для предпросмотра, PDF и КОМПАС используем один и тот же дополненный лист.
+  function withSections(base, R, P, T) {
+    const cuts = T?.modelCuts?.[P.task + '-' + P.v];
+    if (!cuts || !Object.keys(cuts).length || !root.MODEL_CUTS) return base;
+    const key = JSON.stringify([cuts,T.koff]);
+    const cached = SECTIONS.get(base);
+    if (cached?.key===key) return cached.value;
+    const list = base.list.slice(), cutErrors = [], off = offSet(T);
+    const M = model3d(R, P, T, specs(R,P,T)[0]);
+    for (const part of M.parts) {
+      const choice = cuts[part.id];
+      if (!choice || off.has('p:'+part.id) || GROUPS.some(g => off.has(g.key) && g.test(part))) continue;
+      const index = list.findIndex(d => d.id === choice.target);
+      const result = root.MODEL_CUTS.build(part,choice,list[index]);
+      if (!result.sheet) cutErrors.push(part.name+' — '+result.error);
+      else if (choice.target) list[index] = result.sheet;
+      else list.push(result.sheet);
+    }
+    const value = {list,formats:base.formats,cutErrors};
+    SECTIONS.set(base,{key,value});
+    return value;
+  }
   /* построение листов по этапам: генератор отдаёт название следующего этапа — синхронно (sheets) или с паузами для отрисовки (sheetsAsync) */
   function* sheetsGen(R, P, T) {
     const nd = !!(T || {}).noDims;   // «без размеров» — для ручной простановки
@@ -292,8 +315,8 @@
     const sf = ['A4', 'A3', 'A2', 'A1', 'A0'].includes((T || {}).sheetFmt) ? T.sheetFmt : 'A1';   // формат листов чертежей
     const DEFV = root.DRWCORE ? root.DRWCORE.opts.VIEWS_DEF : { vo: {}, sb: {} }, tv = (T || {}).views || {};
     const vw = { vo: Object.assign({}, DEFV.vo, tv.vo || {}), sb: Object.assign({}, DEFV.sb, tv.sb || {}) };   // какие виды строить
-    const key = JSON.stringify({ c: codeOf(P, T || {}), s: (T || {}).student, t: (T || {}).teacher, nd, wf, su, vw, sf, cuts: T?.modelCuts, cutOff: T?.modelCuts ? T.koff : undefined, detailFmt: (T || {}).sheetFmt || null });   // основная надпись в геометрию листов не входит — её поля кэш не сбрасывают
-    const c = SHEETS.get(R); if (c && c.key === key) return c.v;
+    const key = JSON.stringify({ c: codeOf(P, T || {}), s: (T || {}).student, t: (T || {}).teacher, nd, wf, su, vw, sf, detailFmt: (T || {}).sheetFmt || null });
+    const c = SHEETS.get(R); if (c && c.key === key) return withSections(c.v,R,P,T);
     // флаг действует только пока строятся листы (между шагами генератора — снят, чтобы не задеть рисунки записки)
     const on = () => { if (root.DRWCORE) Object.assign(root.DRWCORE.opts, { fmt: sf, noDims: nd, wormFa: wf, scaleUniform: su, views: vw }); }, off = () => { if (root.DRWCORE) Object.assign(root.DRWCORE.opts, { fmt: 'A1', noDims: false, wormFa: '3675', scaleUniform: false, views: JSON.parse(JSON.stringify(DEFV)) }); };
     off(); yield 'Рабочие чертежи деталей'; on();
@@ -361,17 +384,10 @@
         });
       } catch (e) { console.error(e); }
       det.forEach(d => out.push(d));
-      const cuts = T?.modelCuts?.[P.task + '-' + P.v];
-      if (cuts && root.MODEL_VIEW) {
-        const M = model3d(R, P, T, sp);
-        for (const part of M.parts.filter(p => cuts[p.id] && root.MODEL_VIEW.operations(p) && !offSet(T).has('p:'+p.id))) {
-          const sheet = root.MODEL_VIEW.section(part, cuts[part.id]);
-          if (sheet) out.push(sheet);
-        }
-      }
-      SHEETS.set(R, { key, v: { list: out, formats } });
+      const sheets = { list: out, formats };
+      SHEETS.set(R, { key, v: sheets });
       off();
-      return { list: out, formats };
+      return withSections(sheets,R,P,T);
     }
     off();
     return { list: out, formats: {} };

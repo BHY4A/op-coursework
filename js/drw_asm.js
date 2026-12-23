@@ -1861,7 +1861,7 @@
       }
       callHoles(sA, { depth: () => 0 }, Us, Vs, crs(Us, Vs), true);
       { const bb = sA.bbox(0); sA.text((bb.x1 + bb.x2) / 2, bb.y2 + 5, 'А–А', { h: 7, anchor: 'cb' }); }
-      return { sM, sT, sA };
+      return { sM, sT, sA, bxM, bxT };
     };
     const notes = [
       '1. Отливка СЧ15 ГОСТ 1412-85. Неуказанные литейные радиусы 3…5 мм, формовочные уклоны 1…2°.',
@@ -1879,9 +1879,17 @@
       const hN = notesH(notes, 185);
       sh.notes(sh.stamp.x1 + 2, sh.stamp.y2 + 6, 180, notes); sh.occupy({ x1: sh.stamp.x1, y1: sh.stamp.y2 + 4, x2: f.x2 - 2, y2: sh.stamp.y2 + 8 + hN }, 2);
       // главный вид, вид сверху (под ним) и разрез А–А (справа) — единым блоком в проекционной связи
-      if (!DR.placeViews(sh, [{ p: V3.sM.p }, { p: V3.sT.p, rel: 'below', of: 0 }, { p: V3.sA.p, rel: 'right', of: 0 }], { gapGeo: 20 })) continue;
+      const placed = DR.placeViews(sh, [{ p: V3.sM.p }, { p: V3.sT.p, rel: 'below', of: 0 }, { p: V3.sA.p, rel: 'right', of: 0 }], { gapGeo: 20 });
+      if (!placed) continue;
+      // Те же базисные векторы, что и при проецировании операций корпуса.
+      const id = part === 'base' ? 'korpus' : 'kryshka_korpusa';
+      const view = (pl, U, V, box) => {
+        const u = U.findIndex(Boolean), v = V.findIndex(Boolean);
+        return DR.cutView(id, pl, u, v, k * U[u], k * V[v], box);
+      };
+      sh.cutViews = [view(placed[0], Um, Vm, V3.bxM), view(placed[1], Ut, Vt, V3.bxT)];
       const name = part === 'base' ? 'Корпус' : 'Крышка корпуса';
-      return { id: part === 'base' ? 'korpus' : 'kryshka_korpusa', file: part === 'base' ? 'korpus.cdw' : 'kryshka_korpusa.cdw', code, name, material: 'СЧ15 ГОСТ 1412-85', mass: '', scale: kt, fmt, landscape: sh.landscape, sh };
+      return { id, file: id + '.cdw', code, name, material: 'СЧ15 ГОСТ 1412-85', mass: '', scale: kt, fmt, landscape: sh.landscape, sh };
     }
     return null;
   }

@@ -401,6 +401,13 @@
     if (!pl) return null;
     return V.map((v, i) => ({ dx: off[i][0] + pl.dx, dy: off[i][1] + pl.dy, box: sb(v.all, [off[i][0] + pl.dx, off[i][1] + pl.dy]) }));
   }
+  // Координаты модели в уже размещённом виде. Границы берём по контуру
+  // в мм листа до переноса, без осевых, размеров и выносных элементов.
+  function cutView(part, pl, u, v, ku, kv, box, ox = 0) {
+    const { dx, dy } = pl;
+    return { part, x: dx + ox, y: dy, u, v, ku, kv,
+      bounds: [dx + box.x1, dy + box.y1, dx + box.x2, dy + box.y2] };
+  }
   function shaftSheet(pd, info) {
     const segs = prepSegs(pd);
     const notes = info.notes || [];
@@ -434,6 +441,9 @@
           if (!placeGroup(sh, t3.p, { near: [M.X(dt.s.x0) + pl.dx, M.Y(0) + pl.dy - 60] })) { ok = false; break; }
         }
         if (!ok) continue;
+        // Смотрим со стороны шпоночных пазов (+Y), поэтому вверх идёт −Z.
+        const r = k * Math.max(...segs.map(s => isBev(s) ? s.gear.da / 2 : s.r));
+        sh.cutViews = [cutView(pd.id, pl, 0, 2, k, -k, { x1: 0, y1: -r, x2: k * segs[segs.length - 1].x1, y2: r })];
         return { sh, scale: scaleText(k), k, fmt };
       }
     }
@@ -822,7 +832,7 @@
     for (const fmt of C.fmts()) for (const [kk] of C.scales(1)) plan.push([fmt, kk]);
     for (const [fmt, k] of plan) {
       const tmp = new Sheet('A1', true); tmp.frame = { x1: -5000, y1: -5000, x2: 5000, y2: 5000 };
-      wheelMain(tmp, g, kind, k, info);
+      const { P } = wheelMain(tmp, g, kind, k, info);
       const mb = tmp.bbox(0);
       for (const land of [false, true]) {
         const sh = new Sheet(fmt, land);
@@ -833,14 +843,25 @@
           const pl = placeGroup(sh2, tmp.p, { near: [sh2.frame.x1 + 15 + (mb.x2 - mb.x1) / 2, (sh2.frame.y1 + sh2.frame.y2) / 2 + 30] });
           if (info.debug || globalThis.WDBG) console.error('wheel', fmt, k, land, ttPos, JSON.stringify(mb), !!pl);
           if (!pl) continue;
+          // В модели конического колеса X отсчитывается от середины
+          // ступицы в сторону вершины конуса (см. geom.prof в KOMPAS).
+          const bevel = kind === 'bevel', sign = bevel ? -1 : 1;
+          if (!bevel || g.prof) {
+            const pts = P.pieces.flat(), xs = pts.map(q => q[0] * k), r = k * Math.max(...pts.map(q => q[1]));
+            const box = { x1: Math.min(...xs), y1: -r, x2: Math.max(...xs), y2: r };
+            sh2.cutViews = [cutView(pd.id, pl, 0, 1, sign * k, k, box, bevel ? k * (P.x0 + P.x1) / 2 : 0)];
+          }
           // стрелка взгляда «А» слева от главного вида и вид А
           if (g.key) {
             const t2 = new Sheet('A1', true); t2.frame = tmp.frame;
             const ks = (() => { for (const [kk] of SCALES) if (kk * g.dst <= 70 && kk >= k) return kk; return k; })();
             hubView(t2, g, ks, 'А' + (ks !== k ? ` (${scaleText(ks)})` : ''), info.task);
             const ax = pl.box.x1 + 2, ay = pl.dy;
-            if (!placeGroup(sh2, t2.p, { near: [pl.box.x2 + 60, pl.dy] })) continue;
-            { const xa = pl.dx + (wheelProfile(g, kind).x0) * k - 4; sh2.attempt([8, 14, -8, 20, -14, 26].flatMap(dy => [0, -6].map(dx => () => sh2.viewArrow(xa + dx, ay + dy, 0, 'А')))); }
+            const hub = placeGroup(sh2, t2.p, { near: [pl.box.x2 + 60, pl.dy] });
+            if (!hub) continue;
+            const r = g.dst / 2 * ks;
+            if (sh2.cutViews) sh2.cutViews.push(cutView(pd.id, hub, 2, 1, sign * ks, ks, { x1: -r, y1: -r, x2: r, y2: r }));
+            { const xa = pl.dx + P.x0 * k - 4; sh2.attempt([8, 14, -8, 20, -14, 26].flatMap(dy => [0, -6].map(dx => () => sh2.viewArrow(xa + dx, ay + dy, 0, 'А')))); }
             void ax;
           }
           return { sh: sh2, scale: scaleText(k), k, fmt };
@@ -964,5 +985,5 @@
     return { x1: x, y1: ytop - H, x2: f.x2, y2: ytop };
   }
 
-  root.DRAWINGS = { prepSegsPublic: prepSegs, detailSheets, partInfo, massOf, wheelMain, hubView, placeGroup, placeViews, shiftPrim, wheelSheet, wheelProfile, shaftSheet, gearTable, segRole, fitOf, raOf, tolCyl, tolRun, tolPerp, tolSym, keyFit, chamf, deg, scaleText, SCALES, nf, IT };
+  root.DRAWINGS = { prepSegsPublic: prepSegs, detailSheets, partInfo, massOf, wheelMain, hubView, placeGroup, placeViews, cutView, shiftPrim, wheelSheet, wheelProfile, shaftSheet, gearTable, segRole, fitOf, raOf, tolCyl, tolRun, tolPerp, tolSym, keyFit, chamf, deg, scaleText, SCALES, nf, IT };
 })(typeof window !== 'undefined' ? window : globalThis);
