@@ -11,7 +11,20 @@ body:has(#model-view .mv-large) { overflow:hidden }
 }
 #model-view :is(.mv-top,.mv-controls) { justify-content:space-between; padding:10px 0 }
 #model-view .mv-controls { border-top:1px solid var(--line); margin-top:12px }
-#model-view .mv-controls label { margin-right:auto }
+#model-view .mv-controls { justify-content:flex-start }
+#model-view .mv-controls label:last-of-type { margin-right:auto }
+#model-view .mv-controls .mv-del { color:var(--bad) }
+#model-view .mv-list { display:flex; flex-wrap:wrap; gap:7px; padding:2px 0 15px }
+#model-view .mv-tab {
+  padding:7px 12px; font:inherit; font-size:14px; line-height:1.35;
+  background:var(--sheet); border:1px solid var(--line); color:var(--fg);
+  border-radius:7px; cursor:pointer; font-variant-numeric:tabular-nums;
+}
+#model-view .mv-tab:last-child { border-style:dashed; color:var(--accent) }
+#model-view .mv-tab:hover { border-color:var(--accent) }
+#model-view .mv-tab[aria-pressed=true] {
+  background:var(--accent-soft); border-color:var(--accent); color:var(--accent); border-style:solid;
+}
 #model-view .mv-top label { flex:1; min-width:min(100%,240px) }
 #model-view label { display:flex; align-items:center; gap:7px; color:var(--fg); font-size:14px; max-width:100% }
 #model-view :is(select,input[type=number]) {
@@ -50,5 +63,9 @@ body:has(#model-view .mv-large) { overflow:hidden }
   #model-view .mv-model canvas { height:clamp(160px,24vh,240px) }
   #model-view .mv-help { font-size:13px }
   #model-view .mv-tools { gap:6px }
+  #model-view .mv-controls { gap:8px; align-items:stretch }
+  #model-view .mv-controls label { width:100%; justify-content:space-between }
+  #model-view .mv-controls button { flex:auto; min-height:36px }
+  #model-view .mv-tab { font-size:13px; padding:7px 9px }
   #model-view .mv-position input[type=range] { flex-basis:100% }
 }

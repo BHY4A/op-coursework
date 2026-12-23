@@ -4,10 +4,18 @@
   'use strict';
   const tag = root.DRWCORE.drivePart;
   const isDrive = d => /^(obshiy_vid|eskiz_vo|eskiz_vo_do)$/.test(d.id);
+  const sheets={
+    reduktor_sb:['spec_reduktor.cdw','Узлы редуктора'],
+    rama_sb:['spec_rama.cdw','Узлы рамы'],
+    val_baraban_sb:['spec_val_baraban.cdw','Узлы барабана']
+  };
+  const specFile=d=>isDrive(d)?'spec_privod.cdw':sheets[d.id]?.[0];
   const number = n => Number(n.toFixed(2)).toLocaleString('ru-RU');
   const SVG = 'http://www.w3.org/2000/svg';
 
   function parts(d, spec, R) {
+    if (d.id==='reduktor_sb') return root.REDUCER_GUIDE?.parts(d,spec,R) || [];
+    if (d.id==='rama_sb' || d.id==='val_baraban_sb') return root.FRAME_GUIDE?.parts(d,spec,R) || [];
     if (!isDrive(d) || !spec) return [];
     const marks = d.sh.p.filter(q => q.t === 'D' && q.k === 'P');
     const rows = spec.sections.flatMap(s => s.items);
@@ -75,7 +83,8 @@
     if (!partsList.length) return;
     const big = dialog.querySelector('.dw-big'), original = big.querySelector('svg');
     const zoom = dialog.querySelector('#dwzoom');
-    const toggle = element('button', 'btn sm guide-toggle', 'Узлы привода');
+    const title=sheets[d.id]?.[1] || 'Узлы привода';
+    const toggle = element('button', 'btn sm guide-toggle', title);
     toggle.setAttribute('aria-controls', 'drive-info');
     zoom.before(toggle);
     const workspace = element('div', 'guide-workspace');
@@ -83,17 +92,20 @@
     const stage = element('div','guide-stage');
     const panel = element('aside','guide-panel');
     panel.id = 'drive-info';
-    panel.setAttribute('aria-label','Узлы привода');
+    panel.setAttribute('aria-label',title);
     workspace.append(big,panel);
     big.append(stage);
     stage.append(original);
     const head = element('div','guide-head');
     const reset = element('button','guide-reset','Показать все');
-    head.append(element('strong','','Узлы привода'), reset);
+    head.append(element('strong','',title), reset);
     const list = element('div','guide-list'), info = element('div','guide-info');
     info.setAttribute('aria-live','polite');
     panel.append(head, list, info);
     const {W, H} = d.sh;
+    // У редуктора до трёх десятков позиций. Постоянно показываем номера
+    // основных деталей, остальные появляются при выборе или наведении.
+    const main=p=>partsList.length<=8 || /^(val_|koleso_|housing|lid|drum|shaft|sprocket|bearing$)/.test(p.id);
     const layer = document.createElementNS(SVG, 'svg');
     layer.classList.add('guide-layer');
     layer.setAttribute('aria-hidden','true');
@@ -105,6 +117,10 @@
       const active = preview || selected;
       reset.disabled = !selected;
       for (const p of partsList) {
+        const marked=main(p) || active===p;
+        p.pin.hidden=!marked;
+        p.line.style.display=marked?'':'none';
+        p.group.classList.toggle('is-secondary',!marked);
         p.row.setAttribute('aria-pressed',String(selected === p));
         p.row.classList.toggle('is-lit',active === p);
         for (const el of [p.group,p.pin]) {
@@ -119,6 +135,7 @@
       preview = null;
       selected = selected === p ? null : p;
       paint();
+      if (selected) selected.row.scrollIntoView({block:'nearest'});
       if (selected && big.classList.contains('zoom')) reveal(selected);
     }
     function reveal(p) {
@@ -187,8 +204,8 @@
       stage.style.width = width + 'px';
       stage.style.height = height + 'px';
       if (panel.hidden || scale <= 0) return;
-      const occupied = [], space = partsList[0].pin.offsetWidth + 6;
-      for (const p of partsList) {
+      const occupied = [], space = (partsList.find(main)?.pin.offsetWidth || 28) + 6;
+      for (const p of [...partsList].sort((a,b)=>Number(main(b))-Number(main(a)))) {
         const ax = p.x*scale, ay = p.y*scale;
         let best;
         for (const r of [1.1,1.7,2.4,3.2]) for (let i=0; i<12; i++) {
@@ -201,7 +218,7 @@
           if (!best || cost<best.cost) best={x,y,cost};
         }
         const {x,y} = best || {x:ax,y:ay};
-        occupied.push({x,y});
+        if (main(p)) occupied.push({x,y});
         p.pin.style.left = x + 'px';
         p.pin.style.top = y + 'px';
         p.line.setAttribute('x2',x/scale);
@@ -227,5 +244,5 @@
     visible(true);
     return () => observer.disconnect();
   }
-  root.DRIVE_GUIDE = {isDrive, parts, mount};
+  root.DRIVE_GUIDE = {isDrive, specFile, parts, mount};
 })(window);

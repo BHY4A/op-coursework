@@ -92,6 +92,8 @@
           (mixed && height(block.bbox())+68>yBottom)) continue;
       paste(sh,main,x0,mainY);
       if (top) paste(sh,top,topX,topY);
+      main.bindAssemblyView?.(sh, x0, mainY);
+      top?.bindAssemblyView?.(sh, topX, topY);
       paste(sh,block,828-textW,mixed?65:82);
       return { sh, scale: C.scaleText(k), k, fmt:'A1' };
     }
@@ -184,7 +186,7 @@
       sh.attempt(opts);
     });
   }
-  function drive(R,P,T,spec,L,views) {
+  function drive(R,P,T,spec,L,views,onPlace) {
     const {F} = L;
     const pos = re => spec.sections.flatMap(s=>s.items).find(q=>re.test(q.name))?.pos;
     const key = R.keys.find(k=>k.joint==='sprocket');
@@ -254,6 +256,7 @@
       assign(tp,{pt:[xL,yL]},xL+24,b.y1+7,/^Болт фундаментный/);
       paste(sh,fr,x,yFront);
       paste(sh,tp,x,yPlan);
+      onPlace?.(sh,V,k,[{dx:x,dy:yFront},{dx:x,dy:yPlan}]);
       const block = notesBlock({tech,req},w-6,w<130?4:5);
       center(sh,block,col+w/2,80+height(block.bbox())/2);
       return {id:'obshiy_vid', file:'privod_VO.cdw', name:root.DATA.TASKS[1].title,
@@ -264,7 +267,7 @@
   // Общий вид и эскиз приводов с цепной передачей. Привязка по x общая.
   // Штамп иногда помещается под рамой рядом с барабаном даже тогда,
   // когда прямоугольник, охватывающий весь вид, пересекает штамп.
-  function drivePair(fr, tp, notes) {
+  function drivePair(fr, tp, notes, onPlace) {
     const a=fr.bbox(), b=tp.bbox();
     const x1=Math.min(a.x1,b.x1), x2=Math.max(a.x2,b.x2);
     if (x2-x1>808 || height(a)+height(b)>819) return null;
@@ -332,6 +335,7 @@
         const pad=spare*0.28;
         paste(sh,fr,dx,hi-pad);
         paste(sh,tp,dx,lo+pad);
+        onPlace?.(sh,[{dx,dy:hi-pad},{dx,dy:lo+pad}]);
         paste(sh,info,0,0);
         return sh;
       }

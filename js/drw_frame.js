@@ -8,6 +8,12 @@
   // швеллеры ГОСТ 8240-97 (серия У): h, b, s, t, масса 1 м
   const CH = { 10: [100, 46, 4.5, 7.6, 8.59], 12: [120, 52, 4.8, 7.8, 10.4], 14: [140, 58, 4.9, 8.1, 12.3], 16: [160, 64, 5.0, 8.4, 14.2], 18: [180, 70, 5.1, 8.7, 16.3] };
   const p2 = x => String(x).padStart(2, '0');
+  // Метки присваиваем только что построенным контурам, до нанесения размеров.
+  function partMarker(sh) {
+    let start = sh.p.length;
+    return id => { start = C.markDrivePart(sh, start, id); };
+  }
+  const crossId = c => c.kind === 'motor' ? 'mot' : 'end';
 
   /* компоновка рамы в плане: fx — вдоль оси двигателя, fy — поперёк; z — вверх от верха швеллеров */
   function frameLayout(R, P, T) {
@@ -150,12 +156,17 @@
       return sh;
     };
     const f = empty(), p = empty(), X = x => (F.fx1 - x) * k, Y = y => y * k;
+    const front = partMarker(f), plan = partMarker(p);
     const L = F.Lf * k, W = F.Wf * k, t = F.hc * k, half = W / 2;
     const b = F.bore, h = X(b.fx), a = b.d * k / 2;
     f.rect(0, -t, L, 0).line(h - a, 0, h - a, -t, 4).line(h + a, 0, h + a, -t, 4).line(h, 6, h, -t - 6, 3);
     p.rect(0, -half, L, half);
-    F.padsM.concat(F.padsR).forEach(q => p.rect(X(q.x2), Y(q.y1), X(q.x1), Y(q.y2)));
-    F.padsM.concat(F.padsR[0]).forEach(q => f.rect(X(q.x2), 0, X(q.x1), Y(q.t)));
+    front('plate'); plan('plate');
+    for (const [pads, id] of [[F.padsM,'padM'],[F.padsR,'padR']]) {
+      pads.forEach(q => p.rect(X(q.x2), Y(q.y1), X(q.x1), Y(q.y2)));
+      (id === 'padR' ? pads.slice(0,1) : pads).forEach(q => f.rect(X(q.x2), 0, X(q.x1), Y(q.t)));
+      front(id); plan(id);
+    }
     const mark = (q, d) => {
       const x = X(q.fx), y = Y(q.fy), r = Y(d / 2);
       p.circle(x, y, r).line(x - r - 3, y, x + r + 3, y, 3).line(x, y - r - 3, x, y + r + 3, 3);
@@ -167,8 +178,11 @@
         f.line(c - r, Y(z), c - r, -t, 4).line(c + r, Y(z), c + r, -t, 4).line(c, Y(z) + 3, c, -t - 3, 3);
       });
     };
-    row(F.redHoles, F.dRed, F.tr); row(F.motHoles, F.dMot, F.tm); row(F.floor, F.dF, 0);
+    row(F.redHoles, F.dRed, F.tr); front('padR'); plan('padR');
+    row(F.motHoles, F.dMot, F.tm); front('padM'); plan('padM');
+    row(F.floor, F.dF, 0);
     mark(b, b.d);
+    front('plate'); plan('plate');
     f.dimV(0, -t, 0, 0, -12, nf(F.hc));
     f.dimV(X(F.padsM[1].x2), 0, X(F.padsM[1].x2), Y(F.tm), -23, nf(F.tm, 1));
     f.dimV(X(F.padsR[0].x1), 0, X(F.padsR[0].x1), Y(F.tr), L + 12, nf(F.tr, 1));
@@ -239,12 +253,24 @@
     {
       const sh = new Sheet('A1', true); sh.frame = { x1: -1e5, y1: -1e5, x2: 1e5, y2: 1e5 };
       const X = x => (x - F.fx0) * k, Z = z => z * k;
+      const mark = partMarker(sh);
       sh.rect(X(F.fx0), Z(-F.hc), X(F.fx1), Z(0), 1);
       sh.line(X(F.fx0), Z(-F.tc), X(F.fx1), Z(-F.tc), 4).line(X(F.fx0), Z(-F.hc + F.tc), X(F.fx1), Z(-F.hc + F.tc), 4);
-      F.cross.filter(c => c.top).forEach(c => { const x1 = X(c.x - F.bc / 2), x2 = X(c.x + F.bc / 2); sh.rect(x1, Z(0), x2, Z(F.hc), 1); sh.line(x1 + F.sc * k, Z(F.tc), x1 + F.sc * k, Z(F.hc - F.tc), 1).line(x1 + F.sc * k, Z(F.tc), x2, Z(F.tc), 1).line(x1 + F.sc * k, Z(F.hc - F.tc), x2, Z(F.hc - F.tc), 1); });
-      F.cross.filter(c => !c.top).forEach(c => { sh.line(X(c.x - F.bc / 2), Z(-F.hc + 1), X(c.x - F.bc / 2), Z(-1), 4).line(X(c.x + F.bc / 2), Z(-F.hc + 1), X(c.x + F.bc / 2), Z(-1), 4); });
+      mark('long');
+      F.cross.filter(c => c.top).forEach(c => {
+        const x1 = X(c.x - F.bc / 2), x2 = X(c.x + F.bc / 2);
+        sh.rect(x1, Z(0), x2, Z(F.hc), 1);
+        sh.line(x1 + F.sc * k, Z(F.tc), x1 + F.sc * k, Z(F.hc - F.tc), 1).line(x1 + F.sc * k, Z(F.tc), x2, Z(F.tc), 1).line(x1 + F.sc * k, Z(F.hc - F.tc), x2, Z(F.hc - F.tc), 1);
+        mark(crossId(c));
+      });
+      F.cross.filter(c => !c.top).forEach(c => {
+        sh.line(X(c.x - F.bc / 2), Z(-F.hc + 1), X(c.x - F.bc / 2), Z(-1), 4).line(X(c.x + F.bc / 2), Z(-F.hc + 1), X(c.x + F.bc / 2), Z(-1), 4);
+        mark(crossId(c));
+      });
       F.padsR.slice(0, 1).forEach(p => sh.rect(X(p.x1), Z(0), X(p.x2), Z(p.t), 1));
+      mark('padR');
       F.padsM.forEach(p => sh.rect(X(p.x1), Z(p.z0), X(p.x2), Z(p.z0 + p.t), 1));
+      mark('padM');
       [...new Set(F.redHoles.map(h => Math.round(h.fx)))].concat([...new Set(F.motHoles.map(h => Math.round(h.fx)))]).forEach(x => sh.line(X(x), Z(-F.hc - 4), X(x), Z(Math.max(F.tr, F.tm + F.raise) + 6), 3));
       sh.dimH(X(F.fx0), Z(-F.hc), X(F.fx1), Z(-F.hc), Z(-F.hc) - 22, nf(F.Lf));
       sh.viewArrow(X(F.fx1) - 25, Z(-F.hc) - 1, 90, 'А');
@@ -259,12 +285,21 @@
       // вид сверху: вверх на листе — от наблюдателя главного вида (y листа = sT·fy)
       const sT = -(F.sig || 1), b2 = F.bc / 2, yLo = sT > 0 ? F.yL - b2 : F.yR + b2;
       const X = x => (x - F.fx0) * k, Y = y => sT * (y - yLo) * k;
+      const mark = partMarker(sh);
       [F.yL, F.yR].forEach(y => { sh.rect(X(F.fx0), Y(y - b2), X(F.fx1), Y(y + b2), 1); sh.line(X(F.fx0), Y(y + (y === F.yL ? 1 : -1) * (b2 - F.sc)), X(F.fx1), Y(y + (y === F.yL ? 1 : -1) * (b2 - F.sc)), 4); });
-      F.cross.forEach(c => c.top ? sh.rect(X(c.x - b2), Y(F.yL - b2), X(c.x + b2), Y(F.yR + b2), 1) : sh.rect(X(c.x - b2), Y(F.yL + b2), X(c.x + b2), Y(F.yR - b2), 1));
+      mark('long');
+      F.cross.forEach(c => {
+        const half = c.top ? -b2 : b2;
+        sh.rect(X(c.x - b2), Y(F.yL + half), X(c.x + b2), Y(F.yR - half), 1);
+        mark(crossId(c));
+      });
       F.padsR.forEach(p => sh.rect(X(p.x1), Y(p.y1), X(p.x2), Y(p.y2), 1));
+      mark('padR');
       F.padsM.forEach(p => sh.rect(X(p.x1), Y(p.y1), X(p.x2), Y(p.y2), 1));
+      mark('padM');
       const hole = (h, d) => { sh.circle(X(h.fx), Y(h.fy), d / 2 * k, 1); sh.line(X(h.fx) - d * k * 0.8, Y(h.fy), X(h.fx) + d * k * 0.8, Y(h.fy), 3).line(X(h.fx), Y(h.fy) - d * k * 0.8, X(h.fx), Y(h.fy) + d * k * 0.8, 3); };
-      F.redHoles.forEach(h => hole(h, F.dRed)); F.motHoles.forEach(h => hole(h, F.dMot));
+      F.redHoles.forEach(h => hole(h, F.dRed)); mark('padR');
+      F.motHoles.forEach(h => hole(h, F.dMot)); mark('padM');
       sh.line(X(F.fx0) - 8, Y(F.axY), X(F.fx1) + 8, Y(F.axY), 3);
       // размеры: габарит, отверстия двигателя и редуктора
       const yb = Y(yLo);
@@ -294,9 +329,15 @@
       // вид снизу: вверх на листе — к наблюдателю главного вида (y листа = sig·fy)
       const sB = F.sig || 1, b2 = F.bc / 2, yLo = sB > 0 ? F.yL - b2 : F.yR + b2;
       const X = x => (x - F.fx0) * k, Y = y => sB * (y - yLo) * k;
+      const mark = partMarker(sh);
       [F.yL, F.yR].forEach(y => sh.rect(X(F.fx0), Y(y - b2), X(F.fx1), Y(y + b2), 1));
-      F.cross.forEach(c => c.top ? [[F.yL + b2, F.yR - b2]].forEach(([a, b]) => sh.rect(X(c.x - b2), Y(a), X(c.x + b2), Y(b), 1)) : sh.rect(X(c.x - b2), Y(F.yL + b2), X(c.x + b2), Y(F.yR - b2), 1));
+      mark('long');
+      F.cross.forEach(c => {
+        sh.rect(X(c.x - b2), Y(F.yL + b2), X(c.x + b2), Y(F.yR - b2), 1);
+        mark(crossId(c));
+      });
       F.floor.forEach(h => { sh.circle(X(h.fx), Y(h.fy), F.dF / 2 * k, 1); sh.line(X(h.fx), Y(h.fy) - F.dF * k, X(h.fx), Y(h.fy) + F.dF * k, 3); });
+      mark('long');
       sh.line(X(F.fx0) - 6, Y(F.yL), X(F.fx1) + 6, Y(F.yL), 3).line(X(F.fx0) - 6, Y(F.yR), X(F.fx1) + 6, Y(F.yR), 3);
       const xs = F.floor.filter(h => h.fy === (sB > 0 ? F.yL : F.yR)).map(h => h.fx);
       const chain = [F.fx0].concat(xs);

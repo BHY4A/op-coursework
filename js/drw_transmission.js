@@ -375,6 +375,8 @@
     const cut=Math.ceil(span-target);
     const clearance=(a*k-cut)/2-4;
     if (cut<=0 || clearance<=k*(Math.max(q.r1,q.r2,R.drum.Db/2)+chain.h)+8) return 0;
+    const {sp,xC}=root.DRWDRUM.geom(R);
+    const drum=[q.c2[0]+sp.c-xC,q.c2[1],q.c2[2]];
     for(const vw of ['front','top']) {
       const sh=res[vw].sh, face=vw==='front';
       // Удаляем одинаковый участок свободного пролёта в двух проекциях.
@@ -400,6 +402,8 @@
         }
       }
       sh.p=keep;
+      // Начало координат ведомой части после разрыва смещено на cut.
+      sh.chainBreak={left:left+cut,right,cut,drum};
       const breakStart=sh.p.length;
       cuts.forEach((ys,i)=>{
         const u=i?right:left+cut;

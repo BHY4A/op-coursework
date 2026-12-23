@@ -109,7 +109,7 @@
     function lineBuffer(w) {
       let capacity=0, depth, shade, code, next;
       const head=new Int32Array(w);
-      return function draw(row,y,ops,zbuf,pixels,rgb,plane,bounds) {
+      return function draw(row,y,ops,zbuf,pixels,rgb,plane,bounds,owners,instance) {
         const [left,right]=bounds;
         let size=1;
         for (let j=0; j<row.length; j+=7) {
@@ -177,6 +177,11 @@
               } else if (plane && plane.d< -1e-9 && z<cut) break;
               if (z>zbuf[idx]) {
                 zbuf[idx]=z;
+                if (owners) {
+                  // Знак отличает материал в плоскости от видимой грани за ней.
+                  owners[idx]=color===rgb ? instance : -instance;
+                  break;
+                }
                 pixels[idx*4]=color[0]*l; pixels[idx*4+1]=color[1]*l;
                 pixels[idx*4+2]=color[2]*l; pixels[idx*4+3]=255;
               }
@@ -209,35 +214,45 @@
     }
 
     let scene;
-    return function render({model,w,h,yaw,pitch,zoom,cut,fast}) {
+    return function render({model,w,h,yaw=0,pitch=0,zoom=1,cut,fast,projection}) {
       if (model) scene=model;
       const {items,upZ}=scene;
       const co=Math.cos(yaw), si=Math.sin(yaw), cp=Math.cos(pitch), sp=Math.sin(pitch);
       const orient=([x,y,z])=>upZ ? [x,-z,y] : [x,y,z];
-      const ex=orient([co,0,-si]), ey=orient([si*sp,-cp,co*sp]), ez=orient([si*cp,sp,co*cp]);
+      const ex=projection?.U || orient([co,0,-si]), ey=projection?.V || orient([si*sp,-cp,co*sp]);
+      const ez=projection ? cross(ex,ey) : orient([si*cp,sp,co*cp]);
       const project=v=>[dot(v,ex),dot(v,ey),dot(v,ez)];
       let left=Infinity, right=-Infinity, low=Infinity, high=-Infinity;
-      const parts=items.map(item=>{
+      const parts=items.map((item,index)=>{
         const {box:b,axes:a,pos}=item, x=a.slice(0,3), y=a.slice(3,6);
         const basis=[x,y,cross(x,y)].map(project), o=project(pos);
-        let x1=Infinity,x2=-Infinity,y1=Infinity,y2=-Infinity,near=-Infinity;
+        let x1=Infinity,x2=-Infinity,y1=Infinity,y2=-Infinity,near=-Infinity,far=Infinity;
         for (const i of [0,3]) for (const j of [1,4]) for (const k of [2,5]) {
           const p=add(add(add(o,basis[0],b[i]),basis[1],b[j]),basis[2],b[k]);
           x1=Math.min(x1,p[0]); x2=Math.max(x2,p[0]); y1=Math.min(y1,p[1]); y2=Math.max(y2,p[1]);
           near=Math.max(near,p[2]);
+          far=Math.min(far,p[2]);
         }
         left=Math.min(left,x1); right=Math.max(right,x2); low=Math.min(low,y1); high=Math.max(high,y2);
-        return {...item,basis,o,x1,x2,y1,y2,near};
+        return {...item,basis,o,x1,x2,y1,y2,near,far,instance:index+1};
       });
-      const scale=zoom*0.91*Math.min(w/(right-left || 1),h/(high-low || 1));
+      if (projection) {
+        const step=Math.max(projection.step,Math.sqrt((right-left)*(high-low)/820000), (right-left)/1900, (high-low)/1900);
+        w=Math.ceil((right-left)/step)+8;
+        h=Math.ceil((high-low)/step)+8;
+      }
+      const scale=projection ? Math.min((w-8)/(right-left || 1),(h-8)/(high-low || 1))
+        : zoom*0.91*Math.min(w/(right-left || 1),h/(high-low || 1));
       const ox=w/2-(left+right)*scale/2, oy=h/2-(low+high)*scale/2;
       const plane=cut && {limit:cut.at*scale+ox*ex[cut.axis]+oy*ey[cut.axis],
         u:ex[cut.axis],v:ey[cut.axis],d:ez[cut.axis]};
       const zbuf=new Float32Array(w*h).fill(-Infinity);
-      const pixels=new Uint8ClampedArray(w*h*4);
+      const pixels=projection ? null : new Uint8ClampedArray(w*h*4);
+      const owners=projection ? new Int32Array(w*h) : null;
       const rows=Array.from({length:h},()=>[]), hits=Array.from({length:h},()=>[]);
       const draw=lineBuffer(w);
-      for (const {o,basis,ops,rgb,x1,x2,y1,y2,near} of parts) {
+      for (const {o,basis,ops,rgb,x1,x2,y1,y2,near,far,instance,whole} of parts) {
+        if (projection && cut && far>=cut.at) continue;
         // Отсекаем невидимые элементы сборки и выходящие за габариты
         // детали части сквозных вырезов. Габариты каталога округлены.
         const pad=2+scale*0.2;
@@ -251,9 +266,13 @@
         surfaces(rows,hits,ops,[o[0]*scale+ox,o[1]*scale+oy,o[2]*scale],basis,scale,fast);
         const bounds=[left,right];
         for (let y=0;y<h;y++) if (rows[y].length) {
-          if (y>=top && y<bottom) draw(rows[y],y,ops,zbuf,pixels,rgb,plane,bounds);
+          if (y>=top && y<bottom) draw(rows[y],y,ops,zbuf,pixels,rgb,projection && whole ? null : plane,bounds,owners,instance);
           rows[y].length=0;
         }
+      }
+      if (projection) {
+        for (let i=0;i<zbuf.length;i++) zbuf[i]/=scale;
+        return {depth:zbuf,owners,w,h,x0:-ox/scale,y0:-oy/scale,step:1/scale};
       }
       if (!fast) finish(zbuf,w,h,pixels);
       return {pixels,w,h};
@@ -437,5 +456,8 @@
     select(null);
     return {select,drive,plane,destroy};
   }
-  root.MODEL_RENDER={mount};
+  function project(items,U,V,step,cut) {
+    return renderer()({model:{items},projection:{U,V,step},cut});
+  }
+  root.MODEL_RENDER={mount,project};
 })(typeof window !== 'undefined' ? window : globalThis);

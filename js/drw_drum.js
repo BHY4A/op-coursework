@@ -46,16 +46,20 @@
     const hatch = (x1, r1_, x2, r2, ang, step) => { const q = [P(x1, r1_), P(x2, r1_), P(x2, r2), P(x1, r2)]; sh.poly(q, 1); sh.hatch([q], { ang: ang || 45, step: step || 3 }); };
     const both = (fn) => [1, -1].forEach(sg => fn(sg));
     const items = [];
+    let start = sh.p.length;
+    const mark = id => { start = C.markDrivePart(sh, start, id); };
     // вал (не рассекается)
     let prev = null;
     g.segs.forEach(([a, b, d]) => { rect(a, -d / 2, b, d / 2); prev = d; });
     void prev;
     sh.line(-12 * k, 0, (g.L + 12) * k, 0, 3);
+    mark('shaft');
     // шпоночные пазы (под звёздочкой и под ступицами)
     (g.dr.keys || []).forEach(kq => {
       const seg = kq.joint === 'sprocket2' ? g.segs[0] : g.segs[2];
       const xs = keyCenters(g, kq).map(x => x - kq.l / 2);
       xs.forEach(x0 => { sh.line(x0 * k, (seg[2] / 2 - kq.t1) * k, (x0 + kq.l) * k, (seg[2] / 2 - kq.t1) * k, 1); hatch(x0, seg[2] / 2 - kq.t1, x0 + kq.l, seg[2] / 2 + kq.t2 * 0 + kq.h - kq.t1, 135, 1.2); });
+      mark(kq.joint === 'drum' ? 'keyDrum' : 'keyStar');
     });
     // звёздочка ведомая
     const S = g.sp, rr = S.De / 2, rf = S.dd / 2 - 0.4 * (g.dr.dv * 0 + 12), rim = Math.max(S.b, 8);
@@ -64,6 +68,7 @@
       hatch(S.c - rim * 0.35, sg * S.hubD / 2, S.c + rim * 0.35, sg * (rf - 10), 45, 2.5);
       hatch(S.c - rim / 2, sg * (rf - 10), S.c + rim / 2, sg * rr, 45, 2.5);
     });
+    mark('sprocket');
     items.push({ kind: 'sprocket', pt: P(S.c, rr - 25) });
     // корпуса подшипников, подшипники, крышки, манжеты
     [[g.xB, 'B'], [g.xA, 'A']].forEach(([xc, nm], i) => {
@@ -71,18 +76,24 @@
       hatch(x1, g.D / 2, x2, g.Rh, 135, 3.5);
       hatch(x1, -g.D / 2, x2, -(g.H0 - g.tb), 135, 3.5);
       hatch(x1 - 10, -g.H0, x2 + 10, -(g.H0 - g.tb), 135, 3.5);
-      root.DRWASM.drawBearing(sh, (x, r) => P(x, r), xc - g.B / 2, xc + g.B / 2, g.d / 2 * k, g.D / 2 * k, 'ball', i === 0, k);
+      mark('housing');
+      // P уже переводит оба радиуса из размеров модели в масштаб листа.
+      root.DRWASM.drawBearing(sh, P, xc - g.B / 2, xc + g.B / 2, g.d / 2, g.D / 2, 'ball', i === 0, k);
+      mark('bearing');
       // крышки: снаружи и внутри; наружная у опоры A — глухая
       [[x1, -1], [x2, 1]].forEach(([xf, dir]) => {
         const blind = nm === 'A' && dir > 0;
         const rin = blind ? 0 : g.d / 2 + 1;
         both(sg => { hatch(xf, sg * Math.max(rin, 0.01), xf + dir * g.cov.t, sg * g.cov.Df / 2, 45, 2); hatch(xf, sg * (g.D / 2 - 8), xf - dir * g.cov.sp, sg * g.D / 2, 45, 2); });
+        mark(blind ? 'coverB' : 'coverT');
         if (!blind) both(sg => { const xs = xf - dir * 2, xe = xs - dir * g.seal.b; sh.poly([P(Math.min(xs, xe), sg * g.d / 2), P(Math.max(xs, xe), sg * g.d / 2), P(Math.max(xs, xe), sg * (g.d / 2 + 12)), P(Math.min(xs, xe), sg * (g.d / 2 + 12))], 1); });
+        mark('seal');
         if (i === 0 && dir < 0) items.push({ kind: 'coverT', pt: P(xf - dir * 4, g.cov.Df / 2 - 6) });
         if (blind) items.push({ kind: 'coverB', pt: P(xf + dir * 5, g.cov.Df / 2 - 10) });
       });
       // болты крепления корпуса (оси)
       sh.line(xc * k, (-g.H0 - 6) * k, xc * k, (-g.H0 + g.tb + 6) * k, 3);
+      mark('housing');
       if (i === 0) { items.push({ kind: 'housing', pt: P(xc + g.Wh / 2 - 6, g.Rh - 6) }); items.push({ kind: 'bearing', pt: P(xc, g.D / 2 - 4) }); }
     });
     // барабан: обечайка, диски, ступицы
@@ -91,6 +102,7 @@
       hatch(xc - g.Bb / 2, sg * (g.Db / 2 - g.s), xc + g.Bb / 2, sg * g.Db / 2, 45, 2.5);
       g.discs.forEach((xd, j) => { const xh = g.hubC[j]; hatch(xd - g.td / 2, sg * g.hubD / 2, xd + g.td / 2, sg * (g.Db / 2 - g.s), 45, 2.5); hatch(xh - g.hubL / 2, sg * g.dr.dbar / 2, xh + g.hubL / 2, sg * g.hubD / 2, 45, 2.5); });
     });
+    mark('drum');
     items.push({ kind: 'drum', pt: P(xc, g.Db / 2 - g.s / 2) });
     items.push({ kind: 'shaft', pt: P((g.discs[0] + g.discs[1]) / 2, g.dr.dbar / 4) });
     // стрелка вида А — с торца опоры A (со стороны глухой крышки)
@@ -119,11 +131,15 @@
     const b = g.Lb / 2, top = -(g.H0 - g.tb), rw = g.Rh * 0.75;
     sh.poly([P(-b, -g.H0), P(b, -g.H0), P(b, top), P(rw, top), P(rw, 0), P(-rw, 0), P(-rw, top), P(-b, top)], 1);
     sh.circle(0, 0, g.Rh * k, 1);
+    let start = C.markDrivePart(sh, 0, 'housing');
     sh.circle(0, 0, g.cov.Df / 2 * k, 1);
+    start = C.markDrivePart(sh, start, 'coverB');
     const rb = (g.D / 2 + g.cov.Df / 2) / 2;
     for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; sh.circle(rb * Math.cos(a) * k, rb * Math.sin(a) * k, 4 * k, 1); }
+    start = C.markDrivePart(sh, start, 'screw');
     sh.circle(0, 0, rb * k, 3);
     [-g.hx, g.hx].forEach(z => { sh.line(z * k, (-g.H0 - 5) * k, z * k, (top + 5) * k, 3); sh.circle(z * k, (top + 4) * k, 12 * k, 1); });
+    C.markDrivePart(sh, start, 'housing');
     sh.line((-b - 8) * k, 0, (b + 8) * k, 0, 3).line(0, (-g.H0 - 8) * k, 0, (g.Rh + 8) * k, 3);
     sh.dimH(...P(-b, -g.H0), ...P(b, -g.H0), (-g.H0 - 14) * k, nf(g.Lb) + '*');
     sh.dimH(...P(-g.hx, -g.H0), ...P(g.hx, -g.H0), (-g.H0 - 24) * k, nf(2 * g.hx));

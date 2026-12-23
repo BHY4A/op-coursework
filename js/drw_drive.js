@@ -896,6 +896,40 @@
     return { res, items, axZ, zM0 };
   }
 
+  // Смещения из окончательной раскладки. Оси привода — из privod.a3d:
+  // у задания 1 (−fx, fz, fy), у 3 (fx, fz, −fy), у 6 (−fy, fz, −fx).
+  // Для повёрнутых видов используем тот же базис, что и при отрисовке.
+  function driveCuts(sh, V, k, placed, L) {
+    const { F, sig } = L, task = F.R.task;
+    const labels = { front:'Спереди', top:'Сверху', bottom:'Снизу', left:'Слева', right:'Справа', back:'Сзади' };
+    const names = Object.keys(labels).filter(name => V.res[name]);
+    const frame = task === 6 ? [[2,-1],[0,-1],[1,1]] : task === 1 ? [[0,-1],[2,1],[1,1]] : [[0,1],[2,-1],[1,1]];
+    const coord = ([axis,sign]) => [frame[axis][0],k*sign*frame[axis][1]];
+    // У цепных приводов центр габарита часто приходится на пустой пролёт.
+    const motor = [F.mSh + 0.45*(F.m.l30-F.m.l1), F.axY, V.axZ];
+    sh.cutViews = placed.flatMap((pl,i) => {
+      const name = names[i], label = labels[name], src = V.res[name].sh;
+      // В первом задании faceLeft развернул X на обоих видах. Сама
+      // сборка повёрнута на 180° вокруг Y, поэтому вверх на плане идёт −Z.
+      const def = task === 1 ? {u:[0,-1], v:name==='front' ? [2,1] : [1,-1]}
+        : V.rot ? viewDef(ROT[name],sig) : name === 'top' ? {u:[0,1],v:[1,-sig]} : viewDef(name,sig);
+      const [u,ku] = coord(def.u), [v,kv] = coord(def.v);
+      function view(box,dx,title,center=motor) {
+        const info = DR.cutView('@drive',pl,u,v,ku,kv,box,dx);
+        const project = ([axis,sign]) => center[axis]*k*sign;
+        return {...info,label:title,focus:[info.x+project(def.u),info.y+project(def.v)]};
+      }
+      if (!src.chainBreak) return [view(src.geoBox(),0,label)];
+      // Интервал вырезанной ветви не соответствует ни одной точке модели.
+      // Учитываем реальный сдвиг ведомой части и оставляем разрыв неактивным.
+      const {left,right,cut,drum} = src.chainBreak;
+      const area = fn => Sheet.prototype.geoBox.call({p:src.p.filter(q => q.a && fn(q.a[0]))});
+      const input = area(x => x>=right), output = area(x => x<=left);
+      input.x1=right; output.x2=left;
+      return [view(input,0,label+' · привод'),view(output,cut,label+' · барабан',drum)];
+    });
+  }
+
   /* общая сборка листа общего вида: виды → размеры → позиции → техтребования и характеристика → раскладка на А1.
      build.views(k) → { res: { front: { sh }, top: { sh } }, items }, build.dims(V, k) — размеры на видах */
   function compose(R, P, T, drvSpec, build, meta) {
@@ -960,7 +994,8 @@
       });
       if (build.post) build.post(V, k);
       if (pair) {
-        const sh = root.DRWA1.drivePair(fr,tp,{tech,req});
+        const sh = root.DRWA1.drivePair(fr,tp,{tech,req},meta.id==='obshiy_vid'
+          ? (sheet,placed)=>driveCuts(sheet,V,k,placed,build.layout) : null);
         if (!sh) continue;
         return {id:meta.id,file:meta.file,name:root.DATA.TASKS[P.task].title,nameSub:meta.nameSub,scale:kt,fmt,landscape:sh.landscape,sh};
       }
@@ -983,7 +1018,9 @@
       if (G('left')) { iL = vs.length; vs.push({ p: G('left').p, rel: 'right', of: 0 }); }
       if (G('right')) vs.push({ p: G('right').p, rel: 'left', of: 0 });
       if (G('back')) vs.push({ p: G('back').p, rel: 'right', of: iL >= 0 ? iL : 0 });
-      if (!DR.placeViews(sh, vs, { gapGeo: 20 })) continue;
+      const placed = DR.placeViews(sh, vs, { gapGeo: 20 });
+      if (!placed) continue;
+      if (meta.id==='obshiy_vid') driveCuts(sh,V,k,placed,build.layout);
       return { id: meta.id, file: meta.file, name: (root.DATA.TASKS[P.task] || {}).title || 'Привод', nameSub: meta.nameSub, scale: kt, fmt, landscape: land, sh };
       }
     }
@@ -992,7 +1029,8 @@
 
   function driveSheet(R, P, T, drvSpec) {
     const L = layout(R, P, T); if (!L) return null;
-    if (R.task === 1) return root.DRWA1.drive(R, P, T, drvSpec, L, k => views(R, P, T, L, k, false));
+    if (R.task === 1) return root.DRWA1.drive(R, P, T, drvSpec, L, k => views(R, P, T, L, k, false),
+      (sh,V,k,placed) => driveCuts(sh,V,k,placed,L));
     const { F, sT } = L, TY = fy => sT * fy;
     // размеры повёрнутого привода: главный вид — габариты и высота оси, вид сверху — габарит и разметка отверстий под фундаментные болты
     const dimsRot = (V, k) => {
@@ -1020,7 +1058,7 @@
       // вид слева/справа — габарит по ширине, только если его нет на виде сверху (размер не повторяется, ГОСТ 2.307)
       if (!tp) ['left', 'right'].forEach(vw => { if (!V.res[vw]) return; const sd = V.res[vw].sh, b = sd.geoBox(); sd.dimH(b.x1, b.y1, b.x2, b.y1, b.y1 - 14, nf((b.x2 - b.x1) / k) + '*'); });
     };
-    return compose(R, P, T, drvSpec, { rot: true, views: (k, rot, shorten) => views(R, P, T, L, k, rot, shorten), dims: (V, k) => {
+    return compose(R, P, T, drvSpec, { rot: true, layout:L, views: (k, rot, shorten) => views(R, P, T, L, k, rot, shorten), dims: (V, k) => {
       const fr = V.res.front.sh, tp = V.res.top && V.res.top.sh;
       if (V.rot) { dimsRot(V, k); return; }
       {

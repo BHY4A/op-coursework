@@ -910,7 +910,7 @@
   });
   /* вкладка КОМПАС: сначала мгновенно показывается каркас с индикатором, тяжёлая подготовка (модели, листы) — после отрисовки кадра */
   let kompasTok = 0;
-  function renderKompas(main, keepY) {
+  function renderKompas(main, keepY, reopen) {
     const tok = ++kompasTok;
     if (keepY === undefined) {
       main.innerHTML = `<article class="sheet">
@@ -932,7 +932,7 @@
         step('Макросы и файлы'); await frame();
       } catch (e) { console.error(e); }
       if (tok !== kompasTok || S.tab !== 'kompas' || S.R !== R) return;
-      try { renderKompasFull(main); } finally { main.classList.remove('k-busy'); }
+      try { renderKompasFull(main,reopen); } finally { main.classList.remove('k-busy'); }
       if (keepY !== undefined) window.scrollTo(0, keepY);
       buildToc();
     })();
@@ -956,7 +956,7 @@
     try { const r = await fetch('dl/KOMPAS-Build.exe?v=' + BUILDER_VER); if (!r.ok) return null; builderBlob = await r.blob(); return builderBlob; }
     catch (e) { console.error(e); return null; }
   }
-  function renderKompasFull(main) {
+  function renderKompasFull(main,reopen) {
     const K = window.KOMPAS;
     const files = K ? K.files(S.R, S.P, S.T) : [];
     const hints = K ? K.hints(S.R, S.P, S.T) : '';
@@ -1006,8 +1006,7 @@
             ${S.P.task === 3 ? `<div class="opt has-seg"><div class="opt-t"><b>Допуск межосевого расстояния</b><span>В методичке не задан. ГОСТ 3675-81 — для червячных передач, ГОСТ 1643-81 — как для цилиндрических.</span></div><div class="opt-c"><div class="seg" role="radiogroup" aria-label="Допуск межосевого расстояния" id="wormfa">${[['3675', 'ГОСТ 3675-81'], ['1643', 'ГОСТ 1643-81']].map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === wf}" data-val="${v}">${l}</button>`).join('')}</div></div></div>` : ''}
           </div>`; })()}
         <div class="dw-top"><span class="dhint">Нажмите на лист, чтобы открыть его крупно.</span><button class="btn primary" id="pdfall">${dlIcon()} Альбом чертежей и спецификаций (.pdf)</button></div>
-        <div class="dw-top"><button class="btn" data-pdf="obshiy_vid">${dlIcon()} Привод · А1 (.pdf)</button><button class="btn" data-pdf="reduktor_sb">${dlIcon()} Редуктор · А1 (.pdf)</button></div>
-        <div class="drive-intro" hidden><button class="btn" id="drive-open">Показать узлы привода</button><span>Выберите деталь на листе, чтобы узнать её название и назначение. Подсветка видна только на сайте.</span></div>
+        <div class="drive-intro" hidden><b>Показать узлы</b><span>Выберите деталь в списке или на листе, чтобы узнать её назначение. Подсветка видна только на сайте.</span></div>
         <div class="dw-grid" id="dwg"><p class="progress"><span class="spinner"></span>Строю листы…</p></div>
         <h2>6. Размеры для построения вручную</h2>
         ${hints}
@@ -1015,29 +1014,29 @@
       </div></article>`;
     const preview = main.querySelector('#model-view');
     let editor;
-    const showModel = initial => {
-      if (editor) { if (initial) editor.select(initial); return; }
+    const showModel = (initial,uid) => {
+      if (editor) { if (initial) editor.select(initial,uid); return; }
       const key = S.P.task + '-' + S.P.v, settings = S.T.modelCuts || {};
-      const model = K.model3d(S.R, S.P, S.T, K.specs(S.R,S.P,S.T)[0]);
-      const exported = K.data(S.R,S.P,S.T);
-      const enabled = new Set(exported.parts.map(p=>p.file));
+      const model = K.sectionModel(S.R,S.P,S.T);
       const available=K.sheets(S.R,S.P,S.T).list.filter(d=>!K.offSet(S.T).has('s:'+d.id));
-      editor=window.MODEL_VIEW.bind(preview.querySelector('.in'), {
-        task:S.P.task, exported, parts:model.parts.filter(p=>enabled.has(p.file)),
-        asm:{items:exported.asm.off ? [] : model.asm.items.filter(it=>enabled.has(it.file))}
-      }, settings[key] || {}, (id,cut)=>{
+      editor=window.MODEL_VIEW.bind(preview.querySelector('.in'),model,settings[key] || {}, (part,list,cut)=>{
         const cuts = Object.assign({}, settings[key]);
-        if (cut) cuts[id]=cut; else delete cuts[id];
+        if (list.length) cuts[part.id]=list; else delete cuts[part.id];
         S.T.modelCuts=Object.assign({},settings,{[key]:cuts});
-        const sheetId=cut && (cut.target || 'section_'+id);
+        const sheetId=cut && (cut.target || window.MODEL_CUTS.albumId(part,cut));
         if (sheetId && S.T.koff) delete S.T.koff['s:'+sheetId];
         saveT();
-        preview.querySelector('.in').classList.remove('mv-large');
-        renderKompas(main,window.scrollY);
+        const large=!!preview.querySelector('.mv-large');
+        renderKompas(main,window.scrollY,{id:part.id,uid:cut?.uid,large});
         toast(cut ? (cut.target?'Разрез сохранён на чертеже':'Разрез добавлен в альбом') : 'Разрез удалён');
-      },{initial, sheets:available, settings:S.T});
+      },{initial,uid,sheets:available,settings:S.T});
     };
     preview.ontoggle=()=>{ if (preview.open) showModel(); };
+    if (reopen) {
+      preview.open=true;
+      showModel(reopen.id,reopen.uid);
+      if (reopen.large) preview.querySelector('.mv-expand')?.click();
+    }
     bindDebug(main);
     $$('[data-koff]', main).forEach(cb => cb.onchange = () => {
       const k = cb.dataset.koff; S.T.koff = Object.assign({}, S.T.koff || {});
@@ -1046,7 +1045,6 @@
     });
     { const nd = $('#nodims', main); if (nd) nd.onchange = () => { S.T.noDims = nd.checked; saveT(); renderKompas(main, window.scrollY); }; }
     { const pb = $('#pdfall', main); if (pb) pb.onclick = () => makeAlbum(pb); }
-    $$('[data-pdf]', main).forEach(btn => btn.onclick = () => makeAlbum(btn, btn.dataset.pdf));
     { const kd = $('#kdims', main); if (kd) kd.onchange = () => { S.T.kompasDims = kd.checked ? 'native' : 'lines'; saveT(); renderKompas(main, window.scrollY); }; }
     { const su = $('#scaleu', main); if (su) su.onchange = () => { S.T.scaleUniform = su.checked; saveT(); renderKompas(main, window.scrollY); }; }
     main.querySelectorAll('[data-vw]').forEach(el => { el.onchange = () => { const [g, k] = el.dataset.vw.split('.'); S.T.views = S.T.views || {}; S.T.views[g] = Object.assign({}, S.T.views[g] || {}, { [k]: el.checked }); saveT(); renderKompas(main, window.scrollY); }; });
@@ -1064,19 +1062,45 @@
       try { const off = K.offSet(S.T); list = K.sheets(S.R, S.P, S.T).list.filter(d => !off.has('s:' + d.id)); } catch (e) { console.error(e); }
       try { if (K.specSheets) list = list.concat(K.specSheets(S.R, S.P, S.T)); } catch (e) { console.error(e); }   // спецификации — после чертежей
       if (!list.length) { box.innerHTML = '<p>Не удалось построить листы для этого варианта.</p>'; return; }
-      box.innerHTML = list.map((d, i) => `<button class="dw-card" data-dw="${i}" aria-label="Открыть лист ${esc(d.code)}"><span class="dw-img">${K.sheetSVG(d, S.T, { px: 900 })}</span><span class="dw-cap"><b>${esc(d.isSpec ? 'Спецификация — ' + d.name.split('\n')[0] : d.name.replace('\n', ' — '))}</b><small>${esc(d.code)} · ${d.fmt.replace('A', 'А')}${d.scale ? ' · ' + esc(d.scale) : ''}</small></span></button>`).join('');
-      const driveIndex = list.findIndex(d => d.id === 'obshiy_vid');
-      const guide = window.DRIVE_GUIDE, openDrive = $('#drive-open',main);
-      if (guide && driveIndex >= 0) {
-        openDrive.parentElement.hidden = false;
-        openDrive.onclick = () => box.querySelector('[data-dw="' + driveIndex + '"]').click();
+      const downloads = (d, large = false) => ['png', 'pdf'].map(ext =>
+        `<button class="btn sm dw-${ext}" ${large ? 'id="dw' + ext + '"' : ''} aria-label="Скачать ${ext.toUpperCase()} · ${esc(d.code)}${d.isSpec ? ' ' + esc(d.scale) : ''}">${dlIcon()} ${ext.toUpperCase()}</button>`).join('');
+      const bindDownloads = (container, d) => {
+        const pdf = $('.dw-pdf', container), png = $('.dw-png', container);
+        pdf.onclick = () => makeAlbum(pdf, d);
+        png.onclick = async () => {
+          png.disabled = true;
+          try {
+            // Подсветка узлов живёт только в DOM увеличенного просмотра.
+            const blob = await sheetPng(K.sheetSVG(d, S.T, { px: 3200 }), 4000);
+            if (blob) downloadBlob(d.file.replace(/\.\w+$/, '.png'), blob);
+            else toast('Не удалось сохранить PNG');
+          } finally { png.disabled = false; }
+        };
+      };
+      box.innerHTML = list.map((d, i) => `<div class="dw-item">
+        <button class="dw-card" data-dw="${i}" aria-label="Открыть лист ${esc(d.code)}"><span class="dw-img">${K.sheetSVG(d, S.T, { px: 900 })}</span><span class="dw-cap"><b>${esc(d.isSpec ? 'Спецификация — ' + d.name.split('\n')[0] : d.name.replace('\n', ' — '))}</b><small>${esc(d.code)} · ${d.fmt.replace('A', 'А')}${d.scale ? ' · ' + esc(d.scale) : ''}</small></span></button>
+        <div class="dw-downloads">${downloads(d)}</div></div>`).join('');
+      $$('.dw-downloads', box).forEach((el, i) => bindDownloads(el, list[i]));
+      const guide = window.DRIVE_GUIDE, intro = $('.drive-intro',main);
+      for (const [id,label] of [['obshiy_vid','Привод'],['reduktor_sb','Редуктор'],['rama_sb','Рама'],['val_baraban_sb','Вал с барабаном']]) {
+        const index=list.findIndex(d=>d.id===id);
+        if (index<0 || !guide?.specFile(list[index])) continue;
+        const button=document.createElement('button');
+        button.className='btn sm';
+        button.type='button';
+        if (id==='obshiy_vid') button.id='drive-open';
+        button.textContent=label;
+        button.onclick=()=>box.querySelector('[data-dw="'+index+'"]').click();
+        intro.lastElementChild.before(button);
+        intro.hidden=false;
       }
       $$('[data-dw]', box).forEach(b => b.onclick = () => {
-        const opener = document.activeElement === openDrive ? openDrive : b;
+        const opener = intro.contains(document.activeElement) ? document.activeElement : b;
         const d = list[+b.dataset.dw];
         const ov = document.createElement('div'); ov.className = 'dw-over';
         ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', d.code);
-        ov.innerHTML = `<div class="dw-bar"><b>${esc(d.code)} — ${esc(d.name.replace('\n', ' — '))}</b><span><button class="btn sm" id="dwzoom" aria-pressed="false" title="Масштаб: весь лист / крупно">⤢</button><button class="btn sm" id="dwpng">${dlIcon()} PNG</button><button class="btn sm" id="dwx" aria-label="Закрыть">✕</button></span></div><div class="dw-big">${K.sheetSVG(d, S.T, { px: 3200 })}</div>`;
+        ov.innerHTML = `<div class="dw-bar"><b>${esc(d.code)} — ${esc(d.name.replace('\n', ' — '))}</b><span><button class="btn sm" id="dwzoom" aria-pressed="false" title="Масштаб: весь лист / крупно">⤢</button>${downloads(d, true)}<button class="btn sm" id="dwx" aria-label="Закрыть">✕</button></span></div><div class="dw-big">${K.sheetSVG(d, S.T, { px: 3200 })}</div>`;
+        bindDownloads(ov, d);
         document.body.appendChild(ov);
         const prevOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
         const onKey = e => { if (e.key === 'Escape') close(); };
@@ -1086,28 +1110,26 @@
         $('#dwx', ov).onclick = close; $('#dwx', ov).focus();
         $('#dwzoom', ov).onclick = () => { const big = $('.dw-big', ov), z = big.classList.toggle('zoom'); $('#dwzoom', ov).setAttribute('aria-pressed', String(z)); };
         const partId=d.sh.cutViews?.[0]?.part;
-        if (partId && !K.offSet(S.T).has('p:'+partId)) {
+        const offKey=partId==='@drive'?'drive':partId==='@assembly'?'asm':'p:'+partId;
+        if (partId && !K.offSet(S.T).has(offKey)) {
           const edit=document.createElement('button');
           edit.className='btn sm';
           edit.textContent='Разрез';
           edit.onclick=()=>{
             close();
             preview.open=true;
-            showModel(partId);
+            showModel(partId,d.sectionUid);
             preview.scrollIntoView({block:'center'});
             const expand=preview.querySelector('.mv-expand');
             if (expand && !preview.querySelector('.mv-large')) expand.click();
           };
           $('#dwzoom',ov).before(edit);
         }
-        if (guide?.isDrive(d)) {
-          const spec = K.specs(S.R,S.P,S.T).find(s => s.file === 'spec_privod.cdw');
+        const specFile=guide?.specFile(d);
+        if (specFile) {
+          const spec = K.specs(S.R,S.P,S.T).find(s => s.file === specFile);
           disposeGuide = guide.mount(ov, d, spec, d.id === 'eskiz_vo_do' && S.R.pre || S.R);
         }
-        $('#dwpng', ov).onclick = async () => {
-          const b = $('#dwpng', ov); b.disabled = true;
-          try { const blob = await sheetPng(K.sheetSVG(d, S.T, { px: 3200 }), 4000); if (blob) downloadBlob(d.file.replace('.cdw', '.png'), blob); else toast('Не удалось сохранить PNG'); } finally { b.disabled = false; }
-        };
       });
     }, 30);
     const kz = $('#kz', main); if (kz) kz.onclick = async () => {
@@ -1129,22 +1151,23 @@
 
   /* альбом PDF: те же листы, что в предпросмотре (с учётом снятых отметок), каждый в своём формате; jsPDF подгружается по требованию */
   function loadScript(src) { return new Promise((res, rej) => { if (window.jspdf) return res(); const el = document.createElement('script'); el.src = src; el.onload = res; el.onerror = () => rej(new Error('не загрузился ' + src)); document.head.appendChild(el); }); }
-  async function makeAlbum(btn, sheetId) {
+  async function makeAlbum(btn, sheet) {
     const K = window.KOMPAS; if (!K || !window.DRWPDF) return;
-    btn.disabled = true; const label = btn.innerHTML; btn.textContent = 'Готовлю PDF…';
+    btn.disabled = true; const label = btn.innerHTML; btn.textContent = sheet ? 'PDF…' : 'Готовлю PDF…';
     try {
       await loadScript('vendor/jspdf.umd.min.js');
+      // Одиночный файл строится из того же листа, включая добавленные разрезы.
       const off = K.offSet(S.T);
-      const all = K.sheets(S.R, S.P, S.T).list;
-      const list = sheetId ? all.filter(d => d.id === sheetId)
-        : K.albumOrder(all.filter(d => !off.has('s:' + d.id)).concat(K.specSheets(S.R, S.P, S.T)));
+      const list = sheet ? [sheet] : K.albumOrder(K.sheets(S.R, S.P, S.T).list
+        .filter(d => !off.has('s:' + d.id)).concat(K.specSheets(S.R, S.P, S.T)));
       if (!list.length) throw Error('Нет листа для экспорта');
       await new Promise(r => setTimeout(r, 30));
       const code = (S.T.code || codeDefault());
-      const name = sheetId ? (sheetId === 'obshiy_vid' ? 'Привод' : 'Редуктор') : 'альбом';
-      const doc = DRWPDF.album(list, d => K.sheetPrims(d, S.T), { title: code + ' — ' + (sheetId ? name : 'чертежи и спецификации') });
+      const name = sheet ? sheet.file.replace(/\.\w+$/, '') : 'альбом';
+      const title = sheet ? sheet.code + ' — ' + sheet.name.replace(/\n/g, ' — ') : code + ' — чертежи и спецификации';
+      const doc = DRWPDF.album(list, d => K.sheetPrims(d, S.T), { title });
       downloadBlob(`${code.replace(/\s+/g, '_')}_${name}.pdf`, doc.output('blob'));
-      toast(sheetId ? name + ' · А1, ' + list[0].scale : `Альбом: ${list.length} листов`);
+      toast(sheet ? [sheet.name.split('\n')[0], sheet.fmt.replace('A', 'А'), sheet.scale].filter(Boolean).join(' · ') : `Альбом: ${list.length} листов`);
     } catch (e) { console.error(e); toast('Не удалось собрать PDF: ' + e.message); }
     finally { btn.disabled = false; btn.innerHTML = label; }
   }

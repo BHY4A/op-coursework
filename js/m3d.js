@@ -1127,7 +1127,7 @@
     const adj = new Map(), key = (i, j) => i * 100003 + j, link = (p, q) => { [[p, q], [q, p]].forEach(([a, b]) => { const kk = key(a[0], a[1]); const arr = adj.get(kk); if (arr) arr.push(b); else adj.set(kk, [b]); }); };
     // У касательного перехода за границей разреза перепад глубины может быть
     // мал. Добавляем границу в общий граф, чтобы не обводить дуги дважды.
-    const section = (i,j) => i>=0 && j>=0 && i<nx && j<ny && mask[j*nx+i]===1;
+    const section = (i,j) => i>=0 && j>=0 && i<nx && j<ny ? mask[j*nx+i] : 0;
     for (let j = 0; j <= ny; j++) for (let i = 0; i < nx; i++) if ((mask && section(i,j)!==section(i,j-1)) || sharp([at(i, j + 2), at(i, j + 1), at(i, j), at(i, j - 1), at(i, j - 2), at(i, j - 3)])) link([i, j], [i + 1, j]);
     for (let i = 0; i <= nx; i++) for (let j = 0; j < ny; j++) if ((mask && section(i,j)!==section(i-1,j)) || sharp([at(i - 3, j), at(i - 2, j), at(i - 1, j), at(i, j), at(i + 1, j), at(i + 2, j)])) link([i, j], [i, j + 1]);
     const used = new Set(), ek = (a, b) => { const k1 = key(a[0], a[1]), k2 = key(b[0], b[1]); return k1 < k2 ? k1 + ':' + k2 : k2 + ':' + k1; };
@@ -1167,5 +1167,35 @@
     return { lines: out, arcs, box: { x1: s0, y1: t0, x2: s0 + nx * h, y2: t0 + ny * h } };
   }
 
-  root.M3D = { housing3d, outline, section2d, silhouette2d, depthView, rayView, inOps: inOpsW };
+  // Границы деталей остаются видимыми даже на одной глубине. Штриховку
+  // соседних деталей различаем углом, а при необходимости ещё и шагом.
+  function assemblyView({depth,owners,w,h,x0,y0,step}) {
+    const view=edgesOf(depth,w,h,x0,y0,step,[],owners);
+    const areas=new Map();
+    for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
+      const idx=j*w+i, id=owners[idx];
+      if (id>=0) continue;
+      if (!areas.has(id)) areas.set(id,{l:i,r:i,b:j,t:j,adj:new Set()});
+      const a=areas.get(id);
+      a.l=Math.min(a.l,i); a.r=Math.max(a.r,i); a.t=j;
+      for (const other of [owners[idx-1],owners[idx-w]]) {
+        if (other<0 && other!==id) { a.adj.add(other); areas.get(other).adj.add(id); }
+      }
+    }
+    const hatches=[];
+    for (const [id,a] of [...areas].sort((a,b)=>b[1].adj.size-a[1].adj.size)) {
+      const nx=a.r-a.l+1, ny=a.t-a.b+1;
+      const mask=new Uint8Array(nx*ny);
+      for (let j=0;j<ny;j++) for (let i=0;i<nx;i++) {
+        if (owners[(a.b+j)*w+a.l+i]===id) mask[j*nx+i]=1;
+      }
+      const used=new Set([...a.adj].map(other=>areas.get(other).style));
+      a.style=0;
+      while (used.has(a.style)) a.style++;
+      const rings=traceGrid(mask,nx,ny,x0+a.l*step,y0+a.b*step,step).map(l=>simplify(l,step*0.68)).filter(r=>r.length>=3);
+      if (rings.length) hatches.push({rings,ang:a.style%2 ? -45 : 45,step:2.5+Math.floor(a.style/2)});
+    }
+    return {...view,hatches};
+  }
+  root.M3D = { housing3d, outline, section2d, silhouette2d, depthView, rayView, assemblyView, inOps: inOpsW };
 })(typeof window !== 'undefined' ? window : globalThis);

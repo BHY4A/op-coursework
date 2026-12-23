@@ -1,9 +1,10 @@
-/* Только окно просмотра привода. */
+/* Подсветка в просмотре сборочных чертежей. */
 .drive-intro:not([hidden]) {
-  display:flex; align-items:center; gap:14px; padding:12px 14px; margin:14px 0;
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:12px 14px; margin:14px 0;
   background:var(--accent-soft); border-radius:8px; color:var(--fg); font-size:14px;
 }
 .drive-intro .btn { border-color:var(--accent); color:var(--accent); font-weight:600 }
+.drive-intro span { flex-basis:100% }
 .guide-workspace { display:flex; flex:1; min-height:0; min-width:0 }
 .guide-workspace .dw-big { min-width:0; min-height:0 }
 .guide-stage { position:relative; flex:none; margin:auto }
@@ -19,6 +20,8 @@
 .guide-layer line { stroke-width:1.6 }
 .guide-layer g.is-lit .guide-ink { stroke-width:2.6 }
 .guide-layer .is-muted { opacity:0 }
+.guide-layer .is-secondary .guide-ink { stroke-opacity:0 }
+.guide-pin[hidden] { display:none }
 .guide-panel {
   background:var(--sheet); color:var(--fg); width:clamp(265px,24vw,326px);
   flex:none; padding:18px 16px; overflow:auto; border-left:1px solid var(--line);
@@ -30,7 +33,11 @@
   padding:5px 0; cursor:pointer;
 }
 .guide-reset:disabled { color:var(--muted); opacity:.75; cursor:default }
-.guide-list { display:grid; gap:6px }
+.guide-panel:not([hidden]) { display:flex; flex-direction:column; min-height:0 }
+.guide-list { display:grid; gap:6px; min-height:0; overflow-y:auto; overscroll-behavior:contain }
+.guide-head,.guide-info { flex:none }
+.guide-copy { min-width:0; overflow-wrap:anywhere }
+.guide-panel .guide-info { max-height:35%; overflow:auto }
 .guide-row {
   display:flex; align-items:center; gap:10px; text-align:left; font:inherit; cursor:pointer;
   background:var(--sheet); border:1px solid var(--line); padding:11px 9px;
@@ -70,7 +77,8 @@
   .guide-info { font-size:13px; padding:7px 0 0; margin-top:7px; min-height:3.5em }
 }
 @media (max-width:700px), (max-height:520px) {
-  .drive-intro:not([hidden]) { flex-direction:column; align-items:stretch; gap:8px; font-size:13px }
+  .drive-intro:not([hidden]) { align-items:stretch; gap:8px; font-size:13px }
+  .drive-intro .btn { flex:auto }
   .guide-num,.guide-pin { width:24px; height:24px; font-size:12px }
   .dw-bar .guide-toggle { padding-inline:7px }
 }

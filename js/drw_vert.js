@@ -16,6 +16,11 @@
      В приводе отражение X применяется ко всей группе деталей одновременно. */
   function topView(A, R, g, k, opts = {}) {
     const sh = scratch(), items = [], drive = !!opts.drive;
+    let start = 0;
+    const mark = item => {
+      if (!drive) root.REDUCER_GUIDE?.mark(sh, start, item);
+      start = sh.p.length;
+    };
     const X = x => (drive ? x : -x) * k, Z = z => z * k;
     const P = (x, z) => [X(x), Z(z)];
     const line = (x, z, u, v, s = 1) => sh.line(...P(x, z), ...P(u, v), s);
@@ -35,20 +40,25 @@
       const z = sign * f.z2, inner = sign * (g.zB - g.del);
       line(f.x1, z, f.x2, z);
       line(f.x2, z, f.x2, sign * tubeR);
+      mark('lid');
       // Лапы: видны только выступающие за фланец участки контура.
       line(footL, sign * fz, footR, sign * fz);
       line(footL, sign * fz, footL, inner);
       line(footR, sign * fz, footR, inner);
       line(footL, inner, f.x1, inner);
       line(f.x2, inner, footR, inner);
+      mark('housing');
     }
     for (const [x, z] of g.feetH) {
       if (drive) hex(x, z, g.d1 - 2, 4);
       else circle(x, z, g.d1 / 2, 4);
       cross(sh, ...P(x, z), g.d1 * k * 0.78);
     }
+    mark('housing');
     for (const [x, z] of g.holes) hex(x, z, g.d3);
+    mark(g.bolts && {kind:'boltSet',d:g.bolts.d,L:g.bolts.L});
     for (const [x, z] of g.pinC) { circle(x, z, 4); cross(sh, ...P(x, z), 6 * k); }
+    mark('pin');
     // Глухие крышки: отверстий над торцами вертикальных валов нет.
     // Диаметры, число винтов и их угловая привязка взяты из тех же деталей, что и в КОМПАС.
     for (const cv of g.covers.filter(q => q.out[1] > 0)) {
@@ -56,11 +66,13 @@
       circle(x, z, Df / 2);
       circle(x, z, Df / 2 - 2.2, 2);
       circle(x, z, rb, 3);
+      mark('coverB');
       for (let j = 0; j < n; j++) {
         const a = (phi ?? Math.PI / n) + 2 * Math.PI * j / n;
         hex(x + rb * Math.sin(a), z + rb * Math.cos(a), dks);
       }
       line(x, -fz - 6, x, fz + 6, 3);
+      mark('screw');
     }
     let shaftEnd = f.x2;
     if (input) {
@@ -68,7 +80,9 @@
       const flR = input.tubeFl.y2 - input.o[1];
       for (const sign of [-1, 1]) line(g.xW2, sign * tubeR, input.tubeFl.x1, sign * tubeR);
       rect(input.tubeFl.x1, -flR, edge, flR);
+      mark('housing');
       rect(edge, -cv.Df / 2, face, cv.Df / 2);
+      mark('coverT');
       for (let j = 0; j < cv.n; j++) {
         const a = (cv.phi ?? Math.PI / cv.n) + 2 * Math.PI * j / cv.n;
         if (Math.cos(a) <= 0) continue;
@@ -76,17 +90,20 @@
         rect(face, z - h, face + cv.dks * 0.65, z + h);
         line(face - cv.tf - 3, z, face + cv.dks, z, 3);
       }
+      mark('screw');
       const tip = input.segs[input.segs.length - 1];
       shaftEnd = Math.min(input.o[0] + tip.x1, drive ? opts.shaftEnd ?? (input.o[0] + tip.x0) : Infinity);
       for (const sg of input.segs) {
         const a = Math.max(input.o[0] + sg.x0, face), b = Math.min(input.o[0] + sg.x1, shaftEnd);
         if (b - a > 0.01) rect(a, -sg.r, b, sg.r);
       }
+      mark({ kind:'shaft', s:input });
     }
     if (g.hatch) {
       const h = g.hatch;
       rect(h.x1 - 12, h.z1 - 12, h.x2 + 12, h.z2 + 12);
       rect(h.x1, h.z1, h.x2, h.z2, 4);
+      mark('hatchLid');
       for (const x of [h.x1 - 6, h.x2 + 6]) for (const z of [h.z1 - 6, h.z2 + 6]) hex(x, z, 6);
       if (drive && g.vent) {
         const [x, , z] = g.vent.at;
@@ -95,6 +112,7 @@
         cross(sh, ...P(x, z), 16 * k);
       }
       items.push({ kind: 'hatchLid', pt: P((h.x1 + h.x2) / 2, h.z2 + 6) });
+      mark(opts.lid && {kind:'screwSet', d:opts.lid.d, L:opts.lid.L});
     }
     line(footL - 8, 0, shaftEnd + (drive ? 0 : 7), 0, 3);
     if (drive) return { sh, items: [] };
@@ -107,7 +125,7 @@
     sh.attempt([[14, 14], [-18, 14], [-20, -14]].map(([dx, dy]) => () =>
       sh.leader(xb + Math.sign(dx) * r, zb + Math.sign(dy) * r, xb + dx, zb + dy, `⌀${nf(g.d1)}`, '4 отв.', { side: dx > 0 ? 'r' : 'l' })));
     items.push({ kind: 'housing', pt: P((f.x1 + f.x2) / 2, f.z2 - g.K / 2) });
-    return { sh, items };
+    return { sh, items, u: [-1, 0, 0], v: [0, 0, 1] };
   }
 
   /* ---------------- чертежи корпуса и крышки: вид спереди (XY) и вид на плоскость разъёма */

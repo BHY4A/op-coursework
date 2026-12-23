@@ -292,18 +292,28 @@
     const key = JSON.stringify([cuts,T.koff]);
     const cached = SECTIONS.get(base);
     if (cached?.key===key) return cached.value;
-    const list = base.list.slice(), cutErrors = [], off = offSet(T);
-    const M = model3d(R, P, T, specs(R,P,T)[0]);
-    for (const part of M.parts) {
-      const choice = cuts[part.id];
-      if (!choice || off.has('p:'+part.id) || GROUPS.some(g => off.has(g.key) && g.test(part))) continue;
-      const index = list.findIndex(d => d.id === choice.target);
-      const result = root.MODEL_CUTS.build(part,choice,list[index]);
-      if (!result.sheet) cutErrors.push(part.name+' — '+result.error);
-      else if (choice.target) list[index] = result.sheet;
-      else list.push(result.sheet);
+    const list = base.list.slice(), cutErrors = [], formats={...base.formats};
+    const api=root.MODEL_CUTS, model=sectionModel(R,P,T);
+    for (const part of model.parts.concat(api.assemblies(model))) {
+      const entries=api.entries(cuts[part.id]);
+      if (!entries.length) continue;
+      const index=list.findIndex(d=>d.id===(part.target || part.id));
+      const addError = msg => cutErrors.push(part.name+' — '+msg);
+      const inline=entries.filter(q=>q.target);
+      if (inline.length) {
+        const group=api.compose(part,inline,list[index]);
+        if (group.sheet) {
+          list[index]=group.sheet;
+          formats[group.sheet.id]=root.DRWCORE.fmtName(group.sheet.fmt);
+        } else addError(group.error);
+      }
+      for (const choice of entries.filter(q=>!q.target)) {
+        const result=api.build(part,choice);
+        if (result.sheet) list.push(result.sheet);
+        else addError(result.error);
+      }
     }
-    const value = {list,formats:base.formats,cutErrors};
+    const value = {list,formats,cutErrors};
     SECTIONS.set(base,{key,value});
     return value;
   }
@@ -656,11 +666,11 @@
       }
     }
   }
-  function data(R, P, T) {
+  // Сборки нужны и до построения чертежей. Здесь нет вызовов sheets()
+  // или modelCheck(), иначе разрез сборки рекурсивно запрашивал бы сам себя.
+  function exportModel(R, P, T) {
     const M = yUp(model3d(R, P, T, specs(R, P, T)[0]), P.task);
     M.parts.forEach(p => { const b = partBox(p); if (b) p.bbox = b; });
-    const chk = modelCheck(R, P, T);
-    const SH = sheets(R, P, T);
     const off = offSet(T);
     // выключенные пользователем элементы не строятся; из сборки убираются их вхождения
     const partOff = p => off.has('p:' + p.id) || GROUPS.some(g => off.has(g.key) && g.test(p));
@@ -689,9 +699,29 @@
       M.drive.bbox=asmBox({parts:M.parts,asm:M.drive});
     }
     if (off.has('asm')) M.asm={...M.asm,items:[],off:true};
+    if (!M.asm.off) M.asm.bbox = asmBox(M);
+    return M;
+  }
+  const sectionModels=new WeakMap();
+  function sectionModel(R,P,T) {
+    const {modelCuts,...settings}=T || {};
+    const key=JSON.stringify(settings), cached=sectionModels.get(R);
+    if (cached?.key===key) return cached.model;
+    const exported=exportModel(R,P,T);
+    exported.task=P.task;
+    const M=model3d(R,P,T,specs(R,P,T)[0]);
+    const enabled=new Set(exported.parts.map(p=>p.file));
+    const parts=M.parts.filter(p=>enabled.has(p.file));
+    const asm={items:exported.asm.off ? [] : M.asm.items.filter(it=>enabled.has(it.file))};
+    const model={task:P.task,parts,asm,exported};
+    sectionModels.set(R,{key,model});
+    return model;
+  }
+  function data(R,P,T) {
+    const M=exportModel(R,P,T), off=offSet(T);
+    const chk=modelCheck(R,P,T), SH=sheets(R,P,T);
     const sh = SH.list.filter(d => !off.has('s:' + d.id));
     const sp = specs(R, P, T, { formats: SH.formats }).filter(s => !off.has('c:' + s.file));
-    if (!M.asm.off) M.asm.bbox = asmBox(M);
     const check = chk ? { clashes: chk.clashes, drawingMismatch: chk.drawingMismatch, lines: (chk.lines || []).map(l => (l.ok ? 'OK ' : '!! ') + l.msg), error: chk.error } : null;
     const tw35 = t => Math.round(root.DRWCORE.tw(t, 3.5) * 100) / 100;
     return Object.assign({ task: P.task, v: P.v, kdims: T.kompasDims === 'lines' ? 'lines' : 'native', calw: { '8': tw35('8'), '88888888': tw35('88888888') } }, stampInfo(T), M, { specs: sp, sheets: sh.map(sheetData), check });
@@ -775,5 +805,5 @@
     return h;
   }
 
-  root.KOMPAS = { stampInfo, sheetPrims, albumOrder, modelCheck, partBox, catalog, offSet, model3d, sheets, sheetsAsync, specSheets, sheetSVG, sheetData, files, hints, specs, model, data, Dxf };
+  root.KOMPAS = { stampInfo, sheetPrims, albumOrder, modelCheck, partBox, catalog, offSet, model3d, sectionModel, asmBox, sheets, sheetsAsync, specSheets, sheetSVG, sheetData, files, hints, specs, model, data, Dxf };
 })(typeof window !== 'undefined' ? window : globalThis);

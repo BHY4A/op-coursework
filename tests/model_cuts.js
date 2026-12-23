@@ -1,16 +1,28 @@
 'use strict';
 
 // Привязка плоскости к исходному виду нужна для всех вариантов.
-// Дорогую трассировку разреза проверяем на одном валу каждого задания.
-module.exports = function checkCuts(ctx, no, model, sheets, fail) {
+// Сам разрез строим на одном варианте каждого задания.
+module.exports = function checkCuts(ctx, no, model, sheets, fail, R, P, T) {
   const cuts = ctx.MODEL_CUTS, geometry = ctx.MODEL_GEOMETRY;
   const parts = new Map(model.parts.map(p => [p.id, p]));
+  const assemblies = cuts.assemblies(ctx.KOMPAS.sectionModel(R, P, T));
+  const inside = (a, f) => a?.length === 4 && a.every(Number.isFinite) &&
+    a[0] < a[2] && a[1] < a[3] && a[0] >= f.x1 && a[2] <= f.x2 && a[1] >= f.y1 && a[3] <= f.y2;
+  for (const [id, target] of [['@assembly', 'reduktor_sb'], ['@drive', 'obshiy_vid']]) {
+    const part = assemblies.find(p => p.id === id);
+    if (part?.target !== target || !sheets.some(d => d.id === target)) return fail(id + ': нет сборки или её чертежа');
+    const b = cuts.box(part);
+    if (b?.length !== 6 || !b.every(Number.isFinite) || [0, 1, 2].some(i => b[i] >= b[i + 3])) {
+      return fail(id + ': неверные габариты сборки');
+    }
+    parts.set(target, part);
+  }
   for (const d of sheets) {
     const part = parts.get(d.id), views = d.sh.cutViews || [];
     if (part && !views.length) fail(d.id + ': нет привязки для разреза');
     for (const [view, projection] of views.entries()) {
       const { u, v, ku, kv, x, y, bounds } = projection;
-      if (!part || projection.part !== d.id || !geometry.operations(part) || !geometry.box(part)) {
+      if (!part || projection.part !== part.id || (!part.target && (!geometry.operations(part) || !geometry.box(part)))) {
         fail(d.id + ': неверная деталь на виде ' + view);
         continue;
       }
@@ -19,6 +31,18 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail) {
           bounds?.length !== 4 || ![x, y, ku, kv, ...bounds].every(Number.isFinite) ||
           bounds[0] >= bounds[2] || bounds[1] >= bounds[3]) {
         fail(d.id + ': неверные координаты или оси на виде ' + view);
+        continue;
+      }
+      if (part.target) {
+        const b = cuts.box(part);
+        if (!inside(bounds, d.sh.frame)) fail(d.id + ': вид за рамкой ' + view);
+        for (const axis of [u, v]) {
+          const at = cuts.initialAt(projection, axis), i = axis === u ? 0 : 1;
+          const pos = i ? y + at * kv : x + at * ku;
+          if (!(at > b[axis] && at < b[axis + 3] && pos > bounds[i] && pos < bounds[i + 2])) {
+            fail(d.id + ': начальное положение разреза вне вида ' + view + ', ось ' + axis);
+          }
+        }
       }
     }
   }
@@ -32,8 +56,11 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail) {
   const hatches = data => data.p.filter(q => q[0] === 'H' && q[1].length && q[2].length).length;
   const lint = d => ctx.DRWLINT.lint(d.sh).map(q => q.msg);
   function check(part, choice, d) {
-    const { sheet, caption, error } = cuts.build(part, choice, d);
+    const { sheet, caption, error, rect } = cuts.build(part, choice, d);
     if (!sheet || error) return fail(part.id + ': не построен разрез ' + error);
+    if (part.target && (!inside(rect, sheet.sh.frame) || sheet.sh.W !== d.sh.W || sheet.sh.H !== d.sh.H)) {
+      fail(part.id + ': неверное размещение разреза или изменился размер листа');
+    }
     if (d ? sheet.id !== d.id || sheet.sh === d.sh || cuts.source(sheet) !== d :
       sheet.id !== 'section_' + part.id || sheet.file !== sheet.id + '.cdw') fail(part.id + ': неверный лист разреза');
     const data = ctx.KOMPAS.sheetData(sheet);
@@ -51,7 +78,38 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail) {
   const b = geometry.box(shaft);
   check(shaft, { axis: 0, at: (b[0] + b[3]) / 2, target: id, view: 0 }, target);
   if (snapshot() !== before) fail(id + ': изменился исходный лист');
+  for (const part of assemblies) {
+    const d = sheets.find(s => s.id === part.target), v = d.sh.cutViews?.[0];
+    if (!v) continue;
+    const { axis, at } = cuts.initialPosition(d, v);
+    check(part, { axis, at, view: 0, target: d.id }, d);
+  }
   if (no === 4) {
+    const wheel = parts.get('koleso_kon'), d = sheets.find(s => s.id === wheel.id);
+    const first = { uid: 1, target: d.id, axis: 2, at: 0, view: 1, scale: '2:1' };
+    const next = { uid: 2, target: d.id, axis: 1, at: 0, view: 1, scale: '1:1' };
+    if (!cuts.compose(wheel,[first,{...first,uid:2}],d).error ||
+        !cuts.compose(wheel,[{...first,format:'A3'}],d).error) fail('Допущено дублирование или принудительное уменьшение разреза');
+    const rebuild = list => ctx.KOMPAS.sheets(R,P,{...T,modelCuts:{[P.task+'-'+P.v]:{[d.id]:list}}}).list.find(s=>s.id===d.id);
+    const pair = rebuild([first, next]);
+    const a=pair.sections?.find(q=>q.uid===1), b=pair.sections?.find(q=>q.uid===2);
+    if (!a || !b || a.letter===b.letter || a.scale!==first.scale || b.scale!==next.scale ||
+        !inside(a.rect,pair.sh.frame) || !inside(b.rect,pair.sh.frame) ||
+        (a.rect[0]<b.rect[2] && a.rect[2]>b.rect[0] && a.rect[1]<b.rect[3] && a.rect[3]>b.rect[1])) {
+      fail('Разрезы колеса пересеклись или потеряли масштаб');
+    } else {
+      const saved = {...next, letter:b.letter};
+      const edited = rebuild([{...first,scale:'1:1',letter:a.letter},saved]);
+      const last = rebuild([saved]);
+      const clean = rebuild([]);
+      if (edited.sections?.length!==2 || edited.sections.some(s=>s.scale!=='1:1') ||
+          last.sections?.length!==1 || last.sections[0].letter!==b.letter || clean!==d) {
+        fail('Независимое изменение и удаление разрезов не восстановило лист');
+      }
+      const data=ctx.KOMPAS.sheetData(pair);
+      if (![a,b].every(s=>data.p.some(q=>q[0]==='T' && q[5]===s.caption)) ||
+          lint(pair).length>lint(d).length) fail('Ошибка подписей или размещения на увеличенном листе колеса');
+    }
     const washer = model.parts.find(p => p.kind === 'washer');
     if (washer) check(washer, { axis: 1, at: 0 });
     else fail('Нет шайбы для проверки отдельного листа разреза');

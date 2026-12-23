@@ -6,12 +6,14 @@
   const section = (part, choice, d) => cuts.build(part,choice,d).sheet || null;
   const fmt = n => Number(n.toFixed(3));
   function bind(host, model, stored, apply, options = {}) {
-    if (!model.parts.length) { host.textContent = 'Для просмотра включите детали в составе модели.'; return; }
+    const assemblies=cuts.assemblies(model);
+    if (!model.parts.length && !assemblies.length) { host.textContent = 'Для просмотра включите детали в составе модели.'; return; }
     host.innerHTML = `
       <div class="mv-top">
         <label>Модель <select class="mv-part"></select></label>
         <button type="button" class="btn sm mv-expand">На весь экран</button>
       </div>
+      <div class="mv-list" aria-label="Разрезы модели"></div>
       <div class="mv-grid">
         <div class="mv-model">
           <canvas width="720" height="420" aria-label="Объёмный вид модели"></canvas>
@@ -22,7 +24,7 @@
           <div class="mv-tools">
             <label>Проекция <select class="mv-view"></select></label>
             <label>Линия разреза <select class="mv-axis"></select></label>
-            <button type="button" class="btn sm mv-focus" aria-pressed="false">Крупнее</button>
+            <button type="button" class="btn sm mv-focus" aria-pressed="false">Увеличить просмотр</button>
           </div>
           <div class="mv-paper">
             <div class="mv-drawing"></div>
@@ -40,7 +42,9 @@
       </div>
       <div class="mv-controls">
         <label>Размещение <select class="mv-target"><option value="here">На исходном чертеже</option><option value="album">Отдельный лист А3</option></select></label>
-        <button class="btn sm mv-del" type="button">Убрать разрез</button>
+        <label>Масштаб разреза <select class="mv-scale"><option value="">Авто</option><option value="max">Наибольший</option></select></label>
+        <label>Формат листа <select class="mv-format"></select></label>
+        <button class="btn sm mv-del" type="button">Удалить разрез</button>
         <button class="btn sm primary mv-build" type="button">Показать результат</button>
         <button class="btn sm primary mv-save" type="button" hidden>Сохранить</button>
       </div>
@@ -50,25 +54,27 @@
     const paper=el('.mv-paper'), drawing=el('.mv-drawing'), overlay=el('.mv-pointer');
     const range=el('[type=range]'), number=el('[type=number]'), clip=el('.mv-clip input');
     const build=el('.mv-build'), save=el('.mv-save'), del=el('.mv-del'), status=el('.mv-status');
-    const assembly = !!model.asm?.items.length;
-    const sheets = (options.sheets || []).map(cuts.source);
-    const targetFor = p => sheets.find(d=>d.id===p.id && d.sh.cutViews?.some(v=>v.part===p.id));
-    if (assembly) parts.add(new Option('Редуктор в сборе','@assembly'));
-    if (model.exported?.drive?.items.length) parts.add(new Option('Привод в сборе','@drive'));
+    const scale=el('.mv-scale'), format=el('.mv-format'), tabs=el('.mv-list');
+    for (const [,s] of cuts.scales) scale.add(new Option(s,s));
+    const sheets = options.sheets || [];
+    const targetFor = p => sheets.find(d=>d.id===(p.target || p.id) && d.sh.cutViews?.some(v=>v.part===p.id));
+    const optionFor=p=>{
+      const count=cuts.entries(stored[p.id]).length;
+      return new Option(p.name+(count?' · разрезов '+count:''),p.id);
+    };
+    for (const p of assemblies) parts.add(optionFor(p));
     for (const [label,filter] of [
       ['Детали с чертежом',p=>!!targetFor(p)], ['Остальные детали',p=>!targetFor(p)]
     ]) {
       const group = document.createElement('optgroup');
       group.label = label;
-      for (const p of model.parts.filter(filter)) {
-        group.append(new Option(p.name+(stored[p.id]?' · есть разрез':''),p.id));
-      }
+      for (const p of model.parts.filter(filter)) group.append(optionFor(p));
       if (group.children.length) parts.append(group);
     }
     const render = root.MODEL_RENDER.mount(el('canvas'),model);
     let part, b, d, view, axis, at, result, ref, generation=0, dragging=false;
     let page, crop, detail, zoomed=false;
-    const instruction = 'Выберите деталь в списке, чтобы указать разрез.';
+    let active, list, uid, main, previewList;
     function message(text,error=false) {
       status.textContent=text;
       status.classList.toggle('mv-error',error);
@@ -101,7 +107,7 @@
     }
     function zoom(value) {
       zoomed=value;
-      el('.mv-focus').textContent=value ? 'Весь лист':'Крупнее';
+      el('.mv-focus').textContent=value ? 'Весь лист':'Увеличить просмотр';
       el('.mv-focus').setAttribute('aria-pressed',String(value));
       if (page) { fit(); if (view) mark(); }
     }
@@ -124,7 +130,19 @@
       paper.classList.remove('mv-ready');
       el('.mv-tip').textContent='Нажмите на проекцию или перетащите оранжевую линию. Срез в 3D изменится вместе с ней.';
     }
-    const current = () => ({axis,at,view:Number(views.value),...(d && dest.value==='here'?{target:d.id}:{})});
+    const current = () => ({uid,axis,at,view:Number(views.value),scale:scale.value,
+      ...(d && dest.value==='here'?{target:d.id,letter:active?.letter,format:format.value}:{})});
+    function formats() {
+      const inline=d && dest.value==='here';
+      format.parentElement.hidden=!inline || part.assembly;
+      format.replaceChildren();
+      if (!inline || part.assembly) return;
+      const base=cuts.source(main);
+      format.add(new Option('Авто от '+root.DRWCORE.fmtName(base.fmt),''));
+      for (const f of [base.fmt,...cuts.formats(base,part)]) format.add(new Option(root.DRWCORE.fmtName(f),f));
+      format.value=list.find(q=>q.target)?.format || '';
+      if (format.selectedIndex<0) format.selectedIndex=0;
+    }
     function update(value,typing=false) {
       restore();
       const valid=Number.isFinite(value) && value>=+range.min && value<=+range.max;
@@ -139,7 +157,7 @@
       render.plane(clip.checked ? current() : null);
       mark();
       if (!d) message('На отдельном листе будут исходная проекция и разрез.');
-      else message(stored[part.id]?'При сохранении существующий разрез этой детали будет заменён.':'');
+      else message(active?'Изменяется только выбранный разрез.':'');
     }
     function position(saved) {
       const vertical=axis===view.u, j=vertical?0:1, k=vertical?view.ku:view.kv, offset=vertical?view.x:view.y;
@@ -147,7 +165,14 @@
       range.min=number.min=fmt(Math.max(b[axis],Math.min(...ends))+0.01);
       range.max=number.max=fmt(Math.min(b[axis+3],Math.max(...ends))-0.01);
       el('.mv-number span').textContent='XYZ'[axis];
-      update(saved ?? fmt((+range.min + +range.max)/2));
+      const center=fmt((+range.min + +range.max)/2);
+      let value=saved ?? cuts.initialAt(view,axis);
+      if (saved==null && list.some(q=>q.axis===axis && Math.abs(q.at-value)<0.01)) {
+        const span=+range.max - +range.min;
+        value=[-0.18,0.18,-0.32,0.32,-0.08,0.08].map(f=>fmt(center+span*f))
+          .find(x=>!list.some(q=>q.axis===axis && Math.abs(q.at-x)<0.01)) ?? center;
+      }
+      update(value);
     }
     function changeAxis(saved) {
       restore();
@@ -167,18 +192,19 @@
         view=d.sh.cutViews[+views.value];
         axes.add(new Option('Вертикальная · '+'XYZ'[view.u],view.u));
         axes.add(new Option('Горизонтальная · '+'XYZ'[view.v],view.v));
-        if (!choice) axes.value=cuts.initialAxis(d,view);
+        if (!choice) choice=cuts.initialPosition(d,view,list,part.kind==='bevel' && view.u===0?view.v:view.u);
       } else {
         ['X','Y','Z'].forEach((a,i)=>axes.add(new Option('Поперёк '+a,i)));
       }
       if (choice && Array.from(axes.options).some(o=>+o.value===choice.axis)) axes.value=choice.axis;
       changeAxis(choice?.axis===+axes.value ? choice.at : undefined);
     }
-    function select(id) {
+    function select(id,preferred) {
       if (id) parts.value=id;
       restore();
       zoom(false);
-      part=model.parts.find(p=>p.id===parts.value);
+      part=assemblies.find(p=>p.id===parts.value) || model.parts.find(p=>p.id===parts.value);
+      if (!part) return;
       if (parts.value==='@drive' && !render.drive()) {
         parts.value='@assembly';
         render.select(null);
@@ -186,28 +212,57 @@
         el('.mv-edit').hidden=el('.mv-controls').hidden=el('.mv-clip').hidden=true;
         return;
       }
-      if (parts.value!=='@drive') render.select(part);
-      const ready=!!part && !!geometry.operations(part);
+      if (parts.value!=='@drive') render.select(part.assembly ? null:part);
+      const ready=part.assembly || !!geometry.operations(part);
       el('.mv-grid').classList.toggle('mv-alone',!ready);
-      el('.mv-edit').hidden=el('.mv-controls').hidden=el('.mv-clip').hidden=!ready;
-      if (!ready) { message(part?'Геометрия детали недоступна.':instruction); return; }
-      b=geometry.box(part);
-      d=targetFor(part);
-      const choice=stored[part.id];
+      tabs.hidden=el('.mv-edit').hidden=el('.mv-controls').hidden=el('.mv-clip').hidden=!ready;
+      if (!ready) { message('Геометрия детали недоступна.'); return; }
+      b=cuts.box(part);
+      main=targetFor(part);
+      list=cuts.entries(stored[part.id]);
+      for (const q of list) {
+        const placed=main?.sections?.find(r=>r.uid===q.uid);
+        if (q.target && placed) q.letter=placed.letter;
+      }
+      clip.checked=!part.assembly || !!preferred;
+      edit(list.find(q=>q.uid===preferred) || list[0]);
+    }
+    function edit(choice) {
+      restore();
+      zoom(false);
+      active=choice;
+      uid=choice?.uid ?? Math.max(0,...list.map(q=>q.uid))+1;
+      const others=list.filter(q=>q.uid!==uid && q.target);
+      d=cuts.source(main);
+      if (d && others.length) d=cuts.compose(part,others,d).sheet || d;
+      tabs.replaceChildren();
+      for (const q of [...list,null]) {
+        const btn=document.createElement('button');
+        btn.className='mv-tab';
+        btn.type='button';
+        btn.setAttribute('aria-pressed',String((q?.uid || null)===(choice?.uid || null)));
+        const label=q?.letter ? q.letter+'–'+q.letter : '№ '+q?.uid;
+        btn.textContent=q ? label+' · '+'XYZ'[q.axis]+' = '+fmt(q.at)+' мм'+(q.target?'':' · отдельно') : '+ Новый разрез';
+        btn.onclick=()=>{clip.checked=true;edit(q);};
+        tabs.append(btn);
+      }
       del.hidden=!choice;
+      scale.value=choice?.scale || '';
+      dest.options[1].textContent='Отдельный лист '+(part.assembly?'А1':'А3');
       dest.options[0].disabled=!d;
       dest.value=d && (!choice || choice.target) ? 'here':'album';
       views.replaceChildren();
       if (d) {
         d.sh.cutViews.forEach((v,i)=>{
-          if (v.part===part.id) views.add(new Option((i===0?'Главная':'Дополнительная')+' · '+'XYZ'[v.u]+'XYZ'[v.v],i));
+          if (v.part===part.id) views.add(new Option((v.label || (i===0?'Главная':'Вид '+(i+1)))+' · '+'XYZ'[v.u]+'XYZ'[v.v],i));
         });
-        views.add(new Option('Другая плоскость · А3',-1));
+        views.add(new Option('Другая плоскость · '+(part.assembly?'А1':'А3'),-1));
         if (choice && cuts.viewOf(part,choice,d)) views.value=choice.view || 0;
         else if (choice && !choice.target) { views.value=-1; d=null; dest.options[0].disabled=true; }
         if (d) display(d);
       }
       views.parentElement.hidden=views.length<2;
+      formats();
       projection(choice);
     }
     function point(e) {
@@ -226,6 +281,7 @@
       const n=axis===view.u ? (x-view.x)/view.ku : (y-view.y)/view.kv;
       const middle=(+range.min + +range.max)/2;
       const snap=Math.abs(n-middle)<(3*crop.w/rect.width/Math.abs(view.ku)) ? middle:n;
+      clip.checked=true;
       update(fmt(Math.max(+range.min,Math.min(+range.max,snap))));
     }
     paper.onpointerdown=e=>{if(e.button===0 && !result) point(e);};
@@ -234,18 +290,22 @@
     parts.onchange=()=>select();
     views.onchange=()=>{
       restore();
-      d=+views.value<0 ? null:targetFor(part);
+      const others=list.filter(q=>q.uid!==uid && q.target);
+      d=+views.value<0 ? null:cuts.source(main);
+      if (d && others.length) d=cuts.compose(part,others,d).sheet || d;
       dest.options[0].disabled=!d;
       dest.value=d?'here':'album';
       if (d) display(d);
+      formats();
+      clip.checked=true;
       projection();
     };
-    axes.onchange=()=>changeAxis();
-    dest.onchange=()=>update(at);
+    axes.onchange=()=>{clip.checked=true; changeAxis();};
+    dest.onchange=()=>{formats();update(at);};
     clip.onchange=()=>render.plane(clip.checked?current():null);
-    range.oninput=()=>update(+range.value);
-    number.oninput=()=>update(number.valueAsNumber,true);
-    el('.mv-center').onclick=()=>position();
+    range.oninput=()=>{clip.checked=true;update(+range.value);};
+    number.oninput=()=>{clip.checked=true;update(number.valueAsNumber,true);};
+    el('.mv-center').onclick=()=>{clip.checked=true;update(fmt((+range.min + +range.max)/2));};
     el('.mv-expand').onclick=()=>{
       const large=host.classList.toggle('mv-large');
       el('.mv-expand').textContent=large?'Свернуть':'На весь экран';
@@ -259,24 +319,42 @@
       requestAnimationFrame(()=>setTimeout(()=>{
         if (token!==generation || !host.isConnected) return;
         try {
-          const choice=current(), q=cuts.build(part,choice,d,d ? undefined : ref);
+          const choice=current();
+          previewList=list.filter(e=>e.uid!==uid).concat(choice).sort((a,b)=>a.uid-b.uid);
+          let q;
+          if (choice.target) {
+            const inline=previewList.filter(e=>e.target).map(e=>({...e,format:choice.format}));
+            const group=cuts.compose(part,inline,main);
+            if (!group.sheet) { message(group.error,true); return; }
+            q={...group.results.find(r=>r.uid===uid),sheet:group.sheet};
+            previewList=previewList.map(e=>e.target?{...e,format:choice.format,
+              letter:group.results.find(r=>r.uid===e.uid).letter}:e);
+          } else q=cuts.build(part,choice,null,d?undefined:ref);
           if (!q.sheet) { message(q.error,true); return; }
+          clip.checked=true;
+          render.plane(choice);
           zoom(false);
           result=choice;
           detail=q.rect;
           display(q.sheet);
           paper.classList.add('mv-ready');
-          el('.mv-tip').textContent='Разрез '+q.caption+' · '+q.sheet.fmt.replace('A','А')+' · '+(choice.target?'исходный чертёж':'новый лист');
+          el('.mv-tip').textContent='Разрез '+q.letter+'–'+q.letter+' · масштаб '+q.scale+' · '+root.DRWCORE.fmtName(q.sheet.fmt)+' · '+(choice.target?'исходный чертёж':'новый лист');
           message('Проверьте положение стрелок и разреза перед сохранением.');
           build.textContent='Изменить линию';
-          save.textContent=choice.target?'Сохранить на чертеже':'Добавить в альбом';
+          save.textContent=active?'Сохранить изменения':choice.target?'Сохранить на чертеже':'Добавить в альбом';
           save.hidden=false;
         } catch (e) { console.error(e); message('Не удалось построить разрез. Выберите другую плоскость.',true); }
         finally {build.disabled=false;}
       },0));
     };
-    save.onclick=()=>{if(result) apply(part.id,result);};
-    del.onclick=()=>apply(part.id,null);
+    scale.onchange=format.onchange=()=>{
+      const rebuild=!!result;
+      restore();
+      if (rebuild) build.click();
+      else update(at);
+    };
+    save.onclick=()=>{if(result) apply(part,previewList,result);};
+    del.onclick=()=>{if(active) apply(part,list.filter(q=>q.uid!==uid),null);};
     const events=new AbortController();
     document.addEventListener('keydown',e=>{
       if (e.key==='Escape' && host.classList.contains('mv-large')) el('.mv-expand').click();
@@ -287,7 +365,7 @@
       }
     });
     cleanup.observe(document.body,{childList:true,subtree:true});
-    select(options.initial);
+    select(options.initial,options.uid);
     return { select };
   }
   root.MODEL_VIEW = { bind, section, operations:geometry.operations };

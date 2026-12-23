@@ -143,7 +143,8 @@ try {
       fail('частота вращения на листах не соответствует фактическим передаточным числам');
     }
   }
-  const driveSpec = K.specs(R, P, T).find(s => s.file === 'spec_privod.cdw');
+  const guideSpecs = K.specs(R, P, T);
+  const driveSpec = guideSpecs.find(s => s.file === 'spec_privod.cdw');
   if (!driveSpec) throw new Error('Нет спецификации привода spec_privod.cdw');
   if (P.task === 1) {
     const geo = ctx.M3D.housing3d(R, P, T).geo;
@@ -202,8 +203,9 @@ try {
     out.sheets[d.id] = { dims, lint: lint.length, lintMsgs: lint.slice(0, 40) };
   }
   if (!process.argv[3]) {
-    checkGuide(ctx, S.list, driveSpec, R, fail);
-    require('./model_cuts')(ctx, no, source, S.list, fail);
+    checkGuide(ctx, S.list, guideSpecs, R, fail);
+    require('./reducer_guide')(ctx, S.list, guideSpecs, R, fail);
+    require('./model_cuts')(ctx, no, source, S.list, fail, R, P, T);
   }
   if (P.task === 3 || P.task === 6) {
     const items = driveSpec.sections.flatMap(s => s.items);
