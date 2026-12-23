@@ -26,6 +26,14 @@ for(let n=1; n<=30; n++) {
     assert.equal(placements[0].dx,placements[1].dx);
     assert.ok(placements[0].dy>placements[1].dy);
     const d=K.sheetData(s);
+    if(n===4) {
+      assert.ok(f.plate);
+      assert.equal(f.hc+f.tr+f.Hin,244);
+      assert.equal(s.scale,'1:2');
+      assert.equal(f.bore.d,110);
+      assert.equal(d.p.filter(q=>q[0]==='C' && q[3]===f.dF/4).length,8);
+      assert.ok(f.floor.every(h=>h.fx+f.dF/2<f.padsR[0].x1 || h.fx-f.dF/2>f.padsR[0].x2));
+    }
     const pos=d.dims.filter(m=>m.k==='P').flatMap(m=>Array.from(m.ns,String));
     assert.equal(pos.sort().join(),parts.map(i=>String(i.pos)).sort().join());
     if(p.task===1) {

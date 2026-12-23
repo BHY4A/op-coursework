@@ -36,7 +36,9 @@
     if (tm < 8) { tr += 8 - tm; tm = 8; }
     // швеллер по мощности
     const no = (m.P || 4) <= 3 ? 10 : (m.P || 4) <= 7.5 ? 12 : (m.P || 4) <= 15 ? 14 : 16;
-    const [hc, bc, sc, tc, qm] = CH[no];
+    const plate=R.task===1 && Number(P.v)===4;
+    const [depth, bc, sc, tc, qm] = CH[no];
+    const hc=plate ? 30 : depth;
     const allY = redHoles.map(h => h.fy).concat(motHoles.map(h => h.fy));
     const Y1 = Math.min(...redHoles.map(h => h.fy)), Y2 = Math.max(...redHoles.map(h => h.fy));
     const yL = Math.min(Y1, ...allY), yR = Math.max(Y2, ...allY);
@@ -51,7 +53,7 @@
     const cross = [{ x: fx0 + bc / 2, kind: 'end' }, { x: fx1 - bc / 2, kind: 'end' }];
     mx.forEach(x => { const near = cross.find(c => c.kind === 'end' && Math.abs(c.x - x) < bc * 2.2); if (near) { near.x = x; near.kind = 'motor'; } else cross.push({ x, kind: 'motor' }); });
     // если двигатель низкий — поперечины под него кладутся сверху на продольные швеллеры
-    const raise = tm - hc >= 4 ? hc : 0; tm -= raise;
+    const raise = !plate && tm - hc >= 4 ? hc : 0; tm -= raise;
     if (raise) cross.forEach(c => { if (c.kind === 'motor') c.top = true; });
     cross.sort((a, b) => a.x - b.x);
     // подкладки
@@ -61,7 +63,7 @@
     // Одна сварная коробка на обеих поперечинах. Высота оси двигателя сохраняется.
     if (R.task === 1 && padsM.length === 2) {
       const first = padsM[0], last = padsM[1];
-      padsM.splice(0, 2, { ...first, x1:Math.min(mSh,first.x1), x2:Math.max(fx1,last.x2), box:true, wall:Math.min(8,tm/4) });
+      padsM.splice(0, 2, { ...first, x1:plate ? first.x1 : Math.min(mSh,first.x1), x2:plate ? last.x2 : Math.max(fx1,last.x2), box:true, wall:Math.min(8,tm/4) });
     }
     const mxMax = Math.max(...mx); if (fx1 < mxMax + bc / 2) fx1 = Math.ceil((mxMax + bc / 2) / 5) * 5;
     const Lf = fx1 - fx0;
@@ -73,7 +75,16 @@
     // знак ориентации видов (ГОСТ 2.305, без зеркального отражения): +1, если наблюдатель главного вида — со стороны +fy
     const upW = (H3 && H3.feet && H3.feet.up) || [0, 0, 1], fyW = R.task === 1 ? [0, 0, 1] : [0, 1, 0];
     const sig = Math.sign(-upW[2] * fyW[1] + upW[1] * fyW[2]) || 1;
-    return { sig, R, m, no, hc, bc, sc, tc, qm, Lf, Wf, fx0, fx1, yL, yR, axY, redHoles, motHoles, redFoot, cross, padsR, padsM, tr, tm, raise, floor, dF, dRed: (ft.d || 18) + 1, dMot: (m.d10 || 12) + 1, Hin, Hm, mEnd, mSh };
+    // Плита с проходом по оси выходного вала. Анкеры вне подкладок.
+    let bore=null;
+    if(plate) {
+      cross.length=0;
+      const out=A.shafts[A.shafts.length-1];
+      bore={...toF(out.pos),d:Math.ceil((1.6*out.segs.find(s=>s.role==='out').d+20)/10)*10};
+      const a=fx0+20, b=a+Lf-80, c=Math.ceil(Math.max(padsR[0].x2,H3.geo.flR.x2)+40);
+      floor.forEach((h,i)=>h.fx=[a,c,Math.round((c+b)/2),b][i%nF]);
+    }
+    return { plate,bore,sig, R, m, no, hc, bc, sc, tc, qm, Lf, Wf, fx0, fx1, yL, yR, axY, redHoles, motHoles, redFoot, cross, padsR, padsM, tr, tm, raise, floor, dF, dRed: (ft.d || 18) + 1, dMot: (m.d10 || 12) + 1, Hin, Hm, mEnd, mSh };
   }
 
   function partsOf(F) {
@@ -81,7 +92,8 @@
     const ends = F.cross.filter(c => c.kind === 'end').length, mots = F.cross.filter(c => c.kind === 'motor').length;
     const plR = F.padsR[0], plM = F.padsM[0];
     const items = [
-      { key: 'long', name: `Швеллер ${F.no} ГОСТ 8240-97`, note: `L=${nf(F.Lf)}`, qty: 2, mass: F.qm * F.Lf / 1000 * 2 },
+      F.plate ? { key:'long', name:'Плита '+nf(F.Lf)+'×'+nf(F.Wf+10)+'×'+nf(F.hc),note:'Ст3',qty:1,
+        mass:7.85e-6*F.hc*(F.Lf*(F.Wf+10)-Math.PI/4*(F.bore.d**2+F.floor.length*F.dF**2)) } : { key: 'long', name: `Швеллер ${F.no} ГОСТ 8240-97`, note: `L=${nf(F.Lf)}`, qty: 2, mass: F.qm * F.Lf / 1000 * 2 },
       { key: 'end', name: `Швеллер ${F.no} ГОСТ 8240-97`, note: `L=${nf(crossLen)}`, qty: ends, mass: F.qm * crossLen / 1000 * ends },
       { key: 'mot', name: `Швеллер ${F.no} ГОСТ 8240-97`, note: `L=${nf(F.raise ? topLen : crossLen)}`, qty: mots, mass: F.qm * (F.raise ? topLen : crossLen) / 1000 * mots },
       { key: 'padR', name: `Пластина ${nf(plR.t)}×${nf(plR.y2 - plR.y1)}×${nf(plR.x2 - plR.x1)}`, note: 'Ст3 ГОСТ 19903-2015', qty: 2, mass: 7.85e-6 * plR.t * (plR.y2 - plR.y1) * (plR.x2 - plR.x1) * 2 },
@@ -109,7 +121,7 @@
       const holes=arr=>arr.map(h=>({...h,fx:-h.fx,fy:-h.fy})).sort((a,b)=>a.fx-b.fx||a.fy-b.fy);
       const pads=arr=>arr.map(p=>({...p,x1:-p.x2,x2:-p.x1,y1:-p.y2,y2:-p.y1}));
       F={...F,fx0:-F.fx1,fx1:-F.fx0,yL:-F.yR,yR:-F.yL,axY:-F.axY,
-        cross:F.cross.map(c=>({...c,x:-c.x})),padsM:pads(F.padsM),padsR:pads(F.padsR),
+        bore:F.bore && holes([F.bore])[0],cross:F.cross.map(c=>({...c,x:-c.x})),padsM:pads(F.padsM),padsR:pads(F.padsR),
         floor:holes(F.floor),motHoles:holes(F.motHoles),redHoles:holes(F.redHoles)};
     }
     const out = {};
@@ -118,7 +130,12 @@
       const sh = new Sheet('A1', true); sh.frame = { x1: -1e5, y1: -1e5, x2: 1e5, y2: 1e5 };
       const X = x => (x - F.fx0) * k, Z = z => z * k;
       sh.rect(X(F.fx0), Z(-F.hc), X(F.fx1), Z(0), 1);
-      sh.line(X(F.fx0), Z(-F.tc), X(F.fx1), Z(-F.tc), 4).line(X(F.fx0), Z(-F.hc + F.tc), X(F.fx1), Z(-F.hc + F.tc), 4);
+      if(F.plate) {
+        for(const side of [-1,1]) {
+          const x=X(F.bore.fx+side*F.bore.d/2);
+          sh.line(x,Z(-F.hc),x,0,4);
+        }
+      } else sh.line(X(F.fx0), Z(-F.tc), X(F.fx1), Z(-F.tc), 4).line(X(F.fx0), Z(-F.hc + F.tc), X(F.fx1), Z(-F.hc + F.tc), 4);
       F.cross.filter(c => c.top).forEach(c => { const x1 = X(c.x - F.bc / 2), x2 = X(c.x + F.bc / 2); sh.rect(x1, Z(0), x2, Z(F.hc), 1); sh.line(x1 + F.sc * k, Z(F.tc), x1 + F.sc * k, Z(F.hc - F.tc), 1).line(x1 + F.sc * k, Z(F.tc), x2, Z(F.tc), 1).line(x1 + F.sc * k, Z(F.hc - F.tc), x2, Z(F.hc - F.tc), 1); });
       F.cross.filter(c => !c.top).forEach(c => { sh.line(X(c.x - F.bc / 2), Z(-F.hc + 1), X(c.x - F.bc / 2), Z(-1), 4).line(X(c.x + F.bc / 2), Z(-F.hc + 1), X(c.x + F.bc / 2), Z(-1), 4); });
       F.padsR.slice(0, 1).forEach(p => sh.rect(X(p.x1), Z(0), X(p.x2), Z(p.t), 1));
@@ -140,11 +157,13 @@
       // вид сверху: вверх на листе — от наблюдателя главного вида (y листа = sT·fy)
       const sT = -(F.sig || 1), b2 = F.bc / 2, yLo = sT > 0 ? F.yL - b2 : F.yR + b2;
       const X = x => (x - F.fx0) * k, Y = y => sT * (y - yLo) * k;
-      [F.yL, F.yR].forEach(y => { sh.rect(X(F.fx0), Y(y - b2), X(F.fx1), Y(y + b2), 1); sh.line(X(F.fx0), Y(y + (y === F.yL ? 1 : -1) * (b2 - F.sc)), X(F.fx1), Y(y + (y === F.yL ? 1 : -1) * (b2 - F.sc)), 4); });
+      if(F.plate) sh.rect(X(F.fx0),Y(F.yL-b2-5),X(F.fx1),Y(F.yR+b2+5),1);
+      else [F.yL, F.yR].forEach(y => { sh.rect(X(F.fx0), Y(y - b2), X(F.fx1), Y(y + b2), 1); sh.line(X(F.fx0), Y(y + (y === F.yL ? 1 : -1) * (b2 - F.sc)), X(F.fx1), Y(y + (y === F.yL ? 1 : -1) * (b2 - F.sc)), 4); });
       F.cross.forEach(c => c.top ? sh.rect(X(c.x - b2), Y(F.yL - b2), X(c.x + b2), Y(F.yR + b2), 1) : sh.rect(X(c.x - b2), Y(F.yL + b2), X(c.x + b2), Y(F.yR - b2), 1));
       F.padsR.forEach(p => sh.rect(X(p.x1), Y(p.y1), X(p.x2), Y(p.y2), 1));
       F.padsM.forEach(p => sh.rect(X(p.x1), Y(p.y1), X(p.x2), Y(p.y2), 1));
       const hole = (h, d) => { sh.circle(X(h.fx), Y(h.fy), d / 2 * k, 1); sh.line(X(h.fx) - d * k * 0.8, Y(h.fy), X(h.fx) + d * k * 0.8, Y(h.fy), 3).line(X(h.fx), Y(h.fy) - d * k * 0.8, X(h.fx), Y(h.fy) + d * k * 0.8, 3); };
+      if(F.plate) { hole(F.bore,F.bore.d); F.floor.forEach(h=>hole(h,F.dF)); }
       F.redHoles.forEach(h => hole(h, F.dRed)); F.motHoles.forEach(h => hole(h, F.dMot));
       sh.line(X(F.fx0) - 8, Y(F.axY), X(F.fx1) + 8, Y(F.axY), 3);
       // размеры: габарит, отверстия двигателя и редуктора
@@ -164,10 +183,11 @@
       // сварные швы: №1 — поперечины к продольным швеллерам, №2 — подкладки
       const weld = (x, y, tx, ty, t) => { const dx = tx - x, dy = ty - y; sh.attempt([[1, 1], [1, -1], [-1, 1], [-1, -1], [1.6, 1.6], [1.6, -1.6]].map(([a, b]) => () => sh.leader(x, y, x + dx * a, y + dy * b, t, '', { side: dx * a > 0 ? 'r' : 'l', free: true }))); };
       const c0 = F.cross[0];
-      weld(X(c0.x + b2), Y(F.yL + b2), X(c0.x + b2) + 14, Y(F.yL + b2) + 16, '№1');
+      if(F.plate) weld(X(F.padsM[0].x2),Y(F.axY),X(F.padsM[0].x2)+24,Y(F.axY)+22,"№1");
+      else weld(X(c0.x + b2), Y(F.yL + b2), X(c0.x + b2) + 14, Y(F.yL + b2) + 16, '№1');
       const pR = F.padsR[F.padsR.length - 1];
       weld(X(pR.x2), Y(pR.y2), X(pR.x2) + 12, Y(pR.y2) + 12, '№2');
-      out.plan = { sh, items: [{ kind: 'long', pt: [X(F.fx0 + 25), Y(F.yR)] }, { kind: 'end', pt: [X(F.cross[0].x), Y((F.yL + F.yR) / 2)] }].concat(F.cross.filter(c => c.kind === 'motor').slice(0, 1).map(c => ({ kind: 'mot', pt: [X(c.x), Y(F.axY + (F.yR - F.yL) * 0.3)] })), [{ kind: 'padR', pt: [X((F.padsR[0].x1 + F.padsR[0].x2) / 2 + 20), Y(F.padsR[0].y2 - 3)] }], F.padsM.slice(0, 1).map(p => ({ kind: 'padM', pt: [X((p.x1 + p.x2) / 2), Y(p.y2 - 8)] }))) };
+      out.plan = { sh, items: [{ kind: 'long', pt: [X(F.fx0 + 25), Y(F.yR)] }, { kind: 'end', pt: [X(F.cross[0]?.x ?? F.fx0), Y((F.yL + F.yR) / 2)] }].concat(F.cross.filter(c => c.kind === 'motor').slice(0, 1).map(c => ({ kind: 'mot', pt: [X(c.x), Y(F.axY + (F.yR - F.yL) * 0.3)] })), [{ kind: 'padR', pt: [X((F.padsR[0].x1 + F.padsR[0].x2) / 2 + 20), Y(F.padsR[0].y2 - 3)] }], F.padsM.slice(0, 1).map(p => ({ kind: 'padM', pt: [X((p.x1 + p.x2) / 2), Y(p.y2 - 8)] }))) };
     }
     // ---- вид снизу: отверстия для крепления к полу
     {
@@ -175,8 +195,16 @@
       // вид снизу: вверх на листе — к наблюдателю главного вида (y листа = sig·fy)
       const sB = F.sig || 1, b2 = F.bc / 2, yLo = sB > 0 ? F.yL - b2 : F.yR + b2;
       const X = x => (x - F.fx0) * k, Y = y => sB * (y - yLo) * k;
-      [F.yL, F.yR].forEach(y => sh.rect(X(F.fx0), Y(y - b2), X(F.fx1), Y(y + b2), 1));
+      if(F.plate) sh.rect(X(F.fx0),Y(F.yL-b2-5),X(F.fx1),Y(F.yR+b2+5),1);
+      else [F.yL, F.yR].forEach(y => sh.rect(X(F.fx0), Y(y - b2), X(F.fx1), Y(y + b2), 1));
       F.cross.forEach(c => c.top ? [[F.yL + b2, F.yR - b2]].forEach(([a, b]) => sh.rect(X(c.x - b2), Y(a), X(c.x + b2), Y(b), 1)) : sh.rect(X(c.x - b2), Y(F.yL + b2), X(c.x + b2), Y(F.yR - b2), 1));
+      if(F.plate) {
+        const {fx,fy,d}=F.bore,x=X(fx),y=Y(fy),r=d*k/2;
+        sh.circle(x,y,r,1); sh.line(x-r-4,y,x+r+4,y,3); sh.line(x,y-r-4,x,y+r+4,3);
+        sh.leader(x+r*.6,y+r*.8,x+r+14,y+r+12,'⌀'+d,'',{side:'r'});
+        sh.dimH(x,y,X(F.fx1),Y(F.yR+b2+5),Y(F.yR+b2+5)+14,nf(F.fx1-fx,3));
+        sh.dimV(x,y,X(F.fx0),Y(F.yR+b2+5),X(F.fx0)-18,nf(F.yR+b2+5-fy,2));
+      }
       F.floor.forEach(h => { sh.circle(X(h.fx), Y(h.fy), F.dF / 2 * k, 1); sh.line(X(h.fx), Y(h.fy) - F.dF * k, X(h.fx), Y(h.fy) + F.dF * k, 3); });
       sh.line(X(F.fx0) - 6, Y(F.yL), X(F.fx1) + 6, Y(F.yL), 3).line(X(F.fx0) - 6, Y(F.yR), X(F.fx1) + 6, Y(F.yR), 3);
       const xs = F.floor.filter(h => h.fy === (sB > 0 ? F.yL : F.yR)).map(h => h.fx);

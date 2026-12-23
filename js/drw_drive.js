@@ -476,7 +476,12 @@
           a=Math.min(a,cut); c=Math.min(c,cut);
         }
         // Продольный швеллер закрывает нижний конец выходного вала.
-        if (vw==='front' && R.task===1 && Math.min(b,d)<0) {
+        if(vw==='front' && F.plate && Math.min(b,d)<F.tr*k) {
+          // Передняя подкладка перекрывает нижний конец вала.
+          if(Math.max(b,d)<=F.tr*k) return;
+          b=Math.max(b,F.tr*k); d=Math.max(d,F.tr*k);
+        }
+        if (vw==='front' && !F.plate && R.task===1 && Math.min(b,d)<0) {
           sh.line(a,Math.min(0,b),c,Math.min(0,d),4);
           if(Math.max(b,d)<=0) return;
           b=Math.max(b,0); d=Math.max(d,0);
@@ -528,7 +533,7 @@
       if (vw === 'front') {
         rect(F.fx0, -F.hc, F.fx1, 0);
         const wall=Math.min(F.hc*.1,F.tf || 8);
-        for(const z of [-wall,wall-F.hc]) sh.line(F.fx0*k,z*k,F.fx1*k,z*k,2);
+        if(!F.plate) for(const z of [-wall,wall-F.hc]) sh.line(F.fx0*k,z*k,F.fx1*k,z*k,2);
         for(const x of new Set(F.floor.map(q=>q.fx))) for(const side of [-1,1]){
           const u=(x+side*F.dF/2)*k;
           sh.line(u,-F.hc*k,u,0,4);
@@ -537,7 +542,7 @@
         F.cross.filter(c => c.top).forEach(c => rect(c.x - b2, 0, c.x + b2, F.hc));
         F.padsM.forEach(p => {
           rect(p.x1,p.z0,p.x2,p.z0+p.t);
-          if(p.box) for(const z of [p.z0+p.wall,p.z0+p.t-p.wall]) sh.line(p.x1*k,z*k,p.x2*k,z*k,1);
+          if(p.box && !F.plate) for(const z of [p.z0+p.wall,p.z0+p.t-p.wall]) sh.line(p.x1*k,z*k,p.x2*k,z*k,1);
         });
         items.front.push({ kind: 'frame', pt: P2((F.fx0 + F.fx1) / 2, -F.hc / 2) });
       } else {
@@ -557,7 +562,8 @@
           rail(p.x1,p.y1,p.x2,p.y2);
           occlusion.rect(p.x1*k,TY(p.y1)*k,p.x2*k,TY(p.y2)*k);
         }
-        [F.yL,F.yR].forEach(y=>rail(F.fx0,y-b2,F.fx1,y+b2));
+        if(F.plate) rail(F.fx0,F.yL-b2-5,F.fx1,F.yR+b2+5);
+        else [F.yL,F.yR].forEach(y=>rail(F.fx0,y-b2,F.fx1,y+b2));
         F.cross.forEach(c=>rail(c.x-b2,c.top?F.yL-b2:F.yL+b2,c.x+b2,c.top?F.yR+b2:F.yR-b2));
         for(const h of F.redHoles) {
           const pt=P2(h.fx,TY(h.fy));
@@ -657,15 +663,16 @@
         }
         for(const it of items[vw]) { it.pt[0]*=-1; it.pt[1]*=sy; }
       }
-      // Конец вала находится внутри рамы. Через свободный пролёт проходит
+      // Через проём в плите или свободный пролёт рамы проходит
       // ступица, не удлиняющая расчётный вал. Венец показан условно.
       const q = W2F(out.pos), sh = res.front.sh, x = -q.fx;
       const d = out.segs.find(s=>s.role==='out').d, hub = .8*d;
-      const base = -F.hc, flange = base-25, rim = flange-12;
+      const base = -F.hc, flange = base-(F.plate?17:25), rim = flange-12;
       const Rw = 2*d;
       const line=(u,y,v,z,st=1)=>sh.line((x+u)*k,y*k,(x+v)*k,z*k,st);
       for(const side of [-1,1]) {
-        line(side*hub,Math.min(0,q.fz+70),side*hub,base,4);
+        if(F.plate) line(side*F.bore.d/2,0,side*F.bore.d/2,base,4);
+        line(side*hub,F.plate?0:Math.min(0,q.fz+70),side*hub,base,4);
         line(side*hub,base,side*hub,flange);
         line(side*hub,flange,side*1.35*d,flange);
         line(side*1.35*d,flange,side*1.35*d,rim);
@@ -675,11 +682,11 @@
       }
       line(-1.35*d,rim,1.35*d,rim);
       line(-Rw,rim-20,Rw,rim-20);
-      line(0,Math.max(0,q.fz+83),0,rim-32,3);
-      items.front.push({kind:'adapter',pt:[x*k,(base-12)*k]},
+      line(0,Math.max(0,q.fz+83),0,rim-(F.plate?26:32),3);
+      items.front.push({kind:'adapter',pt:[x*k,(base-(F.plate?8:12))*k]},
         {kind:'conveyor',pt:[(x+Rw*.72)*k,(rim-10)*k]});
     }
-    return { res, items, axZ, zM0 };
+    return { res, items, axZ, zM0, plate:F.plate };
   }
 
   /* общая сборка листа общего вида: виды → размеры → позиции → техтребования и характеристика → раскладка на А1.
@@ -763,13 +770,22 @@
       const VO = (meta.id === 'obshiy_vid' && C.opts.views && C.opts.views.vo) || { top: true };
       if (VO.top === false) delete V.res.top;
       const fr = V.res.front.sh, tp = V.res.top && V.res.top.sh;
+      const compact=V.plate && k===.5 && tp && fmt==='A1' && Object.keys(V.res).length===2;
+      V.compact=compact;
       build.dims(V, k);
       // позиции: каждая — один раз, на первом виде, где деталь видна (главный, сверху, слева, справа, снизу, сзади)
       const usedPos = new Set();
       ['front', 'top', 'left', 'right', 'bottom', 'back'].forEach(vw => {
         if (!V.res[vw] || !V.items[vw]) return;
         const list = V.items[vw].map(it => Object.assign({ pos: POS[it.kind] || '' }, it)).filter(it => it.pos && !usedPos.has(it.pos) && usedPos.add(it.pos));
-        if (rot && vw==='top' && list.length) {
+        if(compact) {
+          const sheet=V.res[vw].sh,b=sheet.geoBox();
+          list.forEach(({pt:[x,y],pos,kind},i)=>{
+            const [u,v]=({motor:[b.x1-24,b.y2-12],coupling:[x,b.y2-12],frame:[x-22,y+52],
+              red:[x,b.y2-12],adapter:[x-85,y-9],conveyor:[x+55,y+4],anchor:[x+34,y-Math.sign(y)*35]})[kind];
+            sheet.posMark(x,y,u,v,[String(pos)],'r',1,'drive'+vw+i);
+          });
+        } else if (rot && vw==='top' && list.length) {
           const sheet=V.res[vw].sh, b=sheet.bbox(0);
           const ordered=list.sort((a,b)=>a.pt[1]-b.pt[1]);
           let prior=b.y1;
@@ -784,10 +800,16 @@
       const sh = new Sheet(fmt, land), f = sh.frame;
       sh.occupy(sh.stamp, 2); sh.occupy(sh.reserved(), 2);
       const W = 185, hT = (arr) => { let n = 0; arr.forEach(t => { n += C.wrap(String(t), W - 8, 3.5).length; }); return n * 3.5 * 1.65; };
+      if(compact) {
+        sh.notes(420,12,215,req,{title:'Технические требования'});
+        sh.notes(125,12,240,tech,{title:'Техническая характеристика'});
+        sh.occupy({x1:100,y1:6,x2:643,y2:56},1);
+      } else {
       let y0 = sh.stamp.y2 + 8;
       sh.notes(sh.stamp.x1 + 2, y0, W - 4, req, { title: 'Технические требования' }); const rq = { x1: sh.stamp.x1, y1: y0 - 2, x2: f.x2 - 2, y2: y0 + hT(req) + 9 }; sh.occupy(rq, 2);
       y0 = rq.y2 + 8;
       sh.notes(sh.stamp.x1 + 2, y0, W - 4, tech, { title: 'Техническая характеристика' }); sh.occupy({ x1: sh.stamp.x1, y1: y0 - 2, x2: f.x2 - 2, y2: y0 + hT(tech) + 9 }, 2);
+      }
       // расположение видов по ГОСТ 2.305: сверху — под главным, снизу — над ним, слева — справа от главного,
       // справа — слева от него, сзади — правее вида слева; все в проекционной связи
       // виды ставятся единым блоком: каждый вплотную к главному в проекционной связи, затем блок — на свободное место листа
@@ -799,7 +821,7 @@
       if (G('left')) { iL = vs.length; vs.push({ p: G('left').p, rel: 'right', of: 0 }); }
       if (G('right')) vs.push({ p: G('right').p, rel: 'left', of: 0 });
       if (G('back')) vs.push({ p: G('back').p, rel: 'right', of: iL >= 0 ? iL : 0 });
-      if (!DR.placeViews(sh, vs, { gapGeo: rot ? 12 : 20, gap: rot ? 5 : 8 })) continue;
+      if (!DR.placeViews(sh, vs, { gapGeo: compact ? 13 : rot ? 12 : 20, gap: compact ? 2 : rot ? 5 : 8 })) continue;
       if (/^eskiz_vo/.test(meta.id)) sh.refineLayout?.();
       return { id: meta.id, file: meta.file, name: (root.DATA.TASKS[P.task] || {}).title || 'Привод', nameSub: meta.nameSub, scale: kt, fmt, landscape: land, sh };
     }
@@ -816,7 +838,7 @@
       const fr = V.res.front.sh, tp = V.res.top && V.res.top.sh, sg = L.sig;
       {
         const b = fr.geoBox();
-        fr.dimH(b.x1, b.y1, b.x2, b.y1, b.y1 - 14, nf((b.x2 - b.x1) / k) + '*');
+        fr.dimH(b.x1, b.y1, b.x2, b.y1, b.y1 - (V.compact?10:14), nf((b.x2 - b.x1) / k) + '*');
         fr.dimV(b.x2, b.y1, b.x2, b.y2, b.x2 + 14, nf((b.y2 - b.y1) / k) + '*');
         const xe = Math.min(sg * F.yL, sg * F.yR) * k;
         fr.dimV(xe, -F.hc * k, xe, V.axZ * k, Math.min(b.x1, xe) - 12, nf(V.axZ + F.hc));
@@ -842,7 +864,7 @@
       if (V.rot) { dimsRot(V, k); return; }
       {
         const b = fr.geoBox();
-        fr.dimH(b.x1, b.y1, b.x2, b.y1, b.y1 - 14, nf((b.x2 - b.x1) / k) + '*');
+        fr.dimH(b.x1, b.y1, b.x2, b.y1, b.y1 - (V.compact?10:14), nf((b.x2 - b.x1) / k) + '*');
         fr.dimV(b.x2, b.y1, b.x2, b.y2, b.x2 + 14, nf((b.y2 - b.y1) / k) + '*');
         fr.dimV(F.fx0 * k, -F.hc * k, F.fx0 * k, V.axZ * k, Math.min(b.x1,F.fx0*k) - 12, nf(V.axZ + F.hc));
       }
@@ -852,10 +874,12 @@
         const fl = F.floor.slice().sort((p, q) => p.fx - q.fx || p.fy - q.fy);
         const xs = [...new Set(fl.map(h => Math.round(h.fx)))];
         const yB = TY(F.yR) < TY(F.yL) ? F.yR : F.yL;     // швеллер, что ниже на листе — размер под видом
-        tp.dimH(xs[0] * k, TY(yB) * k, xs[xs.length - 1] * k, TY(yB) * k, Math.min(b.y1, (TY(yB) - F.bc / 2) * k) - 12, nf(xs[xs.length - 1] - xs[0]));
+        tp.dimH(xs[0] * k, TY(yB) * k, xs[xs.length - 1] * k, TY(yB) * k, Math.min(b.y1, (TY(yB) - F.bc / 2) * k) - (V.compact?10:12), nf(xs[xs.length - 1] - xs[0]));
         tp.dimV(xs[xs.length - 1] * k, TY(F.yL) * k, xs[xs.length - 1] * k, TY(F.yR) * k, b.x2 + 12, nf(F.yR - F.yL));
         const h = fl.find(t=>sign*(t.fx-F.mSh)>0 && TY(t.fy)>TY(F.axY)) || fl[0];
-        if (R.task===1) {
+        if(V.compact) {
+          tp.leader(h.fx*k+F.dF*k*.35,TY(h.fy)*k-F.dF*k*.35,h.fx*k+90,TY(h.fy)*k-26,'⌀'+F.dF,F.floor.length+' отв.',{side:'r'});
+        } else if (R.task===1) {
           const dx=k<.5 ? 66 : 16;
           tp.attempt([dx,dx+8,dx+16].map(u=>()=>tp.leader(h.fx*k+F.dF*k*.35,TY(h.fy)*k+F.dF*k*.35,h.fx*k+u,b.y2+(k<.5?18:12),`⌀${F.dF}`,`${F.floor.length} отв.`,{side:'r'})));
         } else
