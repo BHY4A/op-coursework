@@ -58,13 +58,18 @@
     const rx = [...new Set(redHoles.map(h => Math.round(h.fx)))].sort((a, b) => a - b);
     const padsR = [yL, yR].map(y => ({ x1: rx[0] - 35, x2: rx[rx.length - 1] + 35, y1: y - bc / 2 - 5, y2: y + bc / 2 + 5, t: tr }));
     const padsM = mx.map(x => ({ x1: x - bc / 2 - 5, x2: x + bc / 2 + 5, y1: axY - (m.b10 || 190) / 2 - 30, y2: axY + (m.b10 || 190) / 2 + 30, t: tm, z0: raise }));
+    // Одна сварная коробка на обеих поперечинах. Высота оси двигателя сохраняется.
+    if (R.task === 1 && padsM.length === 2) {
+      const first = padsM[0], last = padsM[1];
+      padsM.splice(0, 2, { ...first, x1:Math.min(mSh,first.x1), x2:Math.max(fx1,last.x2), box:true, wall:Math.min(8,tm/4) });
+    }
     const mxMax = Math.max(...mx); if (fx1 < mxMax + bc / 2) fx1 = Math.ceil((mxMax + bc / 2) / 5) * 5;
     const Lf = fx1 - fx0;
     // Диаметр отверстия под выбранный фундаментный болт.
     const dF = (R.H?.d1 || 16) + 2;
     const nF = Lf > 800 ? 4 : 3;
     const floor = [];
-    [yL, yR].forEach(y => { for (let i = 0; i < nF; i++) floor.push({ fx: fx0 + 40 + (Lf - 80) * i / (nF - 1), fy: y }); });
+    [yL, yR].forEach(y => { for (let i = 0; i < nF; i++) floor.push({ fx: fx0 + 40 + (R.task===1 ? Math.round((Lf-80)*i/(nF-1)) : (Lf-80)*i/(nF-1)), fy: y }); });
     // знак ориентации видов (ГОСТ 2.305, без зеркального отражения): +1, если наблюдатель главного вида — со стороны +fy
     const upW = (H3 && H3.feet && H3.feet.up) || [0, 0, 1], fyW = R.task === 1 ? [0, 0, 1] : [0, 1, 0];
     const sig = Math.sign(-upW[2] * fyW[1] + upW[1] * fyW[2]) || 1;
@@ -80,7 +85,7 @@
       { key: 'end', name: `Швеллер ${F.no} ГОСТ 8240-97`, note: `L=${nf(crossLen)}`, qty: ends, mass: F.qm * crossLen / 1000 * ends },
       { key: 'mot', name: `Швеллер ${F.no} ГОСТ 8240-97`, note: `L=${nf(F.raise ? topLen : crossLen)}`, qty: mots, mass: F.qm * (F.raise ? topLen : crossLen) / 1000 * mots },
       { key: 'padR', name: `Пластина ${nf(plR.t)}×${nf(plR.y2 - plR.y1)}×${nf(plR.x2 - plR.x1)}`, note: 'Ст3 ГОСТ 19903-2015', qty: 2, mass: 7.85e-6 * plR.t * (plR.y2 - plR.y1) * (plR.x2 - plR.x1) * 2 },
-      { key: 'padM', name: `Пластина ${nf(plM.t)}×${nf(plM.x2 - plM.x1)}×${nf(plM.y2 - plM.y1)}`, note: 'Ст3 ГОСТ 19903-2015', qty: F.padsM.length, mass: 7.85e-6 * plM.t * (plM.x2 - plM.x1) * (plM.y2 - plM.y1) * F.padsM.length }
+      { key: 'padM', name: plM.box ? `Опора коробчатая ${nf(plM.x2-plM.x1)}×${nf(plM.y2-plM.y1)}×${nf(plM.t)}` : `Пластина ${nf(plM.t)}×${nf(plM.x2 - plM.x1)}×${nf(plM.y2 - plM.y1)}`, note: 'Ст3 ГОСТ 19903-2015', qty: F.padsM.length, mass: 7.85e-6 * (plM.t * (plM.x2-plM.x1) * (plM.y2-plM.y1) - (plM.box ? (plM.t-2*plM.wall)*(plM.x2-plM.x1-2*plM.wall)*(plM.y2-plM.y1-2*plM.wall) : 0)) * F.padsM.length }
     ].filter(it => it.qty > 0);
     return items;
   }
@@ -100,6 +105,13 @@
 
   /* ---------------------------------------------------------------- чертёж */
   function frameViews(F, k, posOf) {
+    if (F.R.task===1) {
+      const holes=arr=>arr.map(h=>({...h,fx:-h.fx,fy:-h.fy})).sort((a,b)=>a.fx-b.fx||a.fy-b.fy);
+      const pads=arr=>arr.map(p=>({...p,x1:-p.x2,x2:-p.x1,y1:-p.y2,y2:-p.y1}));
+      F={...F,fx0:-F.fx1,fx1:-F.fx0,yL:-F.yR,yR:-F.yL,axY:-F.axY,
+        cross:F.cross.map(c=>({...c,x:-c.x})),padsM:pads(F.padsM),padsR:pads(F.padsR),
+        floor:holes(F.floor),motHoles:holes(F.motHoles),redHoles:holes(F.redHoles)};
+    }
     const out = {};
     // ---- вид спереди (вдоль fy): продольный швеллер, подкладки, поперечины (невидимые)
     {
@@ -110,12 +122,15 @@
       F.cross.filter(c => c.top).forEach(c => { const x1 = X(c.x - F.bc / 2), x2 = X(c.x + F.bc / 2); sh.rect(x1, Z(0), x2, Z(F.hc), 1); sh.line(x1 + F.sc * k, Z(F.tc), x1 + F.sc * k, Z(F.hc - F.tc), 1).line(x1 + F.sc * k, Z(F.tc), x2, Z(F.tc), 1).line(x1 + F.sc * k, Z(F.hc - F.tc), x2, Z(F.hc - F.tc), 1); });
       F.cross.filter(c => !c.top).forEach(c => { sh.line(X(c.x - F.bc / 2), Z(-F.hc + 1), X(c.x - F.bc / 2), Z(-1), 4).line(X(c.x + F.bc / 2), Z(-F.hc + 1), X(c.x + F.bc / 2), Z(-1), 4); });
       F.padsR.slice(0, 1).forEach(p => sh.rect(X(p.x1), Z(0), X(p.x2), Z(p.t), 1));
-      F.padsM.forEach(p => sh.rect(X(p.x1), Z(p.z0), X(p.x2), Z(p.z0 + p.t), 1));
+      F.padsM.forEach(p => {
+        sh.rect(X(p.x1), Z(p.z0), X(p.x2), Z(p.z0+p.t), 1);
+        if (p.box) sh.rect(X(p.x1+p.wall), Z(p.z0+p.wall), X(p.x2-p.wall), Z(p.z0+p.t-p.wall), 4);
+      });
       [...new Set(F.redHoles.map(h => Math.round(h.fx)))].concat([...new Set(F.motHoles.map(h => Math.round(h.fx)))]).forEach(x => sh.line(X(x), Z(-F.hc - 4), X(x), Z(Math.max(F.tr, F.tm + F.raise) + 6), 3));
       sh.dimH(X(F.fx0), Z(-F.hc), X(F.fx1), Z(-F.hc), Z(-F.hc) - 22, nf(F.Lf));
       sh.viewArrow(X(F.fx1) - 25, Z(-F.hc) - 1, 90, 'А');
       sh.dimV(X(F.fx1), Z(-F.hc), X(F.fx1), Z(0), X(F.fx1) + 10, nf(F.hc));
-      const pm = F.padsM[F.padsM.length - 1]; if (pm) { if (F.raise) sh.dimV(X(pm.x2), Z(0), X(pm.x2), Z(F.raise), X(F.fx1) + 18, nf(F.raise)); sh.attempt([0, 8, -8].map(d => () => sh.dimV(X(pm.x2), Z(pm.z0), X(pm.x2), Z(pm.z0 + pm.t), X(F.fx1) + 26 + d, nf(pm.t), { side: 'below' }))); }
+      const pm = F.padsM[F.padsM.length - 1]; if (pm) { if (F.raise) sh.dimV(X(pm.x2), Z(0), X(pm.x2), Z(F.raise), X(F.fx1) + 18, nf(F.raise)); sh.attempt([0, 8, -8].map(d => () => sh.dimV(X(pm.box?pm.x1:pm.x2), Z(pm.z0), X(pm.box?pm.x1:pm.x2), Z(pm.z0 + pm.t), (pm.box ? X(F.fx0)-14-d : X(F.fx1)+26+d), nf(pm.t), { side: 'below' }))); }
       const pr = F.padsR[0]; sh.dimV(X(pr.x1), Z(0), X(pr.x1), Z(pr.t), X(F.fx0) - 10, nf(pr.t));
       out.front = { sh, items: [{ kind: 'long', pt: [X((F.fx0 + F.fx1) / 2), Z(-F.hc / 2)] }, { kind: 'padR', pt: [X((pr.x1 + pr.x2) / 2), Z(pr.t / 2)] }].concat(pm ? [{ kind: 'padM', pt: [X((pm.x1 + pm.x2) / 2), Z(pm.z0 + pm.t / 2)] }] : []).concat(F.raise ? [{ kind: 'mot', pt: [X(F.cross.find(c => c.top).x), Z(F.hc / 2)] }] : []) };
     }
@@ -134,14 +149,14 @@
       sh.line(X(F.fx0) - 8, Y(F.axY), X(F.fx1) + 8, Y(F.axY), 3);
       // размеры: габарит, отверстия двигателя и редуктора
       const yb = Y(yLo);
-      sh.dimV(X(F.fx1), Y(F.yL - b2), X(F.fx1), Y(F.yR + b2), X(F.fx1) + 12, nf(F.Wf));
+      sh.dimV(X(F.fx1), Y(F.yL-b2-5), X(F.fx1), Y(F.yR+b2+5), X(F.fx1)+12, nf(F.Wf+10));
       const ry = [...new Set(F.redHoles.map(h => Math.round(h.fy * 10) / 10))].sort((a, b) => a - b);
       const rxs = [...new Set(F.redHoles.map(h => Math.round(h.fx * 10) / 10))].sort((a, b) => a - b);
       const mxs = [...new Set(F.motHoles.map(h => Math.round(h.fx * 10) / 10))].sort((a, b) => a - b);
       const my = [...new Set(F.motHoles.map(h => Math.round(h.fy * 10) / 10))].sort((a, b) => a - b);
-      if (ry.length > 1) sh.dimV(X(rxs[0]), Y(ry[0]), X(rxs[0]), Y(ry[ry.length - 1]), X(F.fx0) - 12, nf(ry[ry.length - 1] - ry[0]));
-      if (my.length > 1) sh.dimV(X(mxs[mxs.length - 1]), Y(my[0]), X(mxs[mxs.length - 1]), Y(my[1]), X(F.fx1) + 22, nf(my[1] - my[0]));
-      const chain = [F.fx0].concat(rxs, mxs);
+      if (ry.length > 1) sh.dimV(X(rxs[0]), Y(ry[0]), X(rxs[0]), Y(ry[ry.length - 1]), (F.R.task===1 ? X(F.fx1)+22 : X(F.fx0)-12), nf(ry[ry.length - 1] - ry[0]));
+      if (my.length > 1) sh.dimV(X(mxs[mxs.length - 1]), Y(my[0]), X(mxs[mxs.length - 1]), Y(my[1]), (F.R.task===1 ? X(F.fx0)-12 : X(F.fx1)+22), nf(my[1] - my[0]));
+      const chain = [F.fx0].concat(rxs, mxs).sort((a,b)=>a-b);
       for (let i = 0; i + 1 < chain.length; i++) sh.attempt([0, 8].map(d => () => sh.dimH(X(chain[i]), Y(yLo), X(chain[i + 1]), Y(yLo), yb - 12 - d, nf(chain[i + 1] - chain[i]))));
       sh.attempt([0, 8].map(d => () => sh.dimH(X(F.fx0), Y(yLo), X(F.fx1), Y(yLo), yb - 30 - d, nf(F.Lf))));
       const call = (h, d, n) => sh.attempt([[12, 12], [-12, 12], [12, -12]].map(([dx, dy]) => () => sh.leader(X(h.fx) + Math.sign(dx) * d / 2 * k * 0.7, Y(h.fy) + Math.sign(dy) * d / 2 * k * 0.7, X(h.fx) + dx, Y(h.fy) + dy, `⌀${d}`, `${n} отв.`, { side: dx > 0 ? 'r' : 'l' })));
@@ -180,6 +195,12 @@
     const F = spec.F;
     const find = kind => { const it = partsOf(F); const idx = it.findIndex(q => q.key === kind); return idx >= 0 ? String(idx + 1) : ''; };
     const notes = ['1. Сварка ручная дуговая электродами Э42 ГОСТ 9467-75.', '2. Швы сварных соединений по ГОСТ 5264-80:', '   №1 — ГОСТ 5264-80-Т3-△5; №2 — ГОСТ 5264-80-Н1-△4.', '3. Опорные поверхности подкладок обработать после сварки; неплоскостность — не более 0,2 мм на длине 1000 мм.', '4. Острые кромки притупить. Окалину и брызги металла удалить.', '5. Покрытие: грунт ГФ-021 ГОСТ 25129-82, эмаль ПФ-115 ГОСТ 6465-76.'];
+    if (R.task===1) notes.splice(0,notes.length,
+      '1. Сварка электродами Э42 ГОСТ 9467-75.',
+      '2. ГОСТ 5264-80. Швы №1 — Т3-△5, №2 — Н1-△4.',
+      '3. Опоры обработать после сварки. Неплоскостность 0,2 мм на 1 м.',
+      '4. Удалить окалину и брызги. Притупить острые кромки.',
+      '5. Грунт ГФ-021, эмаль ПФ-115.');
     for (const fmt of C.fmts()) {
       for (const [k, kt] of C.scales(1)) {
         const V = frameViews(F, k);

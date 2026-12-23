@@ -8,7 +8,9 @@ let errors = 0;
 const mask = new ctx.DRWDRIVE.Mask();
 mask.circle(0,0,5);
 assert.equal(JSON.stringify(mask.clip(-10,3,10,3)), JSON.stringify([[-10,3,-4,3],[4,3,10,3]]));
+const selected=process.argv.slice(2).map(Number);
 for(let n=1; n<=30; n++) {
+  if(selected.length && !selected.includes(n)) continue;
   try {
     const p=C.defaults(n,n>26?{task:6,v:n-20}:undefined), r=C['task'+p.task](p), t={};
     const spec=K.specs(r,p,t)[1], f=ctx.DRWFRAME.frameLayout(r,p,t);
@@ -26,6 +28,16 @@ for(let n=1; n<=30; n++) {
     const d=K.sheetData(s);
     const pos=d.dims.filter(m=>m.k==='P').flatMap(m=>Array.from(m.ns,String));
     assert.equal(pos.sort().join(),parts.map(i=>String(i.pos)).sort().join());
+    if(p.task===1) {
+      assert.equal(f.padsM.length,1);
+      assert.ok(f.padsM[0].box);
+      assert.equal(f.Hin+f.tr,f.raise+f.tm+r.motor.h);
+      assert.equal(pos.slice().sort().join(','),'1,2,3,4,5,6,7');
+      assert.ok(parts.some(i=>i.name.startsWith('Звёздочка ведущая')));
+      assert.ok(parts.some(i=>i.name.startsWith('Ступица переходная')));
+      const y=id=>d.dims.find(m=>m.k==='P' && m.ns.includes(id)).a[1];
+      assert.ok(y('4')<y('3') && y('3')<y('2'));
+    }
     const geo=d.p.filter(q=>['L','A','C'].includes(q[0]));
     assert.ok(geo.every(q=>q.slice(1).every(Number.isFinite)));
     if(p.task!==6) {

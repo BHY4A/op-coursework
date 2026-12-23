@@ -485,6 +485,42 @@
       });
       sil.arcs.forEach(a => drawArc(sh, a, 1));
       (sil.det || []).forEach(q => q[0] === 'L' ? sh.line(q[1], q[2], q[3], q[4], 1) : sh.circle(q[1], q[2], q[3], 1));
+      if (R.task===1 && vw==='top') {
+        const g=L.H3.geo;
+        const h=g.hatch;
+        const walls=g.S.cavs.map((c,j)=>({c,h:g.cavZ[j]})).filter(v=>v.c.y2+g.del>g.ys+g.tf+1);
+        for(const loop of root.M3D.outline(walls.map(({c,h})=>({x1:c.x1-g.del,x2:c.x2+g.del,y1:-h-g.del,y2:h+g.del}))))
+          sh.poly(loop.map(([x,z])=>P2(x,TY(z))),1);
+        if(h) {
+          rect(h.x1-12,TY(h.z1-12),h.x2+12,TY(h.z2+12));
+          rect(h.x1,TY(h.z1),h.x2,TY(h.z2),4);
+          for(const x of [h.x1-6,h.x2+6]) for(const z of [h.z1-6,h.z2+6]) sh.circle(x*k,TY(z)*k,5*k,1);
+        }
+        for(const [x,z] of g.holes) hexHead(sh,x*k,TY(z)*k,g.d3*.9*k);
+        for(const [x,z] of g.pinC) sh.circle(x*k,TY(z)*k,4*k,1);
+      }
+      if(R.task===1 && vw==='front') {
+        const g=L.H3.geo, z=g.ys+zOff, h=g.hatch;
+        sh.line(g.flR.x1*k,z*k,g.flR.x2*k,z*k,1);
+        for(const [x,a] of g.holes) if(a>g.zB-g.del) {
+          const u=g.d3*.85,v=g.tf;
+          rect(x-u,z+v,x+u,z+v+g.d3*.7);
+          rect(x-u,z-v-g.d3,x+u,z-v);
+        }
+        // Видимые кромки передней стенки и мест опирания крышек.
+        for(const op of L.H3.coverOps.filter(o=>!o.cut && o.base==='XOY' && o.b===g.zB))
+          for(const loop of op.loops) if(loop.p) for(let j=0;j<loop.p.length;j++) {
+            const [x,y]=loop.p[j],[u,v]=loop.p[(j+1)%loop.p.length];
+            if(y===v && y>g.ys+g.tf) sh.line(x*k,(y+zOff)*k,u*k,(v+zOff)*k,1);
+            if(x===u && Math.max(y,v)>g.ys+g.tf && Math.min(y,v)<g.ys+g.tf)
+              sh.line(x*k,(Math.max(y,v)+zOff)*k,x*k,(z+g.tf)*k,1);
+          }
+        if(h) rect(h.x1-12,h.y+zOff,h.x2+12,h.y+zOff+6);
+        for(const b of g.S.bosses.filter(b=>b.face>b.wallIn)) {
+          const y=b.face+zOff;
+          sh.line((b.ax-b.bossR)*k,y*k,(b.ax+b.bossR)*k,y*k,1);
+        }
+      }
       const rb = sh.bbox(0);
       items[vw].push({ kind: 'red', pt: [(rb.x1 + rb.x2) / 2, vw === 'front' ? rb.y2 - (rb.y2 - rb.y1) * 0.25 : (rb.y1 + rb.y2) / 2] });
       // рама
@@ -499,7 +535,10 @@
         }
         F.padsR.slice(0, 1).forEach(p => rect(p.x1, 0, p.x2, p.t));
         F.cross.filter(c => c.top).forEach(c => rect(c.x - b2, 0, c.x + b2, F.hc));
-        F.padsM.forEach(p => rect(p.x1, p.z0, p.x2, p.z0 + p.t));
+        F.padsM.forEach(p => {
+          rect(p.x1,p.z0,p.x2,p.z0+p.t);
+          if(p.box) for(const z of [p.z0+p.wall,p.z0+p.t-p.wall]) sh.line(p.x1*k,z*k,p.x2*k,z*k,1);
+        });
         items.front.push({ kind: 'frame', pt: P2((F.fx0 + F.fx1) / 2, -F.hc / 2) });
       } else {
         const occlusion=new Mask();
@@ -510,6 +549,10 @@
           const corners=[P2(a,TY(b)),P2(c,TY(b)),P2(c,TY(d)),P2(a,TY(d))];
           corners.forEach((v,i)=>occlusion.clip(...v,...corners[(i+1)%4]).forEach(e=>sh.line(...e,1)));
         };
+        for (const p of F.padsM.filter(p=>p.box)) {
+          rail(p.x1,p.y1,p.x2,p.y2);
+          occlusion.rect(p.x1*k,TY(p.y1)*k,p.x2*k,TY(p.y2)*k);
+        }
         for(const p of F.padsR) {
           rail(p.x1,p.y1,p.x2,p.y2);
           occlusion.rect(p.x1*k,TY(p.y1)*k,p.x2*k,TY(p.y2)*k);
@@ -614,9 +657,27 @@
         }
         for(const it of items[vw]) { it.pt[0]*=-1; it.pt[1]*=sy; }
       }
-      const o = L.out, tip = o.pos;
-      const q = W2F(tip), sh = res.front.sh;
-      sh.leader(-q.fx * k, q.fz * k + 2, -q.fx * k + 20, q.fz * k - 14, 'к звёздочке', 'конвейера');
+      // Конец вала находится внутри рамы. Через свободный пролёт проходит
+      // ступица, не удлиняющая расчётный вал. Венец показан условно.
+      const q = W2F(out.pos), sh = res.front.sh, x = -q.fx;
+      const d = out.segs.find(s=>s.role==='out').d, hub = .8*d;
+      const base = -F.hc, flange = base-25, rim = flange-12;
+      const Rw = 2*d;
+      const line=(u,y,v,z,st=1)=>sh.line((x+u)*k,y*k,(x+v)*k,z*k,st);
+      for(const side of [-1,1]) {
+        line(side*hub,Math.min(0,q.fz+70),side*hub,base,4);
+        line(side*hub,base,side*hub,flange);
+        line(side*hub,flange,side*1.35*d,flange);
+        line(side*1.35*d,flange,side*1.35*d,rim);
+        line(side*1.35*d,rim,side*Rw,rim);
+        line(side*Rw,rim,side*Rw,rim-20);
+        for(const y of [rim,rim-20]) line(side*Rw,y,side*(Rw-8),y+(y===rim?-3:3),2);
+      }
+      line(-1.35*d,rim,1.35*d,rim);
+      line(-Rw,rim-20,Rw,rim-20);
+      line(0,Math.max(0,q.fz+83),0,rim-32,3);
+      items.front.push({kind:'adapter',pt:[x*k,(base-12)*k]},
+        {kind:'conveyor',pt:[(x+Rw*.72)*k,(rim-10)*k]});
     }
     return { res, items, axZ, zM0 };
   }
@@ -666,7 +727,7 @@
 
   function compose(R, P, T, drvSpec, build, meta) {
     const findPos = re => { let p = ''; drvSpec.sections.forEach(sc => sc.items.forEach(it => { if (!p && it.pos && re.test(it.name)) p = it.pos; })); return p; };
-    const POS = { anchor: findPos(/^Болт фундаментный/), red: findPos(/^Редуктор/), frame: findPos(/^Рама/), drum: findPos(/барабан/), clamp: findPos(/^Ведущий зажим/), motor: findPos(/Электродвигатель/), coupling: findPos(/Муфта/), chain: findPos(/^Цепь/) };
+    const POS = { adapter: findPos(/^Ступица переходная/), conveyor: findPos(/^Звёздочка ведущая/), anchor: findPos(/^Болт фундаментный/), red: findPos(/^Редуктор/), frame: findPos(/^Рама/), drum: findPos(/барабан/), clamp: findPos(/^Ведущий зажим/), motor: findPos(/Электродвигатель/), coupling: findPos(/Муфта/), chain: findPos(/^Цепь/) };
     const K = R.K || {};
     const last = R.task === 6 ? { T: K.TIV, n: R.nOut || K.nIV } : R.task === 3 ? { T: K.TIII, n: R.nOut || K.nIII } : { T: K.Tv ?? K.T2T, n: R.nOut ?? K.n2T };
     const tech = [`1. Мощность электродвигателя ${nf((R.motor || {}).P, 1)} кВт, частота вращения ${nf((R.motor || {}).n)} мин⁻¹.`, `2. Электродвигатель ${(R.motor || {}).type || ''}.`,
@@ -675,6 +736,7 @@
       ...(R.chn ? [`3. Неплоскостность установки звёздочек до 0,2 мм на 100 мм. Провисание цепи ${nf(0.02 * (R.chn.am ?? R.chn.a), 0)} мм.`] : []),
       `${R.chn ? 4 : 3}. Ограждения муфты${R.chn ? ' и цепной передачи' : ''} условно не показаны.`, `${R.chn ? 5 : 4}. Раму крепить к полу фундаментными болтами поз. ${findPos(/^Болт фундаментный/)} М${(R.H && R.H.d1) || 16}.`];
     if (R.chn) tech.push(`5. Межосевое расстояние цепной передачи ${nf(R.chn.am ?? R.chn.a, 2)} мм, угол к горизонтали ${nf(R.chn.angle ?? 0, 2)}°.`);
+    if (R.task===1 && meta.id==='obshiy_vid') req.push('5. Звёздочка показана условно. Предусмотреть проём под раму для прохода ступицы и цепи.');
     // формат — из настройки (по умолчанию А1): масштаб уменьшается, пока блок видов не поместится
     const PLAN = [];
     for (const fmt of C.fmts()) for (const [k, kt] of C.scales(1)) {

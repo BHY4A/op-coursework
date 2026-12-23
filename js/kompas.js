@@ -121,10 +121,10 @@
     opt = opt || {};
     const code = codeOf(P, T), M = model(R, P, T), task = root.DATA.TASKS[P.task];
     const det = M.parts.filter(p => !/03\.00/.test(p.code));
-    let pos = 0;
+    let pos = 0, drive = false;
     const items = [];
     // КОМПАС оставляет 2 резервные позиции между разделами (так нумерует его спецификация) — нумеруем так же
-    const S = (title, num, list) => { if (pos && list.some(x => !x.noPos)) pos += 2; return { title, num, items: list.map(x => Object.assign({ pos: x.noPos ? '' : String(++pos) }, x)) }; };
+    const S = (title, num, list) => { if (pos && !(drive && R.task === 1) && list.some(x => !x.noPos)) pos += 2; return { title, num, items: list.map(x => Object.assign({ pos: x.noPos ? '' : String(++pos) }, x)) }; };
     const bear = [];
     const brg = (b, q) => { if (b) bear.push({ name: `Подшипник ${b.id} ${b.gost || ''}`.trim(), qty: q }); };
     if (R.task === 3) { brg(R.BR1 ? R.BR1.b : R.b1, 2); brg(R.BR2 ? R.BR2.b : R.b2, 2); }
@@ -173,11 +173,15 @@
       ]
     };
     pos = 0;
+    drive = true;
     const drv = {
       file: 'spec_privod.cdw', code: `${code} 00.00.00`, name: task.title,
       sections: [
         S('Документация', 5, [{ fmt: (opt.formats || {}).obshiy_vid || 'А1', code: `${code} 00.00.00 ВО`, name: 'Чертёж общего вида', noPos: true }, { fmt: 'А4', code: `${code} 00.00.00 ПЗ`, name: 'Пояснительная записка', noPos: true }]),
-        S('Сборочные единицы', 15, [{ fmt: (opt.formats || {}).reduktor_sb || 'А1', code: `${code} 01.00.00`, name: 'Редуктор', qty: 1 }, { fmt: (opt.formats || {}).rama_sb || 'А2', code: `${code} 02.00.00`, name: 'Рама', qty: 1 }].concat(R.task === 6 ? [{ fmt: (opt.formats || {}).val_baraban_sb || 'А1', code: `${code} 03.00.00`, name: 'Вал приводной с барабаном', qty: 1 }] : R.task === 3 ? [{ name: 'Ведущий зажим кантователя', qty: 1 }] : [])),
+        S('Сборочные единицы', 15, [{ fmt: (opt.formats || {}).reduktor_sb || 'А1', code: `${code} 01.00.00`, name: 'Редуктор', qty: 1 }, { fmt: (opt.formats || {}).rama_sb || 'А2', code: `${code} 02.00.00`, name: 'Рама', qty: 1 }].concat(R.task === 6 ? [{ fmt: (opt.formats || {}).val_baraban_sb || 'А1', code: `${code} 03.00.00`, name: 'Вал приводной с барабаном', qty: 1 }] : R.task === 3 ? [{ name: 'Ведущий зажим кантователя', qty: 1 }] : R.task === 1 ? [
+          { code: `${code} 03.00.00`, name:'Ступица переходная с фланцем', qty:1 },
+          { code: `${code} 04.00.00`, name:'Звёздочка ведущая в сборе', qty:1 }
+        ] : [])),
         S('Стандартные изделия', 25, [{ name: `Электродвигатель ${R.motor.type}`, qty: 1 }, { name: R.cp ? R.cp.code.replace('Муфта упругая втулочно-пальцевая', 'Муфта') : 'Муфта упругая втулочно-пальцевая', qty: 1 }].concat(R.chn ? [{ name: `Цепь ${R.chn.code} ГОСТ 13568-75`, qty: 1 }] : [], [{ name: `Болт фундаментный М${H.d1 || 16}`, qty: root.DRWFRAME?.frameLayout(R, P, T)?.floor.length ?? 8 }]).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })))
       ]
     };
