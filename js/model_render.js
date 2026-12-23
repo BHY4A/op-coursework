@@ -244,15 +244,19 @@
       const scale=projection ? Math.min((w-8)/(right-left || 1),(h-8)/(high-low || 1))
         : zoom*0.91*Math.min(w/(right-left || 1),h/(high-low || 1));
       const ox=w/2-(left+right)*scale/2, oy=h/2-(low+high)*scale/2;
-      const plane=cut && {limit:cut.at*scale+ox*ex[cut.axis]+oy*ey[cut.axis],
-        u:ex[cut.axis],v:ey[cut.axis],d:ez[cut.axis]};
+      // Для обратного разреза оставляем координаты >= at. Меняем знак
+      // всей плоскости, чтобы её положение в модели не сдвигалось.
+      const side=cut?.side===-1 ? -1 : 1;
+      const plane=cut && {limit:side*(cut.at*scale+ox*ex[cut.axis]+oy*ey[cut.axis]),
+        u:side*ex[cut.axis],v:side*ey[cut.axis],d:side*ez[cut.axis]};
       const zbuf=new Float32Array(w*h).fill(-Infinity);
       const pixels=projection ? null : new Uint8ClampedArray(w*h*4);
       const owners=projection ? new Int32Array(w*h) : null;
       const rows=Array.from({length:h},()=>[]), hits=Array.from({length:h},()=>[]);
       const draw=lineBuffer(w);
       for (const {o,basis,ops,rgb,x1,x2,y1,y2,near,far,instance,whole} of parts) {
-        if (projection && cut && far>=cut.at) continue;
+        // Глубина на чертеже измеряется вдоль U × V, т.е. со знаком стороны.
+        if (projection && plane?.d===1 && far>=side*cut.at) continue;
         // Отсекаем невидимые элементы сборки и выходящие за габариты
         // детали части сквозных вырезов. Габариты каталога округлены.
         const pad=2+scale*0.2;
@@ -373,9 +377,21 @@
     }
     function faceCut() {
       if (!cut) return;
-      if (cut.axis===(scene.upZ ? 2 : 1)) pitch=Math.max(0.42,pitch);
-      else if (cut.axis===0 && Math.sin(yaw)<0.32) yaw=0.76;
-      else if (cut.axis!==0 && Math.cos(yaw)*(scene.upZ ? -1 : 1)<0.32) yaw=scene.upZ ? 2.45 : 0.61;
+      const {axis,side}=cut;
+      if (axis===(scene.upZ ? 2 : 1)) {
+        pitch=side*Math.max(0.42,Math.abs(pitch));
+        return;
+      }
+      // После просмотра с торца вернём видимый наклон к секущей плоскости.
+      if (Math.cos(pitch)<0.45) pitch=Math.sign(pitch)*0.66;
+      if (axis===0) {
+        if (side*Math.sin(yaw)<0) yaw=-yaw;
+        if (side*Math.sin(yaw)<0.32) yaw=side*0.76;
+      } else {
+        const facing=scene.upZ ? -side : side;
+        if (facing*Math.cos(yaw)<0) yaw=Math.PI-yaw;
+        if (facing*Math.cos(yaw)<0.32) yaw=facing<0 ? 2.45 : 0.61;
+      }
     }
     function reset() {
       yaw=scene.yaw;
@@ -413,8 +429,10 @@
       return true;
     }
     function plane(choice) {
+      const side=choice?.side===-1 ? -1 : 1;
+      if (cut && cut.side!==side) revision++;
       cut=choice && [0,1,2].includes(choice.axis) && Number.isFinite(choice.at) ?
-        {axis:choice.axis,at:choice.at} : null;
+        {axis:choice.axis,at:choice.at,side} : null;
       faceCut();
       update();
     }

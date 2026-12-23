@@ -26,13 +26,22 @@
             <label>Линия разреза <select class="mv-axis"></select></label>
             <button type="button" class="btn sm mv-focus" aria-pressed="false">Увеличить просмотр</button>
           </div>
+          <div class="mv-sides" role="group" aria-label="Какую часть оставить">
+            <span>Оставить</span>
+            <div class="mv-switch">
+              <button type="button" class="mv-before"></button>
+              <button type="button" class="mv-after"></button>
+            </div>
+            <span class="mv-limit"></span>
+          </div>
           <div class="mv-paper">
             <div class="mv-drawing"></div>
             <svg class="mv-pointer" aria-hidden="true" preserveAspectRatio="none">
-              <rect class="mv-area"/><line class="mv-line"/><circle class="mv-dot" r="3"/>
+              <rect class="mv-area"/><rect class="mv-kept"/>
+              <line class="mv-line"/><path class="mv-arrows"/><circle class="mv-dot" r="3"/>
             </svg>
           </div>
-          <div class="mv-help mv-tip">Нажмите на проекцию или перетащите оранжевую линию. Срез в 3D изменится вместе с ней.</div>
+          <div class="mv-help mv-tip"></div>
           <div class="mv-position">
             <input type="range" aria-label="Положение плоскости" step="any">
             <button type="button" class="btn sm mv-center">По центру</button>
@@ -55,6 +64,7 @@
     const range=el('[type=range]'), number=el('[type=number]'), clip=el('.mv-clip input');
     const build=el('.mv-build'), save=el('.mv-save'), del=el('.mv-del'), status=el('.mv-status');
     const scale=el('.mv-scale'), format=el('.mv-format'), tabs=el('.mv-list');
+    const before=el('.mv-before'), after=el('.mv-after'), limit=el('.mv-limit');
     for (const [,s] of cuts.scales) scale.add(new Option(s,s));
     const sheets = options.sheets || [];
     const targetFor = p => sheets.find(d=>d.id===(p.target || p.id) && d.sh.cutViews?.some(v=>v.part===p.id));
@@ -74,7 +84,7 @@
     const render = root.MODEL_RENDER.mount(el('canvas'),model);
     let part, b, d, view, axis, at, result, ref, generation=0, dragging=false;
     let page, crop, detail, zoomed=false;
-    let active, list, uid, main, previewList;
+    let active, list, uid, main, previewList, side=1;
     function message(text,error=false) {
       status.textContent=text;
       status.classList.toggle('mv-error',error);
@@ -112,14 +122,29 @@
       if (page) { fit(); if (view) mark(); }
     }
     el('.mv-focus').onclick=()=>zoom(!zoomed);
+    // Знак оси на виде может быть обратным. В SVG координата Y растёт вниз.
+    const screenDirection = s => cuts.direction(view,{axis,side:s})*(axis===view.u?1:-1);
     function mark() {
       const [x0,y0,x1,y1]=view.bounds, H=(d || ref).sh.H;
       const vertical=axis===view.u;
       const p=vertical ? view.x+at*view.ku : H-view.y-at*view.kv;
       const put=(sel,obj)=>{ const node=el(sel); for(const [k,v] of Object.entries(obj)) node.setAttribute(k,v); };
+      const dir=screenDirection(side);
+      before.setAttribute('aria-pressed',String(dir<0));
+      after.setAttribute('aria-pressed',String(dir>0));
+      limit.textContent=condition({axis,side,at});
       put('.mv-area',{x:x0,y:H-y1,width:x1-x0,height:y1-y0});
+      const edge=vertical ? (dir<0?x0:x1) : H-(dir<0?y1:y0);
+      put('.mv-kept',vertical ? {x:Math.min(edge,p),y:H-y1,width:Math.abs(edge-p),height:y1-y0}
+        : {x:x0,y:Math.min(edge,p),width:x1-x0,height:Math.abs(edge-p)});
       put('.mv-line',vertical ? {x1:p,x2:p,y1:H-y1-9,y2:H-y0+9} : {x1:x0-9,x2:x1+9,y1:p,y2:p});
-      put('.mv-dot',{cx:vertical?p:(x0+x1)/2,cy:vertical?H-(y0+y1)/2:p,r:5*crop.w/(paper.clientWidth||600)});
+      const px=crop.w/(paper.clientWidth||600);
+      const arrow=t=>{
+        const xy=(u,v)=>vertical ? [p+dir*u*px,t+v*px] : [t+v*px,p+dir*u*px];
+        return 'M'+xy(-12,-2)+'L'+xy(0,-2)+'L'+xy(0,-6)+'L'+xy(10,0)+'L'+xy(0,6)+'L'+xy(0,2)+'L'+xy(-12,2)+'Z';
+      };
+      put('.mv-arrows',{d:vertical ? arrow(H-y1-4)+arrow(H-y0+4) : arrow(x0-4)+arrow(x1+4)});
+      put('.mv-dot',{cx:vertical?p:(x0+x1)/2,cy:vertical?H-(y0+y1)/2:p,r:5*px});
     }
     function restore() {
       generation++;
@@ -128,9 +153,10 @@
       build.disabled=false;
       build.textContent='Показать результат';
       paper.classList.remove('mv-ready');
-      el('.mv-tip').textContent='Нажмите на проекцию или перетащите оранжевую линию. Срез в 3D изменится вместе с ней.';
+      el('.mv-tip').textContent='Перетащите оранжевую линию на чертеже. Зелёным отмечена часть, которая останется.';
     }
-    const current = () => ({uid,axis,at,view:Number(views.value),scale:scale.value,
+    const condition = q => 'XYZ'[q.axis]+(cuts.sideOf(q)>0?' ≤ ':' ≥ ')+fmt(q.at)+' мм';
+    const current = () => ({uid,axis,at,side,view:Number(views.value),scale:scale.value,
       ...(d && dest.value==='here'?{target:d.id,letter:active?.letter,format:format.value}:{})});
     function formats() {
       const inline=d && dest.value==='here';
@@ -162,6 +188,8 @@
     function position(saved) {
       const vertical=axis===view.u, j=vertical?0:1, k=vertical?view.ku:view.kv, offset=vertical?view.x:view.y;
       const ends=[j,j+2].map(i=>(view.bounds[i]-offset)/k);
+      before.textContent=vertical?'← Слева':'↑ Сверху';
+      after.textContent=vertical?'Справа →':'Снизу ↓';
       range.min=number.min=fmt(Math.max(b[axis],Math.min(...ends))+0.01);
       range.max=number.max=fmt(Math.min(b[axis+3],Math.max(...ends))-0.01);
       el('.mv-number span').textContent='XYZ'[axis];
@@ -192,7 +220,7 @@
         view=d.sh.cutViews[+views.value];
         axes.add(new Option('Вертикальная · '+'XYZ'[view.u],view.u));
         axes.add(new Option('Горизонтальная · '+'XYZ'[view.v],view.v));
-        if (!choice) choice=cuts.initialPosition(d,view,list,part.kind==='bevel' && view.u===0?view.v:view.u);
+        if (!choice) choice=cuts.initialPosition(d,view,list,part.kind==='bevel' && view.u===0?view.v:view.u,side);
       } else {
         ['X','Y','Z'].forEach((a,i)=>axes.add(new Option('Поперёк '+a,i)));
       }
@@ -231,6 +259,7 @@
       restore();
       zoom(false);
       active=choice;
+      side=cuts.sideOf(choice);
       uid=choice?.uid ?? Math.max(0,...list.map(q=>q.uid))+1;
       const others=list.filter(q=>q.uid!==uid && q.target);
       d=cuts.source(main);
@@ -242,7 +271,7 @@
         btn.type='button';
         btn.setAttribute('aria-pressed',String((q?.uid || null)===(choice?.uid || null)));
         const label=q?.letter ? q.letter+'–'+q.letter : '№ '+q?.uid;
-        btn.textContent=q ? label+' · '+'XYZ'[q.axis]+' = '+fmt(q.at)+' мм'+(q.target?'':' · отдельно') : '+ Новый разрез';
+        btn.textContent=q ? label+' · '+condition(q)+(q.target?'':' · отдельно') : '+ Новый разрез';
         btn.onclick=()=>{clip.checked=true;edit(q);};
         tabs.append(btn);
       }
@@ -301,6 +330,15 @@
       projection();
     };
     axes.onchange=()=>{clip.checked=true; changeAxis();};
+    function keep(dir) {
+      const rebuild=!!result;
+      side=dir===screenDirection(1)?1:-1;
+      clip.checked=true;
+      update(at);
+      if (rebuild && !build.disabled) build.click();
+    }
+    before.onclick=()=>keep(-1);
+    after.onclick=()=>keep(1);
     dest.onchange=()=>{formats();update(at);};
     clip.onchange=()=>render.plane(clip.checked?current():null);
     range.oninput=()=>{clip.checked=true;update(+range.value);};

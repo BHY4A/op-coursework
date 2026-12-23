@@ -83,8 +83,30 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail, R, P, T) {
     if (!v) continue;
     const { axis, at } = cuts.initialPosition(d, v);
     check(part, { axis, at, view: 0, target: d.id }, d);
+    check(part, { axis, at, side: -1, view: 0, target: d.id }, d);
   }
   if (no === 4) {
+    // Разрез на X=12 проходит по тонкой части вала. В одном направлении
+    // за плоскостью видна ступень ⌀28, в другом только торец ⌀12.
+    const slab=(a,b,r)=>({base:'YOZ',a,b,loops:[{c:[0,0,r]}]});
+    const stepped={id:'stepped',name:'Вал',kind:'ops',geom:{ops:[slab(0,40,6),slab(20,40,14)]}};
+    const ref=cuts.reference(stepped,0), view=ref.sh.cutViews[0];
+    const left={uid:1,target:ref.id,axis:0,at:12};
+    const right={...left,uid:2,side:-1};
+    const both=cuts.compose(stepped,[left,right],ref);
+    if (both.results?.length!==2) fail('Не удалось построить разрезы в обе стороны из одной точки');
+    for (const q of [left,right]) {
+      const s=cuts.build(stepped,q,ref);
+      if (!s.sheet) { fail('Не построен разрез вала с уступом'); continue; }
+      const k=Math.abs(view.ku);
+      const hatch=s.sheet.sh.p.find(p=>p.t==='H')?.rings[0].map(p=>p[0]) || [];
+      const arrow=s.sheet.sh._pre[ref.sh._pre.length+1].a;
+      if (Math.abs((s.rect[2]-s.rect[0])/k-(q===left?12:28))>0.3 ||
+          Math.abs((Math.max(...hatch)-Math.min(...hatch))/k-12)>0.3 ||
+          Math.abs(arrow[2]-(view.x+q.at*view.ku))>0.01 || Math.sign(arrow[2]-arrow[0])!==(q===left?-1:1)) {
+        fail('После смены стороны неверны видимый уступ, плоскость штриховки или направление стрелок');
+      }
+    }
     const wheel = parts.get('koleso_kon'), d = sheets.find(s => s.id === wheel.id);
     const first = { uid: 1, target: d.id, axis: 2, at: 0, view: 1, scale: '2:1' };
     const next = { uid: 2, target: d.id, axis: 1, at: 0, view: 1, scale: '1:1' };

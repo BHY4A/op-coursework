@@ -1,10 +1,13 @@
 /* Привязка простого разреза к проекции детали. Все координаты — мм,
-   начало в левом нижнем углу листа. Наблюдатель со стороны +axis. */
+   начало в левом нижнем углу листа. Координата плоскости всегда в системе модели. */
 (function (root) {
   'use strict';
   const C = root.DRWCORE;
   const { operations } = root.MODEL_GEOMETRY;
   const box = p => p.assembly ? p.bounds : root.MODEL_GEOMETRY.box(p);
+  // side задаёт сторону наблюдателя. У старых разрезов это всегда +axis.
+  const sideOf = q => q?.side === -1 ? -1 : 1;
+  const direction = (view,q) => -sideOf(q)*Math.sign(q.axis===view.u ? view.ku : view.kv);
   const models = new WeakMap(), projections = new WeakMap();
   function assemblies(model) {
     if (models.has(model)) return models.get(model);
@@ -49,13 +52,14 @@
   function project(part,U,V,step,choice) {
     // При изменении только масштаба или соседнего разреза уже построенный
     // контур используется повторно. Размер кэша ограничен на каждую модель.
-    const key=[...U,...V,step,choice?.axis,choice?.at].join('/');
+    const key=[...U,...V,step,choice?.axis,choice?.at,sideOf(choice)].join('/');
     if (!projections.has(part)) projections.set(part,new Map());
     const cache=projections.get(part);
     if (!cache.has(key)) {
       const data=part.assembly ? assemblyProjection(part,U,V,step,choice)
         : (choice && root.BEVEL_SECTION?.project(part,U,V,choice)) ||
-          root.M3D.rayView(operations(part),U,V,step,{cutAt:choice?.at});
+          // rayView измеряет глубину вдоль U × V, не вдоль положительной оси детали.
+          root.M3D.rayView(operations(part),U,V,step,{cutAt:choice && sideOf(choice)*choice.at});
       if (cache.size>=16) cache.delete(cache.keys().next().value);
       cache.set(key,data);
     }
@@ -78,9 +82,9 @@
     return view?.part === part.id && axes(view).includes(choice.axis) ? view : null;
   }
 
-  function basis(v, axis) {
-    const n = unit(axis);
-    if (axis === v.u) {
+  function basis(v, q) {
+    const n = unit(q.axis,sideOf(q));
+    if (q.axis === v.u) {
       const V = unit(v.v, Math.sign(v.kv));
       return [cross(V,n),V];
     }
@@ -194,7 +198,7 @@
   function arrows(d, sh, view, choice, letter, blocks) {
     const horizontal = choice.axis === view.u;
     const cut = horizontal ? view.x+choice.at*view.ku : view.y+choice.at*view.kv;
-    const dir = -Math.sign(horizontal ? view.ku : view.kv);
+    const dir = direction(view,choice);
     const pt = (a,b) => horizontal ? [a,b] : [b,a];
     const index = horizontal ? 1 : 0;
     const edges = (horizontal && /^val_/.test(d.id) && view.v===2) || view.part.startsWith('@')
@@ -242,7 +246,7 @@
 
   // Карта свободного места с префиксными суммами. Округление наружу
   // оставляет запас и около наклонных линий, рамки и основной надписи.
-  function space(sh, blocks, view, axis) {
+  function space(sh, blocks, view, choice) {
     const step = 2, nx = Math.ceil(sh.W/step)+1, ny = Math.ceil(sh.H/step)+1;
     const grid = new Int32Array(nx*ny);
     for (const b of blocks) {
@@ -256,7 +260,7 @@
       grid[i]+=grid[i-1]+grid[i-nx]-grid[i-nx-1];
     }
     const [l,b,r,t] = view.bounds;
-    const horizontal = axis === view.u, direction = -Math.sign(horizontal ? view.ku : view.kv);
+    const horizontal = choice.axis === view.u, dir = direction(view,choice);
     return function find(width,height) {
       const w=Math.ceil(width/step), h=Math.ceil(height/step);
       let best, cost=Infinity;
@@ -265,26 +269,31 @@
         if (grid[i+h*nx+w]-grid[i+h*nx]-grid[i+w]+grid[i]) continue;
         const dx=(x+w/2)*step-(l+r)/2, dy=(y+h/2)*step-7-(t+b)/2;
         const along=horizontal?dx:dy, across=horizontal?dy:dx;
-        const score=Math.abs(across)*3+Math.abs(along)+(along*direction<=0?sh.W:0);
+        const score=Math.abs(across)*3+Math.abs(along)+(along*dir<=0?sh.W:0);
         if (score<cost) { best=[x*step,y*step]; cost=score; }
       }
       return best;
     };
   }
 
-  // При открытии редактора ищем направление со свободным местом для
-  // стрелок у центра проекции. Выбранную пользователем координату не двигаем.
+  // Предпочитаем начальную линию, у которой стрелки поместятся с обеих
+  // сторон. При ручном переключении стороны координату не меняем.
   function initialAt(view,axis) {
     const [l,b,r,t]=view.bounds, [x,y]=view.focus || [(l+r)/2,(b+t)/2];
     return Number((axis===view.u ? (x-view.x)/view.ku : (y-view.y)/view.kv).toFixed(3));
   }
-  function initialPosition(d,view,existing=[],preferred) {
+  function initialPosition(d,view,existing=[],preferred,side=1) {
     const directions=axes(view);
     if (view.v===preferred) directions.reverse();
     const blocks=occupied(d.sh);
     const test=blank(d);
     test.cutViews=d.sh.cutViews;
     test.p.push(...d.sh.p);
+    let fallback;
+    const fits=(axis,at,side)=>{
+      test.p.length=d.sh.p.length;
+      return arrows(d,test,view,{axis,at,side},'А',blocks.slice());
+    };
     for (const shift of [0,-.04,.04,-.09,.09,-.15,.15,-.22,.22,-.32,.32]) {
       for (const axis of directions) {
         const i=axis===view.u?0:1, k=i?view.kv:view.ku;
@@ -293,11 +302,12 @@
         const pos=(i?view.y:view.x)+at*k;
         if (pos<=view.bounds[i] || pos>=view.bounds[i+2] ||
             existing.some(q=>q.axis===axis && Math.abs(q.at-at)<0.01)) continue;
-        test.p.length=d.sh.p.length;
-        if (arrows(d,test,view,{axis,at},'А',blocks.slice())) return {axis,at};
+        if (!fits(axis,at,side)) continue;
+        if (fits(axis,at,-side)) return {axis,at};
+        fallback ||= {axis,at};
       }
     }
-    return {axis:view.u,at:initialAt(view,view.u)};
+    return fallback || {axis:view.u,at:initialAt(view,view.u)};
   }
 
   // Старые настройки содержали один объект вместо списка. Номер записи
@@ -344,7 +354,7 @@
       const view=viewOf(part,q.target?q:{axis},d);
       if (!view || (q.target && q.target!==d.id)) return message(q,'Укажите плоскость на доступном виде.');
       if (!Number.isFinite(at) || at<=b[axis] || at>=b[axis+3]) return message(q,'Выберите точку внутри модели.');
-      if (jobs.some(j=>j.q.axis===axis && Math.abs(j.q.at-at)<0.001)) {
+      if (jobs.some(j=>j.q.axis===axis && sideOf(j.q)===sideOf(q) && Math.abs(j.q.at-at)<0.001)) {
         return message(q,'Такой разрез уже есть на листе. Сместите линию.');
       }
       const letter=letters.get(q.uid) || alphabet.find(s=>!used.has(s));
@@ -358,7 +368,7 @@
     sheet._pre=[...(d.sh._pre || d.sh.p),...sheet.p.slice(d.sh.p.length)];
     for (const job of jobs) {
       const {view,q}=job;
-      const [U,V]=basis(view,q.axis), base=Math.abs(view.ku);
+      const [U,V]=basis(view,q), base=Math.abs(view.ku);
       const fixed=scales.find(s=>s[1]===q.scale);
       job.scales=fixed ? [fixed] : scales.filter(([k])=>q.scale==='max' || k<=base+1e-6);
       if (!job.scales.length) job.scales=[scales.at(-1)];
@@ -410,7 +420,7 @@
     const results=[];
     for (const job of jobs) {
       const {q,letter,view,data,area}=job;
-      const find=space(sh,blocks,view,q.axis);
+      const find=space(sh,blocks,view,q);
       let placed=false;
       for (const [k,scale] of job.scales.slice(Math.min(reduce,job.scales.length-1))) {
         const w=(area.x2-area.x1)*k, h=(area.y2-area.y1)*k;
@@ -480,5 +490,5 @@
     return {sheet:group.sheet,...group.results[0]};
   }
 
-  root.MODEL_CUTS={source,reference,viewOf,initialAt,initialPosition,build,compose,entries,box,assemblies,albumId,scales,formats};
+  root.MODEL_CUTS={source,reference,viewOf,sideOf,direction,initialAt,initialPosition,build,compose,entries,box,assemblies,albumId,scales,formats};
 })(window);

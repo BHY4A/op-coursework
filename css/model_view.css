@@ -51,7 +51,23 @@ body:has(#model-view .mv-large) { overflow:hidden }
 #model-view .mv-paper.mv-ready { cursor:auto; touch-action:auto }
 #model-view .mv-ready .mv-pointer { display:none }
 #model-view .mv-paper svg { display:block; position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
-#model-view .mv-area { fill:#087b6212; stroke:#087b62; stroke-dasharray:6 4; vector-effect:non-scaling-stroke }
+#model-view .mv-sides { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin-top:9px; font-size:14px }
+#model-view .mv-switch { display:flex }
+#model-view .mv-switch button {
+  border:1px solid var(--line-strong); padding:6px 11px; background:var(--sheet);
+  color:var(--fg); font:inherit; min-height:34px; cursor:pointer;
+}
+#model-view .mv-before { border-radius:6px 0 0 6px }
+#model-view .mv-after { border-radius:0 6px 6px 0; margin-left:-1px }
+#model-view .mv-switch button[aria-pressed=true] {
+  position:relative; border-color:var(--accent); color:var(--accent); background:var(--accent-soft);
+  box-shadow:inset 0 -2px var(--accent);
+}
+#model-view .mv-switch button:is(:hover,:focus-visible) { position:relative; border-color:var(--accent); z-index:1 }
+#model-view .mv-limit { color:var(--muted); font-variant-numeric:tabular-nums }
+#model-view .mv-area { fill:none; stroke:#087b62; stroke-dasharray:6 4; vector-effect:non-scaling-stroke }
+#model-view .mv-kept { fill:#087b6226 }
+#model-view .mv-arrows { fill:#d95810; stroke:white; stroke-width:1.25; vector-effect:non-scaling-stroke }
 #model-view .mv-line { stroke:#d95810; stroke-width:2.5; vector-effect:non-scaling-stroke }
 #model-view .mv-dot { fill:#d95810; stroke:white; stroke-width:1.5; vector-effect:non-scaling-stroke }
 #model-view .mv-position { margin-top:10px }
@@ -63,6 +79,8 @@ body:has(#model-view .mv-large) { overflow:hidden }
   #model-view .mv-model canvas { height:clamp(160px,24vh,240px) }
   #model-view .mv-help { font-size:13px }
   #model-view .mv-tools { gap:6px }
+  #model-view .mv-sides { gap:5px 8px; font-size:13px }
+  #model-view .mv-switch button { padding:5px 8px }
   #model-view .mv-controls { gap:8px; align-items:stretch }
   #model-view .mv-controls label { width:100%; justify-content:space-between }
   #model-view .mv-controls button { flex:auto; min-height:36px }

@@ -60,11 +60,17 @@
     for (const [x,r] of [p[12],p[0]]) {
       lines.push([-1,1].map(s=>map([x,s*(slotted(s) ? Math.max(r,bottom) : r)])));
     }
+    // При взгляде со стороны −Y на стенке отверстия остаётся паз +Y.
+    // Если пазов два, один из них виден с любой стороны разреза Y=0.
+    const halfSlot=n===1 && g.key && (choice.side===-1 || g.key.two) ? g.key.b/2 : 0;
     for (const [x,r] of [p[13],p[14]]) {
-      lines.push([-1,1].map(s=>map([x,lip(s,r)])));
+      if (halfSlot) {
+        // Фаска обрывается у стенок паза, через его дно кромка не проходит.
+        for (const s of [1,-1]) lines.push([halfSlot,r].map(y=>map([x,s*y])));
+      } else lines.push([-1,1].map(s=>map([x,lip(s,r)])));
     }
-    if (n===1 && g.key?.two) for (const s of [1,-1]) {
-      lines.push([left,right].map(x=>map([x,s*g.key.b/2])));
+    if (halfSlot) for (const s of [1,-1]) {
+      lines.push([left,right].map(x=>map([x,s*halfSlot])));
     }
     return {lines,arcs:[],rings,axes,thin:[]};
   }
