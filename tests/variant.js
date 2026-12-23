@@ -106,6 +106,15 @@ try {
     const dxf = f.gen();
     if (/NaN|Infinity|undefined/.test(dxf)) fail('invalid DXF: ' + f.path);
     const part = exported.parts.find(p => f.path === 'DXF/' + p.id + '.dxf');
+    if (part.id === 'val_barabana') {
+      const seg = part.geom.segs[2], expected = ctx.DRWDRUM.keyCenters(ctx.DRWDRUM.geom(R), R.drum.keys[0]);
+      if (expected.length !== 2 || JSON.stringify(seg.keyCenters) !== JSON.stringify(expected)) fail('Пазы ступиц барабана');
+      for (const xc of expected) {
+        const x1 = +(xc - seg.key.l/2).toFixed(4), x2 = +(xc + seg.key.l/2).toFixed(4);
+        const y = +(seg.d/2 - seg.key.t1).toFixed(4);
+        if (!dxf.includes(['LINE',8,'CONTOUR',10,x1,20,y,30,0,11,x2,21,y].join('\n'))) fail('DXF: паз барабана ' + xc);
+      }
+    }
     if (part.kind === 'wormwheel') {
       const radii = Array.from(dxf.matchAll(/0\nCIRCLE\n8\nCONTOUR\n10\n[^\n]+\n20\n[^\n]+\n30\n0\n40\n([^\n]+)/g), m => Number(m[1]));
       if (Math.abs(2 * Math.max(...radii) - part.geom.daM) > 0.001) fail('DXF daM: ' + f.path);

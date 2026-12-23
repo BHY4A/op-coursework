@@ -75,6 +75,7 @@
       if (R.drum) {
         const dr = R.drum, kd = (dr.keys || [])[0], kz = (dr.keys || [])[1];
         const segs = [{ d: dr.dv, l: dr.lz, name: 'под ведомую звёздочку', key: keyDim(kz) }, { d: dr.dp, l: 30 + dr.b4.B, name: 'подшипник B' }, { d: dr.dbar, l: dr.l4 - dr.b4.B - 60, name: 'под ступицы барабана', key: keyDim(kd) }, { d: dr.dp, l: 30 + dr.b4.B, name: 'подшипник A' }];
+        if (kd) segs[2].keyCenters = root.DRWDRUM.keyCenters(root.DRWDRUM.geom(R), kd);
         const pd = add('val_barabana', 'Вал приводной (барабана)', 'shaft', { segs: segs.map(s => Object.assign({}, s, { d: r1(s.d), l: r1(s.l) })) });
         pd.code = `${code} 03.00.01`;
         dShaft(pd, segs);
@@ -233,7 +234,12 @@
       const r = s.d / 2;
       d.line(x, -Math.max(r, prev), x, Math.max(r, prev));
       d.line(x, r, x + s.l, r); d.line(x, -r, x + s.l, -r);
-      if (s.key) { const xc = x + s.l / 2, a = xc - s.key.l / 2, b = xc + s.key.l / 2; d.line(a, r - s.key.t1, b, r - s.key.t1); d.line(a, r, a, r - s.key.t1); d.line(b, r, b, r - s.key.t1); }
+      if (s.key) for (const xc of s.keyCenters || [x + s.l / 2]) {
+        const a = xc - s.key.l / 2, b = xc + s.key.l / 2;
+        d.line(a, r - s.key.t1, b, r - s.key.t1);
+        d.line(a, r, a, r - s.key.t1);
+        d.line(b, r, b, r - s.key.t1);
+      }
       d.text(x + 1, -r - 6, 2.5, `D${s.d} L${s.l}`);
       prev = r; x += s.l;
     });

@@ -101,12 +101,20 @@ def build_shaft(p, segs, chamfer=1.0):
             factor = 1-2*g['b']*math.sin(math.radians(g['delta']))/g['d'] if pinion else 1
             stock.append(dict(seg, gear=None, d=0.92*g['df']*factor))
             special.append((_bevel_pinion if pinion else _worm_threads, g, x, seg['l']))
+        elif seg.get('keyCenters'):
+            # Вне общей сборки вал строится из ступеней, без driveOps.
+            stock.append(dict(seg, key=None))
         else:
             stock.append(seg)
         x += seg['l']
     full_length = _base_shaft(p, stock, chamfer)
     for fn, g, x, length in special:
         fn(p, g, x, length)
+    for seg in segs:
+        for center in seg.get('keyCenters', []):
+            key, r = seg['key'], seg['d']/2
+            step('Паз под ступицу барабана', p.slab, 'XOZ', r-key['t1'], r+2,
+                 lambda S, c=center, k=key: slot(S,c,0,k['l'],k['b']), True)
     return full_length
 
 def build_bevel(p, w):

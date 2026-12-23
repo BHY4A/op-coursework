@@ -125,13 +125,19 @@
       }
     });
     segs.forEach(s => { if (s.role === 'thread') { const r1 = s.r - 0.5413 * s.p; for (const sg of [1, -1]) v.line(s.x0 + 0.5, sg * r1, s.x1 - s.cR, sg * r1, 2); } });
-    const keys = [];
+    const keys = [], slots = [];
     segs.forEach(s => {
       const kd = s.key; if (!kd) return;
-      const xc = (s.x0 + s.x1) / 2, a = xc - kd.l / 2, b = xc + kd.l / 2, rr = kd.b / 2;
-      sh.line(X(a + rr), Y(rr), X(b - rr), Y(rr), 1); sh.line(X(a + rr), Y(-rr), X(b - rr), Y(-rr), 1);
-      sh.arc(X(b - rr), Y(0), rr * k, -90, 90, 1); sh.arc(X(a + rr), Y(0), rr * k, 90, 270, 1);
-      keys.push({ s, kd, xc, a, b });
+      // Два одинаковых паза ступиц имеют одно общее сечение.
+      const centers = s.keyCenters || [(s.x0 + s.x1) / 2];
+      centers.forEach((xc, i) => {
+        const a = xc - kd.l / 2, b = xc + kd.l / 2, rr = kd.b / 2;
+        sh.line(X(a + rr), Y(rr), X(b - rr), Y(rr), 1); sh.line(X(a + rr), Y(-rr), X(b - rr), Y(-rr), 1);
+        sh.arc(X(b - rr), Y(0), rr * k, -90, 90, 1); sh.arc(X(a + rr), Y(0), rr * k, 90, 270, 1);
+        const slot = { s, kd, xc, a, b, right: i > 0 };
+        slots.push(slot);
+        if (!i) keys.push(slot);
+      });
     });
     // ---------- линии сечений (раньше размеров, чтобы размеры их обходили)
     const datumSegs = segs.filter(s => s.role === 'bearing');
@@ -147,7 +153,9 @@
     const yb = Y(-rmax);
     const x0 = bi ? bi.xs : 0;
     const skip = (() => { let best = -1, bl = -1; segs.forEach((s, i) => { const sc = (/участок|распорн|бурт/.test(s.name) ? 1000 : 0) + s.l; if (sc > bl) { bl = sc; best = i; } }); return best; })();
-    const rows = [0, 1, 2, 3, 4].map(i => yb - 14 - 8 * i);
+    // У барабана под шейками подшипников остаётся место под обе рамки баз.
+    const clearance = slots.length > keys.length ? 24 : 14;
+    const rows = [0, 1, 2, 3, 4].map(i => yb - clearance - 8 * i);
     let lowest = rows[0];
     segs.forEach((s, i) => {
       if (i === skip) return;
@@ -196,8 +204,12 @@
     for (const [s, letter] of dLet) sh.attempt([2, 9, 16, 23].map(len => () => sh.datum(X(s.xd), Y(-s.r), 270, letter, { len })));
     // ---------- пазы: длина и привязка сверху
     const yt = Y(rmax);
-    keys.forEach(q => {
+    slots.forEach(q => {
       sh.attempt([12, 20, 28].map(dy => () => sh.dimH(X(q.a), Y(q.kd.b / 2), X(q.b), Y(q.kd.b / 2), yt + dy, nf(q.kd.l, 1))));
+      if (q.right) {
+        sh.attempt([20, 28, 12, 36].map(dy => () => sh.dimH(X(q.b), Y(q.kd.b / 2), X(q.s.x1), Y(q.s.r), yt + dy, nf(q.s.x1 - q.b, 1), { side: 'right' })));
+        return;
+      }
       const off = q.a - q.s.x0;
       sh.attempt([20, 28, 12, 36].map(dy => () => sh.dimH(X(q.s.x0), Y(q.s.r), X(q.a), Y(q.kd.b / 2), yt + dy, nf(off, 1), { side: 'left' })));
     });
@@ -727,12 +739,27 @@
     { // отверстие: стрелка выноски на линии отверстия со стороны отверстия (не через материал ступицы), знак на полке
       const room = Y(0) - Y(-rb);
       const ro = [[0.55, 10, 0.35], [0.7, 12, 0.35], [0.4, -10, 0.35], [0.8, 14, 0.5], [0.3, -14, 0.5]];
+      // Полка КОМПАС длиннее текста знака на 11,34 мм. В узком разрезе
+      // оставляем справа свободное место под надпись диаметра обода.
+      if ((info.task === 1 && kind === 'wheel') || kind === 'wormwheel')
+        ro.unshift([0.35, 4, 0.35], [0.4, 5, 0.35]);
       for (const t of [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) for (const dx of [10, -10, 16, -16]) for (const f of [0.35, 0.55]) ro.push([t, dx, f]);
       sh.attempt(ro.map(([t, dx, f]) => () => { const px = X(xl + (xr - xl) * t), py = Y(-rb); sh.roughLeader(px, py, px + dx, py + Math.max(4, Math.min(room * f, room - 11)), 'Ra 1,6'); }));
     }
     // середина плоского участка вершин венца (у червячного колеса посередине — впадина по дуге)
     const xFlat = (() => { const xs = P.pieces.flat().filter(([, y]) => Math.abs(y - P.rmax) < 1e-6).map(p => p[0]).filter(x => x > 0); return kind === 'wormwheel' && xs.length >= 2 ? (Math.min(...xs) + Math.max(...xs)) / 2 : null; })();
-    if (kind !== 'bevel') sh.attempt((xFlat !== null ? [-xFlat, xFlat] : [0, -0.5 * P.hb]).map(x0 => () => sh.rough(X(x0) + 2, Y(P.rmax), 'Ra ' + (kind === 'sprocket' ? '3,2' : '1,6'))));
+    if (kind !== 'bevel') {
+      const positions = (xFlat !== null ? [-xFlat, xFlat] : [0, -0.5 * P.hb])
+        .map(x0 => () => sh.rough(X(x0) + 2, Y(P.rmax), 'Ra ' + (kind === 'sprocket' ? '3,2' : '1,6')));
+      if (kind === 'wormwheel' && xFlat !== null) {
+        // Выносим знак за полку радиуса выемки. Острие остаётся на
+        // середине плоской площадки, а не на скруглении венца.
+        const x = X(-xFlat), y = Y(P.rmax);
+        positions.unshift(() => sh.roughLeader(x, y, x - 21, y + 12, 'Ra 1,6'),
+          () => sh.roughLeader(x, y, x - 18, y + 15, 'Ra 1,6'));
+      }
+      sh.attempt(positions);
+    }
     else { const bv = P.bevel; sh.attempt([0.4, 0.6].map(t => () => sh.rough(X(bv.Ti[0] + (bv.Te[0] - bv.Ti[0]) * t), Y(bv.Ti[1] + (bv.Te[1] - bv.Ti[1]) * t) + 0.2, 'Ra 1,6', { rot: bv.dl / D2R - 90 > -90 ? 0 : 0 }))); }
     sh.attempt([0.5, 0.3, 0.7].map(t => () => sh.rough(X(xr), Y(rh - (rh - rb - P.kb) * t), 'Ra 3,2', { rot: 270 + 180 })).concat([() => sh.rough(X(xl), Y(rh * 0.6 + rb * 0.4), 'Ra 3,2', { rot: 90 })]));
     // допуски: радиальное биение вершин, торцовое биение венца/ступицы относительно А
