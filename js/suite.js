@@ -6,7 +6,7 @@
  *  4) сохранение файлов SUITE.save(name, blob): на обычном сайте — скачивание; внутри артефакта claude.ai —
  *     через окно подтверждения (возможность downloads), т.к. там страница не может скачивать сама;
  *  5) стиль оформления — один на все утилиты и хаб (ключ suite-style, атрибут data-style у <html>).
- *     Стилей два: «Журнал» — исходный, полностью описан в suite.css и ни от чего не зависит; «Лазурь» — пакет
+ *     «Журнал» — исходный, полностью описан в suite.css и ни от чего не зависит; «Лазурь» — пакет
  *     в общем файле styles/styles.css репозитория хаба; файл и шрифты подгружаются только когда она выбрана;
  *  6) плавность: окна и меню открываются и закрываются с короткой анимацией, смена вкладки, темы и стиля —
  *     мягкий переход (View Transitions, где браузер умеет); при prefers-reduced-motion всё мгновенно.
@@ -46,13 +46,21 @@
     { id: 'azure', name: 'Лазурь', fonts: 'PT+Mono&family=PT+Sans:ital,wght@0,400;0,700;1,400',
       sw: 'radial-gradient(circle at 32% 30%,#fff 0 9%,rgba(255,255,255,.3) 13%,transparent 15%),linear-gradient(180deg,#1f7fd6,#9fd4f6 62%,#f2fbff)' }
   ];
+  // «Студия» доступна только в курсовом проекте. Выбор в нём не меняет стиль хаба.
+  var localStyle = cur === 'op-coursework', preview = localStyle && new URLSearchParams(location.search).get('style') === 'studio';
+  if (localStyle) STYLES.push({ id: 'studio', name: 'Студия', sw: 'linear-gradient(135deg,#eff6ff 30%,#afccfb 54%,#3487ff 55%,#0052c2)' });
   var BYID = {}; STYLES.forEach(function (s) { BYID[s.id] = s; });
   var STY_HREF = (cur === 'hub' ? '' : '../') + 'styles/styles.css?v=' + SVER;
   function fontHref(s) { return 'https://fonts.googleapis.com/css2?family=' + s.fonts + '&display=swap'; }
   var curStyle = 'journal';
-  try { var ss = localStorage.getItem(SKEY); if (ss && BYID[ss]) curStyle = ss; } catch (e) { /* хранилище недоступно */ }
+  try {
+    var ss = localStorage.getItem(SKEY); if (ss && BYID[ss]) curStyle = ss;
+    if (localStyle && localStorage.getItem('op-style') === 'studio') curStyle = 'studio';
+  } catch (e) { /* хранилище недоступно */ }
+  if (preview) curStyle = 'studio';
+  var requestedStyle = curStyle;
   root.setAttribute('data-style', curStyle);
-  if (curStyle !== 'journal' && document.readyState === 'loading') {
+  if (curStyle === 'azure' && document.readyState === 'loading') {
     // скрипт подключён в <head> без defer — стили встают до первой отрисовки, без мигания
     document.write('<link rel="stylesheet" id="suite-styles" href="' + STY_HREF + '">' + (BYID[curStyle].fonts ? '<link rel="stylesheet" data-sfont="' + curStyle + '" href="' + fontHref(BYID[curStyle]) + '">' : ''));
   }
@@ -64,10 +72,22 @@
   }
   function setStyle(id) {
     if (!BYID[id]) return;
-    var done = function () { morph(function () { root.setAttribute('data-style', id); curStyle = id; window.dispatchEvent(new CustomEvent('suite:style', { detail: id })); }); };
-    try { localStorage.setItem(SKEY, id); } catch (e) { /* ignore */ }
+    requestedStyle = id;
+    var done = function () { morph(function () {
+      if (id !== requestedStyle) return;
+      root.setAttribute('data-style', id); curStyle = id;
+      window.dispatchEvent(new CustomEvent('suite:style', { detail: id }));
+    }); };
+    if (preview) {
+      var url = new URL(location.href); url.searchParams.delete('style');
+      history.replaceState(history.state, '', url.href); preview = false;
+    }
+    try {
+      if (id === 'studio') localStorage.setItem('op-style', id);
+      else { if (localStyle) localStorage.removeItem('op-style'); localStorage.setItem(SKEY, id); }
+    } catch (e) { /* ignore */ }
     if (BYID[id].fonts) ensureLink(null, fontHref(BYID[id]), id);
-    if (id === 'journal') { done(); return; }
+    if (id !== 'azure') { done(); return; }
     var l = ensureLink('suite-styles', STY_HREF);
     if (l) { l.onload = done; l.onerror = done; } else done();
   }

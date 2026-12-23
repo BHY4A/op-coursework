@@ -142,6 +142,7 @@
   }
   let tocList = [], tocLock = null;
   function buildToc() {
+    window.OP_STUDIO?.render(S, go);
     $$('.rail-toc').forEach(x => x.remove());
     tocList = tocItems();
     const fab = $('#toc-fab'); if (fab) fab.remove();
@@ -1336,6 +1337,7 @@
     $('#theme').onclick = themeToggle;
     const setTopH = () => document.documentElement.style.setProperty('--top-h', $('.top').offsetHeight + 'px');
     window.addEventListener('resize', setTopH); setTopH();
+    window.addEventListener('suite:style', () => { window.OP_STUDIO?.render(S, go); setTopH(); });
     load(); loadT();
     const au = lsGet(KEY.auto);
     if (S.shared) { S.skipAuto = true; recompute(); toast('Открыт расчёт по ссылке'); }
