@@ -1344,7 +1344,7 @@
      Режим «без размеров» (DRWCORE.opts.noDims): размеры и выноски с размерами не проставляются — для ручной простановки. */
   // views — какие виды строить: vo — общий вид привода (главный всегда; top, left, right, bottom, back),
   // sb — сборочный чертёж редуктора (главный всегда; second — второй вид/разрез, extra — третий вид)
-  const VIEWS_DEF = { vo: { top: true, left: true, right: false, bottom: false, back: false }, sb: { second: true, extra: true } };
+  const VIEWS_DEF = { vo: { top: true, left: false, right: false, bottom: false, back: false }, sb: { second: true, extra: false } };
   const OPTS = { fmt: 'A1', noDims: false, wormFa: '3675', scaleUniform: false, views: JSON.parse(JSON.stringify(VIEWS_DEF)), VIEWS_DEF };
   /* форматы листа: выбранный в настройке (по умолчанию А1); если изображение не помещается даже в самом мелком масштабе — следующие, большие */
   const FMT_ORDER = ['A4', 'A3', 'A2', 'A1', 'A0'];

@@ -26,7 +26,7 @@
   const T_DEF = {
     org: 'МИНОБРНАУКИ РОССИИ\nФедеральное государственное бюджетное образовательное учреждение\nвысшего образования\n«Казанский национальный исследовательский технологический университет»\n(ФГБОУ ВО «КНИТУ»)',
     dept: 'ОКПМ', discipline: 'Основы проектирования', topic: '', group: '', student: '', teacher: '', normo: '', city: 'Казань', year: String(new Date().getFullYear()),
-    code: '', logo: true, explain: true, watermark: true, frame: true, readable: true, codePlain: true, listings: false, intro: true,
+    code: '', logo: true, explain: true, watermark: false, frame: true, readable: true, codePlain: true, listings: false, intro: true,
     eqNum: true, numSec: false, where: true, refs: 'num', headLine: 'single', line1: false
   };
   const KEY = { st: 'op-state', auto: 'op-autosave', slots: 'op-slots', title: 'op-title', check: 'op-check', theme: 'op-theme' };
@@ -991,12 +991,12 @@
           const fmtEx = `<div class="ex-multi" style="--n:5">${SF.map(f => `<div class="ex${f === sf ? ' on' : ''}"><div class="ex-h"><span class="ex-l">${f.replace('A', 'А')}</span>${f === sf ? '<span class="ex-now">сейчас</span>' : ''}</div><div class="ex-b">${sheetPv(f)}<div class="ex-f">${FSZ[f][0]}×${FSZ[f][1]} мм</div></div></div>`).join('')}</div>`;
           const fmtSeg = `<div class="seg" role="radiogroup" aria-label="Формат листов чертежей" id="sheetfmt">${SF.map(f => `<button type="button" role="radio" aria-checked="${f === sf}" data-val="${f}">${f.replace('A', 'А')}</button>`).join('')}</div>`;
           return `<div class="opts dw-opts">
-            <div class="opt has-seg"><div class="opt-t"><b>Формат листов чертежей</b><span>ГОСТ 2.301. По умолчанию сборка редуктора строится на А1, колёса и звёздочки — на А3. Сначала пробуется масштаб 1:1. Масштаб рабочего чертежа указан в основной надписи, отличающийся масштаб вида — рядом с видом. Спецификации — А4.</span></div><div class="opt-c">${fmtSeg}</div><div class="opt-ex">${fmtEx}</div></div>
+            <div class="opt has-seg"><div class="opt-t"><b>Формат остальных чертежей</b><span>Общий вид привода, его эскиз и сборочный чертёж редуктора всегда на А1. Для них выбирается наибольший подходящий масштаб с целым знаменателем. Настройка ниже действует на остальные чертежи. Спецификации оформляются на А4.</span></div><div class="opt-c">${fmtSeg}</div><div class="opt-ex">${fmtEx}</div></div>
             ${opt('Без размеров', 'Размеры и посадки проставите сами в КОМПАС; позиции, шероховатость и техтребования останутся.', ksw('nodims', S.T.noDims, 'Без размеров'))}
             ${opt('Обозначения — объектами КОМПАС', 'Размеры, позиции, шероховатость и надписи можно выделять и править. Выключено — всё отрезками и текстом.', ksw('kdims', S.T.kompasDims !== 'lines', 'Обозначения объектами КОМПАС'))}
             ${S.P.task === 1 ? `<div class="opt opt-views"><div class="opt-t"><b>Привод и редуктор · А1</b><span>Привод показан спереди и сверху. Для редуктора строится главный разрез и по выбору вид сверху. Формат этих двух листов не зависит от настройки остальных чертежей.</span></div>
               <div class="vgroups"><div class="vgroup"><span class="vgroup-t">Редуктор</span><div class="vchips">${vch('sb', 'second', SBN[0], sb.second)}</div></div></div></div>` : `
-            <div class="opt opt-views"><div class="opt-t"><b>Виды на чертежах</b><span>Главный вид строится всегда, остальные — по ГОСТ 2.305. Не помещаются на лист — масштаб станет мельче.</span></div>
+            <div class="opt opt-views"><div class="opt-t"><b>Привод и редуктор · А1</b><span>По умолчанию на каждом листе два изображения. Дополнительные виды можно включить вручную. При этом может уменьшиться масштаб.</span></div>
               <div class="vgroups">
                 <div class="vgroup"><span class="vgroup-t">Общий вид привода</span><div class="vchips">${vch('vo', 'top', 'сверху', vo.top)}${vch('vo', 'left', 'слева', vo.left)}${vch('vo', 'right', 'справа', vo.right)}${vch('vo', 'bottom', 'снизу', vo.bottom)}${vch('vo', 'back', 'сзади', vo.back)}</div></div>
                 <div class="vgroup"><span class="vgroup-t">Сборочный чертёж редуктора</span><div class="vchips">${vch('sb', 'second', SBN[0], sb.second)}${vch('sb', 'extra', SBN[1], sb.extra)}</div><small>Позиции деталей, видных только на выключенном виде, пропадут.</small></div>
@@ -1005,7 +1005,7 @@
             ${S.P.task === 3 ? `<div class="opt has-seg"><div class="opt-t"><b>Допуск межосевого расстояния</b><span>В методичке не задан. ГОСТ 3675-81 — для червячных передач, ГОСТ 1643-81 — как для цилиндрических.</span></div><div class="opt-c"><div class="seg" role="radiogroup" aria-label="Допуск межосевого расстояния" id="wormfa">${[['3675', 'ГОСТ 3675-81'], ['1643', 'ГОСТ 1643-81']].map(([v, l]) => `<button type="button" role="radio" aria-checked="${v === wf}" data-val="${v}">${l}</button>`).join('')}</div></div></div>` : ''}
           </div>`; })()}
         <div class="dw-top"><span class="dhint">Нажмите на лист, чтобы открыть его крупно.</span><button class="btn primary" id="pdfall">${dlIcon()} Альбом чертежей и спецификаций (.pdf)</button></div>
-        ${S.P.task === 1 ? `<div class="dw-top"><button class="btn" data-pdf="obshiy_vid">${dlIcon()} Привод · А1 (.pdf)</button><button class="btn" data-pdf="reduktor_sb">${dlIcon()} Редуктор · А1 (.pdf)</button></div>` : ''}
+        <div class="dw-top"><button class="btn" data-pdf="obshiy_vid">${dlIcon()} Привод · А1 (.pdf)</button><button class="btn" data-pdf="reduktor_sb">${dlIcon()} Редуктор · А1 (.pdf)</button></div>
         <div class="dw-grid" id="dwg"><p class="progress"><span class="spinner"></span>Строю листы…</p></div>
         <h2>6. Размеры для построения вручную</h2>
         ${hints}

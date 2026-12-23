@@ -97,12 +97,37 @@ try {
     fail('3D: ' + (exported.check.error || exported.check.lines.filter(s => s.startsWith('!!')).join(', ')));
   }
   const ids = S.list.map(d => d.id);
+  const isAssembly = d => /^(reduktor_sb|obshiy_vid|eskiz_vo|eskiz_vo_do)$/.test(d.id);
+  for (const d of S.list.filter(isAssembly)) {
+    if (d.fmt !== 'A1' || !/^1:[1-9]\d*$/.test(d.scale)) fail(d.id + ': нужен А1 с целочисленным масштабом');
+    if (d.sh.p.some(q => q.t === 'T' && /\b1\s*:\s*\d+[,.]\d+/.test(q.s))) fail(d.id + ': дробный масштаб вида');
+    if (d.id !== 'reduktor_sb' && d.sh.p.some(q => q.t === 'T' && /^[АБ]\s*[-–—]\s*[АБ]/.test(String(q.s)))) fail(d.id + ': лишний разрез');
+  }
+  const views = ctx.DRWCORE.opts.VIEWS_DEF;
+  if (!views.vo.top || ['left','right','bottom','back'].some(key => views.vo[key]) || !views.sb.second || views.sb.extra) {
+    fail('по умолчанию требуются две проекции');
+  }
+  if (R.chn) {
+    const drive = ctx.DRWA1.actual(R), reducer = ctx.DRWA1.actual(R, false);
+    if (!(Math.abs(drive.n - R.nOut) < 1e-6 && Math.abs(reducer.n / R.chn.uf - drive.n) < 1e-6)) {
+      fail('частота вращения на листах не соответствует фактическим передаточным числам');
+    }
+  }
   if (P.task === 1) {
     const geo = ctx.M3D.housing3d(R, P, T).geo;
     if (geo.S.cavs.length !== 1) fail('корпус задания 1 должен иметь общую коробчатую полость');
+    const h = geo.hatch, bosses = geo.S.bosses.filter(b => b.c === 1 && b.face > b.wallIn);
+    if (h) {
+      for (const b of bosses) {
+        const dist = Math.hypot(Math.max(h.x1 - 12 - b.ax, b.ax - h.x2 - 12, 0), Math.max(h.z1 - 12, -h.z2 - 12, 0));
+        if (dist < b.bossR + 3 - 1e-6) fail('ободок люка слишком близко к опоре');
+      }
+    }
+    if (no === 9 && !process.argv[3] && !(h && bosses.some(b => b.ax < h.x1) && bosses.some(b => b.ax > h.x2))) {
+      fail('01-09: люк должен помещаться между опорами');
+    }
     const spec = K.specs(R, P, T)[1].sections.flatMap(s => s.items);
-    for (const d of S.list.filter(d => /^(reduktor_sb|obshiy_vid|eskiz_vo|eskiz_vo_do)$/.test(d.id))) {
-      if (d.fmt !== 'A1' || !/^1:[1-9]\d*$/.test(d.scale)) fail(d.id + ': нужен А1 с целочисленным масштабом');
+    for (const d of S.list.filter(isAssembly)) {
       if (d.sh.p.some(q => q.t === 'T' && /^[АБ]\s*[-–—]\s*[АБ]/.test(String(q.s)))) fail(d.id + ': лишний разрез');
       if (d.id === 'reduktor_sb') continue;
       const location = re => {
@@ -144,11 +169,12 @@ try {
     const lint = ctx.DRWLINT.lint(d.sh).map(q => q.msg);
     out.sheets[d.id] = { dims, lint: lint.length, lintMsgs: lint.slice(0, 40) };
   }
-  if (P.task === 3) {
+  if (P.task === 3 || P.task === 6) {
     const items = K.specs(R, P, T)[1].sections.flatMap(s => s.items);
-    const positions = [/^Цепь/, /^Ведущий зажим/].map(re => items.find(i => re.test(i.name))?.pos);
+    const positions = [/^Цепь/, P.task === 3 ? /^Ведущий зажим/ : /барабан/, /^Редуктор/, /^Рама/, /^Электродвигатель/, /^Муфта/]
+      .map(re => items.find(i => re.test(i.name))?.pos);
     for (const d of S.list.filter(d => /^(obshiy_vid|eskiz_vo)/.test(d.id))) {
-      if (positions.some(pos => !pos || !d.sh.p.some(p => p.t === 'T' && p.pos && String(p.s) === String(pos)))) fail(d.id + ': нет позиций цепи и ведущего зажима');
+      for (const pos of positions) if (!pos || d.sh.p.filter(p => p.t === 'T' && p.pos && String(p.s) === String(pos)).length !== 1) fail(d.id + ': отсутствует или повторяется позиция ' + pos);
     }
   }
   // спецификации

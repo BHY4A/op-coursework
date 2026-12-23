@@ -609,6 +609,30 @@
   }
 
   /* ---------------------------------------------------------------- вид сбоку (снаружи) */
+  // На задаче 6 соседние крышки имеют лыски, параллельные вертикали.
+  // Радиус и расстояние до плоскости среза берём из той же трёхмерной детали.
+  function coverFace(v, x, y, g, sign) {
+    const radius = g.Df / 2;
+    let left = radius, right = radius;
+    for (const [angle, d] of g.flats || []) {
+      if (Math.cos(angle) * sign < 0) left = Math.min(left, d);
+      else right = Math.min(right, d);
+    }
+    if (v) {
+      if (left === radius && right === radius) v.circle(x, y, radius);
+      else {
+        const a = Math.acos(right / radius) / D2R, b = Math.acos(left / radius) / D2R;
+        v.arc(x, y, radius, a, 180 - b).arc(x, y, radius, 180 + b, 360 - a);
+        for (const d of [-left, right]) if (Math.abs(d) < radius) {
+          const h = Math.sqrt(radius * radius - d * d);
+          v.line(x + d, y - h, x + d, y + h);
+        }
+      }
+    }
+    return [x - left, x + right];
+  }
+
+
   function sideView(A, R, S1, view1, side, k, M) {
     const sh = new Sheet('A1', true); sh.frame = { x1: -1e5, y1: -1e5, x2: 1e5, y2: 1e5 };
     const H = R.H || {}, del = (H.del || 8) * k, gap = (H.gap || 10) * k, gB = (H.gapBot || 30) * k;
@@ -625,6 +649,15 @@
       const cv = S1.covers.find(c => c.s.pd === s.pd);
       return { s, h: hOf(s.pos), u: uOf(s.pos), rW, bossR: cv ? cv.bossR : (s.b ? s.b.D / 2 * k + 25 * k : 40 * k), D: s.b ? s.b.D / 2 * k : 30 * k };
     });
+    const v = new C.View(sh, 0, 0, k);
+    if (R.task === 6 && M) for (const p of par) {
+      const match = M.extra.find(it => it.axes[0] < -0.9 && Math.abs(hOf(it.pos) - p.h) < 0.01 &&
+        M.parts.some(q => q.kind === 'cover' && q.file === it.file));
+      if (match) {
+        p.cap = M.parts.find(q => q.file === match.file).geom;
+        p.sign = Math.sign(dot(match.axes.slice(3), side.h));
+      }
+    }
     const u0 = 0;
     const rBot = Math.max(...par.map(p => p.rW), ...A.wheels.map(w => ((w.g.daM || w.g.da || w.g.dae) / 2) * k)) + gB;
     const yb = u0 - rBot - del, pF = (H.p || 18) * k, K = (H.K || 24) * k, K1 = (H.K1 || 20) * k + 8 * k;
@@ -636,7 +669,16 @@
       if (M.dv) drawHousingEdges(sh, M.dv, k);
       else L.forEach(lp => sh.poly(lp, 1));
       const fr = M.sil.rects.filter(r => /фланцы разъёма/.test(r[4]));
-      if (fr.length) sh.line(Math.min(...fr.map(r => r[0])) * k, M.us * k, Math.max(...fr.map(r => r[2])) * k, M.us * k, 1);
+      if (fr.length) {
+        let start = Math.min(...fr.map(r => r[0]));
+        const end = Math.max(...fr.map(r => r[2]));
+        for (const p of par.filter(p => p.cap).sort((a, b) => a.h - b.h)) {
+          const [a, b] = coverFace(null, p.h / k, p.u / k, p.cap, p.sign);
+          if (a > start) v.line(start, M.us, a, M.us);
+          start = Math.max(start, b);
+        }
+        if (end > start) v.line(start, M.us, end, M.us);
+      }
       const pts = L.flat();
       M.bb = { x1: Math.min(...pts.map(p => p[0])), y1: Math.min(...pts.map(p => p[1])), x2: Math.max(...pts.map(p => p[0])), y2: Math.max(...pts.map(p => p[1])) };
       const pc = innerPoint(L.map(lp => lp.filter(p => p[1] > M.us * k + tf + 2 * k)).filter(lp => lp.length > 2));
@@ -661,7 +703,8 @@
     // бобышки и крышки подшипников, винты
     const N = [side.h[1] * side.up[2] - side.h[2] * side.up[1], side.h[2] * side.up[0] - side.h[0] * side.up[2], side.h[0] * side.up[1] - side.h[1] * side.up[0]];
     par.forEach(p => {
-      sh.circle(p.h, p.u, p.bossR + 3 * k, 1);
+      if (p.cap) coverFace(v, p.h / k, p.u / k, p.cap, p.sign);
+      else sh.circle(p.h, p.u, p.bossR + 3 * k, 1);
       if (!M || !M.dv) sh.circle(p.h, p.u, p.bossR, 1);
       const fromEnd = dot(p.s.ax, N) > 0 ? p.s.segs.at(-1) : p.s.segs[0];
       if (fromEnd.role === 'out') {
@@ -672,8 +715,13 @@
           sh.circle(p.h, p.u, sprocket.g.dd * k / 2, 3);
         }
       }
-      const rb = (p.D + p.bossR) / 2 + 1 * k, ns = p.D > 50 * k ? 6 : 4;
-      for (let i = 0; i < ns; i++) { const a = (45 + i * 360 / ns) * D2R; hexagon(sh, p.h + rb * Math.cos(a), p.u + rb * Math.sin(a), 0.85 * (H.dks || 8) * k); }
+      const rb = p.cap ? (p.cap.D + p.cap.Df) / 4 * k : (p.D + p.bossR) / 2 + k;
+      const ns = p.cap ? p.cap.n : p.D > 50 * k ? 6 : 4;
+      const phi = p.cap ? p.cap.phi ?? Math.PI / ns : 45 * D2R;
+      for (let i = 0; i < ns; i++) {
+        const a = phi + i * 2 * Math.PI / ns;
+        hexagon(sh, p.h + rb * Math.cos(a), p.u + rb * Math.sin(a), 0.85 * (p.cap?.dks || H.dks || 8) * k);
+      }
       sh.circle(p.h, p.u, rb, 3);
       sh.line(p.h - p.bossR - 6 * k, p.u, p.h + p.bossR + 6 * k, p.u, 3).line(p.h, p.u - p.bossR - 6 * k, p.h, p.u + p.bossR + 6 * k, 3);
       // стяжные болты у подшипников (вид сбоку: головка над фланцем крышки, гайка под фланцем основания)
@@ -913,7 +961,7 @@
     const bb = sh.geoBox(), ob = sh.bbox(0);
     const xs = [...new Set(pts.map(p => Math.round(p[0] * 100) / 100))].sort((a, b) => a - b), ys = [...new Set(pts.map(p => Math.round(p[1] * 100) / 100))].sort((a, b) => a - b);
     const real = v => nf(v / k, 0);
-    if (xs.length > 1) { const y = ys[0]; sh.attempt([12, 21, 30].map(d => () => sh.dimH(xs[0], y, xs[xs.length - 1], y, Math.min(bb.y1, ob.y1, y - r) - d, real(xs[xs.length - 1] - xs[0])))); }
+    if (xs.length > 1 && !o.spanOnSide) { const y = ys[0]; sh.attempt([12, 21, 30].map(d => () => sh.dimH(xs[0], y, xs[xs.length - 1], y, Math.min(bb.y1, ob.y1, y - r) - d, real(xs[xs.length - 1] - xs[0])))); }
     if (ys.length > 1) { const x = xs[xs.length - 1]; sh.attempt([12, 21, 30].map(d => () => sh.dimV(x, ys[0], x, ys[ys.length - 1], Math.max(bb.x2, ob.x2, x + r) + d, real(ys[ys.length - 1] - ys[0])))); }
     const h0 = pts.reduce((a, p) => (p[0] + p[1] < a[0] + a[1] ? p : a), pts[0]);
     sh.attempt([[-14, -14], [-14, 14], [14, -14], [-20, -8]].map(([dx, dy]) => () => sh.leader(h0[0] + Math.sign(dx) * r * 0.7, h0[1] + Math.sign(dy) * r * 0.7, h0[0] + dx, h0[1] + dy, `⌀${nf(feet.d, 0)}`, `${pts.length} отв.`, { side: dx > 0 ? 'r' : 'l' })));
@@ -949,12 +997,13 @@
     Object.values(groups).forEach(list => {
       if (list.length < 2) return;
       const horiz = list[0].horiz;
+      const chain = sh.bbox(0);
       list.sort((a, b) => horiz ? a.o[1] - b.o[1] : a.o[0] - b.o[0]);
       for (let i = 0; i + 1 < list.length; i++) {
         const a = list[i], b = list[i + 1];
         const aw = Math.abs(horiz ? (b.o[1] - a.o[1]) : (b.o[0] - a.o[0])) / k;
         const txt = awText(R, aw);
-        const ob = sh.bbox(0);   // за номерами позиций
+        const ob = task === 6 ? chain : sh.bbox(0);   // межосевые одной цепочкой за номерами позиций
         if (horiz) { const x = Math.min(bb0.x1, ob.x1) - 12 - i * 0; sh.attempt([0, 9, 18].map(d => () => sh.dimV(Math.min(a.P(-2, 0)[0], b.P(-2, 0)[0]), a.o[1], Math.min(a.P(-2, 0)[0], b.P(-2, 0)[0]), b.o[1], x - d, txt))); }
         else { const y = Math.min(bb0.y1, ob.y1) - 12; sh.attempt([0, 9, 18].map(d => () => sh.dimH(a.o[0], Math.min(a.P(-2, 0)[1], a.o[1]), b.o[0], Math.min(b.P(-2, 0)[1], b.o[1]), y - d, txt))); }
       }
@@ -965,7 +1014,7 @@
       const across = (x, r, txt, xa, xb) => {
         const xs = [x]; if (xa !== undefined) [0.3, 0.7, 0.4, 0.6, 0.15, 0.85, 0.25, 0.75].forEach(f => xs.push(xa + (xb - xa) * f)); else [1.5, -1.5, 3, -3].forEach(d => xs.push(x + d));
         const opts = [];
-        if (task === 1 && xa !== undefined) [0.1,0.2,0.35,0.45,0.55,0.65,0.8,0.9].forEach(t => xs.push(xa + (xb - xa) * t));
+        if ((task === 1 || task === 6) && xa !== undefined) [0.1,0.2,0.35,0.45,0.55,0.65,0.8,0.9].forEach(t => xs.push(xa + (xb - xa) * t));
         for (const xx of xs) {
           const p1 = s.P(xx, -r), p2 = s.P(xx, r);
           // размерная линия — через сам диаметр (fixed: без отодвигания вдоль оси — иначе размер «уплывает» от поверхности на длинных выносных линиях)
@@ -981,13 +1030,14 @@
         const b = s.b || {};
         // На одинаковых опорах одного вала размер посадки наносят один раз.
         if (task === 1 && part === 'fits' && pl !== s.places[s.places.length - 1]) return;
+        if (task !== 1 && s.places.some(q => q.a > pl.a && q.seg.d === pl.seg.d)) return;
         across((pl.a + pl.b) / 2, pl.seg.r, `⌀${nf(pl.seg.d, 0)}k6`, pl.a, pl.b);
         const xo = pl.left ? pl.a - 3 : pl.b + 3;
         // крышка подшипника есть со стороны, где за подшипником нет зубчатого венца/ступицы и других подшипников (консольная шестерня — без крышки)
         const outer = pl.left ? !s.places.some(q => q !== pl && q.a < pl.a) && !gearAt.some(g => g.x1 <= pl.a + 0.5) : !s.places.some(q => q !== pl && q.b > pl.b) && !gearAt.some(g => g.x0 >= pl.b - 0.5);
         if (b.D) {
           if (outer) {
-            if (task === 1) {
+            if (task === 1 || task === 6) {
               const edge = pl.left ? pl.a : pl.b, step = pl.left ? -1 : 1;
               across(edge + step * 4, b.D / 2, `⌀${nf(b.D, 0)}H7/h8`, edge, edge + step * 8);
             } else across(xo, b.D / 2, `⌀${nf(b.D, 0)}H7/h8`);
@@ -1002,9 +1052,15 @@
           across(g.x0 + g.l * 0.6, g.r, `⌀${nf(g.d, 0)}${task === 1 ? 'k6' : 'm6'}`, g.x0, g.x1);
           // присоединительный размер: длина выходного конца
           const opts = [];
-          [1, -1].forEach(sd => [9, 15, 22].forEach(o => { const p1 = s.P(g.x0, sd * g.r), p2 = s.P(g.x1, sd * g.r);
+          [1, -1].forEach(sd => (task === 6 ? [9, 15, 22, 28, 35] : [9, 15, 22]).forEach(o => { const p1 = s.P(g.x0, sd * g.r), p2 = s.P(g.x1, sd * g.r);
+            // У уступа вала кромка плиты может уже вести до размерной
+            // линии. В этом случае не дублируем её выносной линией.
+            const xd = p1[0] + sd * Math.sign(s.n2[0] || 1) * o;
+            const onEdge = p => S.padEdges?.some(e => Math.min(p[0], xd) >= e.left && Math.max(p[0], xd) <= e.right &&
+              Math.min(Math.abs(p[1] - e.low), Math.abs(p[1] - e.high)) < 0.25);
             const edge = S.feetY !== undefined && Math.abs(p2[1] - S.feetY) < 0.6;
-            opts.push(s.horiz ? () => sh.dimH(p1[0], p1[1], p2[0], p2[1], p1[1] + sd * Math.sign(s.n2[1] || 1) * o, nf(g.l, 0)) : () => sh.dimV(p1[0], p1[1], p2[0], p2[1], p1[0] + sd * Math.sign(s.n2[0] || 1) * o, nf(g.l, 0), edge ? {noExt2:true} : {})); }));
+            opts.push(s.horiz ? () => sh.dimH(p1[0], p1[1], p2[0], p2[1], p1[1] + sd * Math.sign(s.n2[1] || 1) * o, nf(g.l, 0)) : () => sh.dimV(p1[0], p1[1], p2[0], p2[1], xd, nf(g.l, 0), task === 6
+              ? { noExt1: onEdge(p1), noExt2: onEdge(p2) } : edge ? {noExt2:true} : {})); }));
           sh.attempt(opts);
         }
       });
@@ -1013,7 +1069,8 @@
     if (part === 'fits') return;
     const bb = sh.bbox(0);
     sh.dimH(bb0.x1, bb0.y1, bb0.x2, bb0.y1, bb.y1 - 12, nf((bb0.x2 - bb0.x1) / k, 0) + '*');
-    sh.dimV(bb0.x2, bb0.y1, bb0.x2, bb0.y2, bb.x2 + 12, nf((bb0.y2 - bb0.y1) / k, 0) + '*');
+    if (task === 6 && part === 'outer') S.overall = bb0;
+    else sh.dimV(bb0.x2, bb0.y1, bb0.x2, bb0.y2, bb.x2 + 12, nf((bb0.y2 - bb0.y1) / k, 0) + '*');
   }
 
   /* номера позиций: полки по краям изображения, без пересечения выносок */
@@ -1050,7 +1107,7 @@
         const mk = (sd2, slot, off) => () => { const [sx, sy, side] = at(sd2, slot, off); sh.posMark(it.pt[0], it.pt[1], sx, sy, ns, side, sd2 === 'b' ? -1 : 1, 'p' + (++PGSEQ)); };
         for (const off of [14, 26, 38]) for (const dv of [0, 6, -6, 12, -12, 18, -18, 27, -27]) opts.push(mk(sd, slots[i] + dv, off));
         for (const sd2 of other) { const kp = sd2 === 't' || sd2 === 'b' ? it.pt[0] : it.pt[1]; for (const off of [14, 26]) for (const dv of [0, 8, -8, 16, -16]) opts.push(mk(sd2, kp + dv, off)); }
-        for (const off of [14, 26, 38, 50]) for (const dv of [36, -36, 45, -45, 56, -56]) opts.push(mk(sd, slots[i] + dv, off));   // последним — дальше вдоль своего ряда
+        for (const off of (o.compact ? [14, 26, 38] : [14, 26, 38, 50])) for (const dv of [36, -36, 45, -45, 56, -56]) opts.push(mk(sd, slots[i] + dv, off));   // последним — дальше вдоль своего ряда
         sh.attempt(opts);
       });
     });
@@ -1092,8 +1149,7 @@
 
   const VIEWS = {
     1: { main: { u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1] }, top: true },
-    // по методичке (разд. 2.2): два вида редуктора, разрез — по основному виду; третий вид (extra) — если помещается
-    // в том же масштабе (полнота проработки, без пустого поля): задание 1 — вид слева, 3 — вид сверху, 6 — вид слева.
+    // По умолчанию два изображения. Дополнительная проекция включается в настройках.
     // задание 6: разрез по плоскости разъёма (основной) и над ним — вид вдоль валов (наблюдатель со стороны −X)
     6: { main: { u: [0, -1, 0], v: [1, 0, 0], n: [0, 0, 1] }, side: { h: [0, -1, 0], up: [0, 0, 1], along: [1, 0, 0] }, extra: { u: [-1, 0, 0], v: [0, 0, 1] } },
     // задание 3: разрез по оси червяка (основной), справа — разрез Б–Б по оси колеса (в проекционной связи по высоте)
@@ -1144,16 +1200,41 @@
         return Object.assign({ ops: H3.baseOps.concat(cov), feetBottom: H3.lvl.zBot }, mfOf(H3));
       } catch (e) { console.error(e); return null; }
     };
-    const MX = extView(V.extra || null);
+    const sb = C.opts.views?.sb || {};
+    const MX = sb.extra === true ? extView(V.extra) : null;
     // масштабы: основной вид (разрез) — как можно крупнее; неосновные виды при нехватке места — в уменьшенном масштабе
     // с сохранением проекционной связи (методичка, разд. 2.2), над ними — их масштаб
     const SC = C.scales(1);
-    const F0 = (() => { try { return root.M3D.housing3d(R, P, T || {}).fasteners; } catch (e) { return null; } })();
-    const FEET = (() => { try { return root.M3D.housing3d(R, P, T || {}).feet; } catch (e) { return null; } })();
+    const Hfeet = (() => { try { return root.M3D.housing3d(R, P, T || {}); } catch (e) { return null; } })();
+    const F0 = Hfeet?.fasteners, FEET = Hfeet?.feet;
+    const plate = (Hfeet?.baseOps || []).filter(op => !op.cut && /опорная плита|^лапы/.test(op.n) && op.base === 'XOY')
+      .flatMap(op => op.loops.filter(l => l.p).map(l => l.p.map(([x, y]) => [x, y, op.a])));
     const geo = R.task === 1 && root.M3D ? (root.M3D.housing3d(R, P, T || {}) || {}).geo : null;
     const cr = (u, v) => [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     // hook(S) — после изображения и до размеров: позиции ставятся ближе к виду, наружные размеры — за ними
     // (линии-выноски позиций пересекают только выносные линии этих размеров, что допускает ГОСТ 2.109 п. 7.6)
+    // Без плана расстояния между рядами отверстий в лапах читаются
+    // на двух существующих проекциях. Секущие плоскости проходят между
+    // рядами, поэтому образующие отверстий показываем штриховыми.
+    function wormFeet(sh, view, k, diameter) {
+      if (R.task !== 3 || MX || !FEET?.holes.length) return;
+      const xs = [...new Set(FEET.holes.map(h => dot(h, view.u)))].sort((a, b) => a - b);
+      const r = FEET.d * k / 2, y = FEET.bottom * k, top = Hfeet.lvl.zFoot * k;
+      for (const x of xs.map(x => x * k)) {
+        sh.line(x - r, y, x - r, top, 4).line(x + r, y, x + r, top, 4);
+        sh.line(x, y - 3, x, top + 3, 3);
+      }
+      const a = xs[0] * k, b = xs[xs.length - 1] * k;
+      if (diameter) {
+        const label = '⌀' + nf(FEET.d), count = FEET.holes.length + ' отв.';
+        sh.attempt([14, 21, 28].flatMap(d => [[a, 1], [b, -1], [a, -1], [b, 1]].map(([x, s]) =>
+          () => sh.leader(x + s * r, (top + y) / 2, x + s * d, y - 11, label, count, { side: s > 0 ? 'r' : 'l' }))));
+      }
+      const base = Math.min(sh.bbox(0).y1, y);
+      sh.attempt([10, 17, 24].map(offset => () => sh.dimH(a, y, b, y, base - offset, nf((b - a) / k, 0))));
+    }
+
+
     const mainSec = (k, hook) => {
       const S = geo ? sectionView(A, R, VIEWS[1].main, k, { geo, extra: [{ x1: geo.flR.x1 * k, x2: geo.flR.x2 * k, y1: (geo.ys - geo.tf) * k, y2: (geo.ys + geo.tf) * k }], split: geo.ys * k }) : sectionView(A, R, V.main, k, MS ? { model: MS.main } : {});
       if (geo) {
@@ -1173,15 +1254,18 @@
         S.feetY = yF;
         root.DRWA1.section(S);
       }
+      if (R.task === 6) S.padEdges = plate.map(loop => {
+        const xs = loop.map(p => dot(p, V.main.u) * k), ys = loop.map(p => dot(p, V.main.v) * k);
+        return { left: Math.min(...xs), right: Math.max(...xs), low: Math.min(...ys), high: Math.max(...ys) };
+      });
       if (hook) hook(S);
       if (geo && hook) return S;
+      wormFeet(S.sh, V.main, k, true);
       sectionDims(S, R, R.task, k, hook ? 'outer' : undefined);
       // установочные размеры: высоты осей над опорной плоскостью (вид-фасад) или отверстия в лапах (разрез в плане)
       axisHeights(S.sh, k, V.main.u, V.main.v, FEET, A.shafts);
       if (FEET && Math.abs(dot(cr(V.main.u, V.main.v), FEET.up)) > 0.9) {
-        let plate = [];
-        try { const H3 = root.M3D.housing3d(R, P, T || {}); plate = H3.baseOps.filter(op => !op.cut && /опорная плита|^лапы/.test(op.n) && op.base === 'XOY').flatMap(op => op.loops.filter(l => l.p).map(l => l.p.map(([x, y]) => [x, y, op.a]))); } catch (e) { plate = []; }
-        feetPlanDims(S.sh, k, V.main.u, V.main.v, FEET, { draw: true, plate, occl: [S.housingBox, S.flg].filter(Boolean) });
+        feetPlanDims(S.sh, k, V.main.u, V.main.v, FEET, { draw: true, plate, spanOnSide: V.side && sb.second !== false && MV?.feet, occl: [S.housingBox, S.flg].filter(Boolean) });
       }
       // привязка выходных концов валов (методичка: «длина и посадочный диаметр входного и выходного валов, их привязка к оси редуктора»):
       // от торца выходного конца — до оси перпендикулярного вала, а если такого нет — до оси отверстий в лапах
@@ -1199,8 +1283,22 @@
           const a = P2(tip), b = P2(ref), L = Math.abs(dot(tip, s.ax) - dot(ref, s.ax)); if (L < 5) return;
           const hor = Math.abs(dot(s.ax, U0)) > 0.9, bb = S.sh.bbox(0);
           if (hor) S.sh.attempt([12, 21, 30].flatMap(d => [() => S.sh.dimH(a[0], a[1], b[0], b[1], bb.y2 + d, nf(L, 1)), () => S.sh.dimH(a[0], a[1], b[0], b[1], bb.y1 - d, nf(L, 1))]));
+          else if (R.task === 6 && FEET?.holes.length) {
+            // Отсчёт от ближайшего ряда отверстий. Выносная начинается
+            // на оси крайнего отверстия выбранной стороны.
+            const xs = FEET.holes.filter(h => Math.abs(P2(h)[1] - b[1]) < 0.1).map(h => P2(h)[0]);
+            const right = Math.max(...xs), left = Math.min(...xs);
+            S.sh.attempt([12, 21, 30].flatMap(d => [
+              () => S.sh.dimV(a[0], a[1], right, b[1], bb.x2 + d, nf(L, 1)),
+              () => S.sh.dimV(a[0], a[1], left, b[1], bb.x1 - d, nf(L, 1))]));
+          }
           else S.sh.attempt([12, 21, 30].flatMap(d => [() => S.sh.dimV(a[0], a[1], b[0], b[1], bb.x2 + d, nf(L, 1)), () => S.sh.dimV(a[0], a[1], b[0], b[1], bb.x1 - d, nf(L, 1))]));
         });
+      }
+      // Самый длинный размер выносим за установочные.
+      if (S.overall) {
+        const b = S.overall;
+        S.sh.dimV(b.x2, b.y1, b.x2, b.y2, S.sh.bbox(0).x2 + 10, nf((b.y2 - b.y1) / k, 0) + '*');
       }
       // червячная передача: межосевое расстояние — от оси червяка до оси колеса
       if (R.task === 3 && R.g) {
@@ -1223,16 +1321,25 @@
         if (!geo) extraFasteners(S.sh, k1, MF, V.main.u, V.main.v, S.items, { cut: cutM, draw: R.task === 3 });
         // посадки — до позиций: у выносок позиций вариантов больше, они обходят размеры
         sectionDims(S, R, R.task, k1, 'fits');
+        if (R.task === 6) {
+          // На разрезе манжета и глухая крышка симметричны. Выноску
+          // тихоходной манжеты ведём с противоположной от шпонки стороны.
+          for (const it of S.items) if (it.kind === 'coverB' || (it.kind === 'seal' && it.s.segs[0].role === 'out'))
+            it.pt = [2 * it.s.o[0] - it.pt[0], it.pt[1]];
+        }
         take(S.items, list);
         if (geo) root.DRWA1.front(S, R, geo, list, k1, compact);
-        else positions(S.sh, list);
+        else positions(S.sh, list, { compact: R.task === 6 });
       });
       let G2 = null;
       const SBV = (C.opts.views && C.opts.views.sb) || {};
       if (SBV.second === false) { /* второй вид выключен в настройках */ }
       else if (V.side) G2 = sideView(A, R, k2 === k1 ? S : sectionView(A, R, V.main, k2), V.main, V.side, k2, MV);
       else if (geo && root.DRWVERT) G2 = root.DRWVERT.topView(A, R, geo, k2);
-      else if (V.second) { G2 = sectionView(A, R, V.second, k2, MS && MS.second ? { model: MS.second } : {}); sectionDims(G2, R, R.task, k2); }
+      else if (V.second) { G2 = sectionView(A, R, V.second, k2, MS && MS.second ? { model: MS.second } : {});
+        wormFeet(G2.sh, V.second, k2, false);
+        sectionDims(G2, R, R.task, k2);
+      }
       if (G2 && V.side) accessories(G2.sh, k2, F0, V.side.h, V.side.up, G2.items, {});
       else if (G2 && geo) { accessories(G2.sh, k2, F0, [-1, 0, 0], [0, 0, 1], G2.items, { lid: false }); extraFasteners(G2.sh, k2, MF, [-1, 0, 0], [0, 0, 1], G2.items, { draw: false }); }
       else if (G2 && V.second) { const w = A.wheels.find(q => q.kind === 'wormwheel'); const N2 = cr(V.second.u, V.second.v); accessories(G2.sh, k2, F0, V.second.u, V.second.v, G2.items, { cut: w ? dot(w.pos, N2) : 0 }); const skip = new Set(S.items.filter(q => q.kind === 'boltSet').map(q => 'b' + q.d + 'x' + q.L)); extraFasteners(G2.sh, k2, MF, V.second.u, V.second.v, G2.items, { cut: w ? dot(w.pos, N2) : 0, hiddenFallback: true, skip }); }
@@ -1251,16 +1358,27 @@
       return { S, G2, E, onlyE: listE.length > 0 };
     };
     if (geo) return root.DRWA1.reducer(R, P, T, build, notes, geo);
-    // Сначала пробуем 1:1 на выбранном формате. Уменьшаем второстепенные
-    // виды отдельно, если пользователь разрешил разные масштабы.
-    const plans = SC.flatMap(([k, kt]) => (C.opts.scaleUniform ? [[k, kt, k]]
-      : SC.filter(([kk]) => kk <= k && (kk === k || kk >= k / 2.5)).map(([kk]) => [k, kt, kk])));
-    for (const fmt of C.fmts()) for (const [k, kt, k2] of plans) for (const needE of (V.extra ? [true, false] : [false])) {
+    // Учитываем высоту обоих изображений до перебора выносок. Если сами
+    // детали не влезают в поле листа, пробовать натуральную величину незачем.
+    const fmt = 'A1', pair = !MX && sb.second !== false;
+    const scales = SC.filter(([k, kt]) => {
+      if (/[,.]/.test(kt)) return false;
+      if (k !== 1 || !pair) return true;
+      const box = sectionView(A, R, V.main, k, MS ? { model: MS.main } : {}).sh.geoBox();
+      if (V.side) return box.x2 - box.x1 < 500 && box.y2 - box.y1 < 350;
+      return box.y2 - box.y1 < 475;
+    });
+    const plans = scales.flatMap(([k, kt]) => (C.opts.scaleUniform || sb.second === false && !MX ? [[k, kt, k]]
+      : scales.filter(([kk]) => kk <= k && kk >= k / 2).map(([kk]) => [k, kt, kk])));
+    for (const [k, kt, k2] of plans) {
       const B = build(k, k2);
-      if (needE && !B.E) continue;
       const { S, G2, E } = B;
+      if (pair && G2 && k === k2) {
+        const sh = assemblyPair(S.sh, G2.sh, notes, !!V.second);
+        if (sh) return { sh, scale: kt, k, fmt };
+        continue;
+      }
       for (const withE of (E ? [true, false] : [false])) for (const landscape of [true, false]) {
-        if (needE && !withE) continue;
         if (!withE && B.onlyE) break;                 // без третьего вида пропали бы позиции
         const sh = new Sheet(fmt, landscape);
         const f = sh.frame;
@@ -1297,19 +1415,58 @@
     }
     return null;
   }
+  // При общем масштабе привязываем оба чертежа к одной оси, включая
+  // в расчёт места для выносок, размеров и текста фактические границы.
+  function assemblyPair(main, second, notes, landscape) {
+    for (const src of [main, second]) {
+      src.repair(3, false);
+      if (root.DRWLINT && root.DRWLINT.lint(src).length) src.repair(2);
+    }
+    const a = main.bbox(), b = second.bbox();
+    const paste = (sh, src, x, y) => {
+      for (const q of src.p) sh.p.push(DR.shiftPrim(q, x, y));
+    };
+    for (const h of [5, 3.5]) {
+      const sh = new Sheet('A1', landscape), f = sh.frame;
+      const req = (x, y, w) => sh.notes(x, y, w, notes.req, { title: 'Технические требования', h });
+      const tech = (x, y, w) => sh.notes(x, y, w, notes.tech, { title: 'Техническая характеристика', h: 3.5 });
+      if (landscape) {
+        tech(36, 16, 200);
+        req(252, 16, 378);
+        const lo = Math.max(sh.bbox().y2, sh.stamp.y2) + 8, hi = sh.reserved().y1 - 4;
+        const y0 = Math.min(a.y1, b.y1), y1 = Math.max(a.y2, b.y2);
+        const spare = f.x2 - f.x1 - (a.x2 - a.x1) - (b.x2 - b.x1);
+        if (spare < 20 || y1 - y0 > hi - lo) continue;
+        const y = (lo + hi - y0 - y1) / 2, margin = (spare - 8) / 3;
+        paste(sh, main, f.x1 + margin - a.x1, y);
+        paste(sh, second, f.x2 - margin - b.x2, y);
+      } else {
+        if (h === 5) { req(31, 15, 358); tech(410, 69, 171); }
+        else { tech(26, 10, 124); req(160, 10, 235); }
+        const lo = Math.max(sh.bbox().y2, sh.stamp.y2) + 3;
+        const spare = f.y2 - lo - (a.y2 - a.y1) - (b.y2 - b.y1);
+        const left = f.x1 + 4 - Math.min(a.x1, b.x1);
+        const right = Math.min(f.x2 - a.x2, sh.reserved().x1 - b.x2) - 4;
+        if (spare < 12 || right < left) continue;
+        const x = (left + right) / 2, margin = (spare - 6) / 3;
+        paste(sh, main, x, lo + margin - a.y1);
+        paste(sh, second, x, f.y2 - margin - b.y2);
+      }
+      return sh;
+    }
+    return null;
+  }
   function notesH(items, W) { let n = 0; items.forEach(t => { n += C.wrap(String(t), W - 8, 3.5).length; }); return n * 3.5 * 1.65; }
   function asmNotes(R, spec) {
     const K = R.K || {};
-    const last = R.task === 6 ? { T: K.TIII, n: K.nIII } : R.task === 3 ? { T: K.TII, n: K.nII } : { T: K.T2T || (R.K && R.K.T2T), n: K.n2T };
-    if (R.task === 1) Object.assign(last, root.DRWA1.actual(R));
-    const u = R.task === 6 ? R.ub * R.ut : R.task === 3 ? R.g.uf : last.u;
+    const last = root.DRWA1.actual(R, false), u = last.u;
     const shim = (() => { let p = ''; spec.sections.forEach(sc => sc.items.forEach(it => { if (/прокладок/.test(it.name)) p = it.pos; })); return p; })();
     const req = ['1. *Размеры для справок.',
       '2. Плоскость разъёма покрыть тонким слоем герметика УТ-34 ГОСТ 24285-80 при окончательной сборке.',
       '3. После сборки валы редуктора должны проворачиваться свободно, без стуков и заеданий.',
       `4. Осевую игру подшипников регулировать набором прокладок${shim ? ' поз. ' + shim : ''}.`,
       '5. Наружные поверхности корпуса красить серой эмалью ПФ-115 ГОСТ 6465-76.',
-      `6. В редуктор залить масло ${R.oil || 'И-Г-А-46'} ГОСТ 17479.4-87${R.V ? ' в количестве ' + nf(R.V, 1) + ' л' : ''}.`,
+      `6. В редуктор залить масло ${R.oil || 'И-Г-А-46'}${R.oil === 'И-70А' ? '' : ' ГОСТ 17479.4-87'}${R.V ? ' в количестве ' + nf(R.V, 1) + ' л' : ''}.`,
       '7. Перед эксплуатацией обкатать без нагрузки не менее 1 ч; течь масла и нагрев подшипниковых узлов выше 80 °C не допускаются.'];
     const nFast = (R.motor && R.motor.n) || K.nI || K.n1;
     // техническая характеристика редуктора — по методичке: частота быстроходного вала, момент на тихоходном, передаточное отношение
@@ -1816,6 +1973,6 @@
     return svg;
   }
 
-  root.DRWASM = { reportLayout, awText, bearingPlaces, housingElev, PLAN, ELEV, splitHeight, housingSheets, housingGeom, asmData, sectionView, sideView, sectionDims, positions, posFinder, asmSheet, RectSet, drawBearing, VIEWS };
+  root.DRWASM = { reportLayout, awText, bearingPlaces, housingElev, PLAN, ELEV, splitHeight, housingSheets, housingGeom, asmData, sectionView, sideView, coverFace, sectionDims, positions, posFinder, asmSheet, RectSet, drawBearing, VIEWS };
 
 })(typeof window !== 'undefined' ? window : globalThis);

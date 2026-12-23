@@ -783,7 +783,7 @@
     for (const x of [xW1 - K1 / 2, xW2 + K1 / 2]) for (const z of [-(zB + K1 / 2 - del / 2), zB + K1 / 2 - del / 2]) feetH.push([x, z]);
     ops.push(sXZ('отверстия в лапах', yFeet - 1, yBot + pF + 1, feetH.map(([x, z]) => ({ c: [r2(x), r2(z), r2(d1 / 2)] })), true));
     // В первую очередь ставим люк между крышками подшипников, оставляя
-    // 12 мм на ободок и 4 мм между ободком и круглым приливом.
+    // 12 мм на ободок и обычно 4 мм между ободком и круглым приливом.
     const upB = vb.filter(b => b.face > b.wallIn).sort((a, b) => a.ax - b.ax);
     const hatchAt = (a, b, c, d) => {
       const hx = Math.min(60, Math.floor((b - a) / 2)), hz = Math.min(60, Math.floor((d - c) / 2));
@@ -791,7 +791,13 @@
       return hx >= 20 && hz >= 15 ? { x1: x - hx, x2: x + hx, z1: z - hz, z2: z + hz, y: yTop } : null;
     };
     const first = upB[0], last = upB[upB.length - 1], zMax = Wz - 16;
-    let hatch = upB.length === 2 ? hatchAt(first.ax + first.bossR + 16, last.ax - last.bossR - 16, -zMax, zMax) : null;
+    let hatch = null;
+    if (upB.length === 2) {
+      // Если для проёма 40 мм чуть не хватает места, допустим тот же
+      // минимальный зазор 3 мм, что и при размещении люка в углу.
+      const a = first.ax + first.bossR, b = last.ax - last.bossR;
+      hatch = hatchAt(a + 16, b - 16, -zMax, zMax) || hatchAt(a + 15, b - 15, -zMax, zMax);
+    }
     // На тесной компоновке — над большим колесом или за рядами опор.
     if (!hatch && first) hatch = hatchAt(x1 + 16, first.ax - first.bossR - 16, -zMax, zMax);
     if (!hatch) hatch = hatchAt(x1 + 16, x2 - 16, Math.max(0, ...upB.map(b => b.bossR)) + 16, zMax);

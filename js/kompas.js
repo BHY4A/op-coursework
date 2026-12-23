@@ -170,7 +170,7 @@
         S('Детали', 20, det.map(p => ({ fmt: /Корпус/.test(p.name) ? ((opt.formats || {}).korpus || 'А2') : ((opt.formats || {})[p.id] || 'А3'), code: p.code, name: p.name, qty: 1 })).concat(
           extraParts.map((e, i) => Object.assign({ code: `${code} 01.00.${p2(det.length + 1 + i)}` }, e)))),
         S('Стандартные изделия', 25, fastItems().concat(bear, seals, keys).sort((a, b) => (/^Пробка/.test(a.name) - /^Пробка/.test(b.name)) || a.name.localeCompare(b.name, 'ru', { numeric: true }))  /* так сортирует КОМПАС: пробка — в конце раздела */),
-        S('Материалы', 35, [{ name: `Масло ${R.oil || 'И-Т-С-220'} ГОСТ 17479.4-87`, qty: '', note: R.V ? fnum(R.V, 2) + ' л' : '' }])
+        S('Материалы', 35, [{ name: `Масло ${R.oil || 'И-Т-С-220'}${R.oil === 'И-70А' ? '' : ' ГОСТ 17479.4-87'}`, qty: '', note: R.V ? fnum(R.V, 2) + ' л' : '' }])
       ]
     };
     pos = 0;
@@ -295,7 +295,7 @@
       try {
         // посадки с числом на полке выноски обычно убирают наложения, но иногда отнимают место у номеров позиций —
         // при замечаниях лист строится и без полок, остаётся вариант с меньшим числом замечаний
-        const asm = () => sp && fit(() => root.DRWASM.asmSheet(R, P, T || {}, sp));
+        const asm = () => sp && root.DRWASM.asmSheet(R, P, T || {}, sp);
         const nLint = x => x && root.DRWLINT ? root.DRWLINT.lint(x.sh).length : 0;   // до finalize: лист ещё дополняется
         let a = asm();
         const n1 = nLint(a);
@@ -331,7 +331,7 @@
         if (db) { out.push(db); formats[db.id] = db.fmt.replace('A', 'А').replace('x', '×'); }
       } catch (e) { console.error(e); }
       try {
-        const sp1v = root.DRWDRIVE && specs(R, P, T || {}, { formats })[1], dv = sp1v && fit(() => root.DRWDRIVE.driveSheet(R, P, T || {}, sp1v));
+        const sp1v = root.DRWDRIVE && specs(R, P, T || {}, { formats })[1], dv = sp1v && root.DRWDRIVE.driveSheet(R, P, T || {}, sp1v);
         if (dv) { const code = codeOf(P, T || {}); out.splice(1, 0, Object.assign(dv, { code: `${code} 00.00.00 ВО`, name: dv.name + '\n' + dv.nameSub, material: '', mass: '' })); formats[dv.id] = dv.fmt.replace('A', 'А'); }
       } catch (e) { console.error(e); }
       try {
@@ -342,7 +342,7 @@
           : [[R, { id: 'eskiz_vo', file: 'privod_VO_eskiz.cdw', nameSub: 'Эскиз общего вида' }]];
         let at = out.findIndex(d => d.id === 'obshiy_vid') + 1 || 1;
         list.forEach(([RR, meta]) => {
-          const ds = root.DRWSKETCH && fit(() => root.DRWSKETCH.sketchSheet(RR, P, T || {}, sp1, meta));
+          const ds = root.DRWSKETCH && root.DRWSKETCH.sketchSheet(RR, P, T || {}, sp1, meta);
           if (ds) { out.splice(at++, 0, Object.assign(ds, { code: `${code} 00.00.00 ВО`, name: ds.name + '\n' + ds.nameSub, material: '', mass: '' })); formats[ds.id] = ds.fmt.replace('A', 'А'); }
         });
       } catch (e) { console.error(e); }

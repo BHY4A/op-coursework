@@ -26,9 +26,13 @@
       o: flip(s.o), d: flip(s.d), n2: flip(s.n2), P: (x, r) => flip(s.P(x, r))
     }));
   }
-  function actual(R, P) {
-    const u = R.gC.uf * R.gT.uf, n = R.motor.n / u;
-    return { u, n, T: R.K.T2T * R.K.n2T / n };
+  // После подбора числа зубьев меняются частота и момент при той же
+  // мощности. В характеристику редуктора не входит цепная передача.
+  function actual(R, drive = true) {
+    const reducer = R.task === 1 ? R.gC.uf * R.gT.uf : R.task === 3 ? R.g.uf : R.gB.uf * R.gT.uf;
+    const shaft = R.task === 1 ? '2T' : R.task === 3 ? (drive ? 'III' : 'II') : (drive ? 'IV' : 'III');
+    const u = drive && R.chn ? reducer * R.chn.uf : reducer, n = R.motor.n / u;
+    return { u, n, T: R.K['T' + shaft] * R.K['n' + shaft] / n };
   }
   const width = b => b.x2 - b.x1, height = b => b.y2 - b.y1;
   function paste(sh, src, dx, dy) {
@@ -255,5 +259,82 @@
     }
     return null;
   }
-  root.DRWA1 = { faceLeft, section, actual, reducer, front, plan, drive };
+  // Общий вид и эскиз приводов с цепной передачей. Привязка по x общая.
+  // Штамп иногда помещается под рамой рядом с барабаном даже тогда,
+  // когда прямоугольник, охватывающий весь вид, пересекает штамп.
+  function drivePair(fr, tp, notes) {
+    const a=fr.bbox(), b=tp.bbox();
+    const x1=Math.min(a.x1,b.x1), x2=Math.max(a.x2,b.x2);
+    if (x2-x1>808 || height(a)+height(b)>819) return null;
+    for (const src of [fr,tp]) {
+      src.repair(3,false);
+      if (root.DRWLINT && root.DRWLINT.lint(src).length) src.repair(1);
+    }
+    // Верхняя и нижняя границы видов вместе с выносными линиями,
+    // осями и текстом по полосам шириной 1 мм. Зазор между ними
+    // учитывает выступающие детали и не требует сдвигать оси валов.
+    function profile(src) {
+      const box=src.bbox(), low=[], high=[];
+      for (const q of src.p) {
+        const p=q.a;
+        let r;
+        if (q.t==='L') r={x1:Math.min(p[0],p[2]),x2:Math.max(p[0],p[2]),y1:Math.min(p[1],p[3]),y2:Math.max(p[1],p[3])};
+        else if (q.t==='C' || q.t==='A') r={x1:p[0]-p[2],x2:p[0]+p[2],y1:p[1]-p[2],y2:p[1]+p[2]};
+        else if (q.t==='T') r=src.textRect(q,0.5);
+        else continue;
+        for(let i=Math.floor(r.x1)-2;i<=Math.ceil(r.x2)+2;i++){
+          low[i]=Math.min(low[i]??Infinity,r.y1);
+          high[i]=Math.max(high[i]??-Infinity,r.y2);
+        }
+      }
+      return {box,low,high};
+    }
+    const A=profile(fr),B=profile(tp);
+    const l=Math.floor(Math.min(A.box.x1,B.box.x1)), r=Math.ceil(Math.max(A.box.x2,B.box.x2));
+    let sep=tp.geoBox().y2-fr.geoBox().y1+14;
+    for(let i=l;i<=r;i++) if(A.low[i]!=null && B.high[i]!=null) sep=Math.max(sep,B.high[i]-A.low[i]+6);
+    for(const land of [true,false]){
+      const sh=new C.Sheet('A1',land),f=sh.frame, rev=sh.reserved();
+      const minX=f.x1+4-l, maxX=f.x2-4-r;
+      if(minX>maxX || A.box.y2-B.box.y1+sep > f.y2-f.y1-8) continue;
+      // Текст либо в двух колонках рядом со штампом, либо над ним.
+      for(const band of [true,false]){
+        const info=new C.Sheet('A1',land);
+        const h=band && land ? 5 : 3.5;
+        const note=(x,y,w,items,title)=>info.notes(x,y,w,items,{title,h});
+        if(band){
+          const x=land?240:162;
+          note(31,15,x-43,notes.tech,'Техническая характеристика');
+          note(x,15,sh.stamp.x1-x-10,notes.req,'Технические требования');
+        } else {
+          const x=sh.stamp.x1+2;
+          const ht=note(x,71,180,notes.req,'Технические требования');
+          note(x,ht+78,180,notes.tech,'Техническая характеристика');
+        }
+        const area=info.bbox();
+        let best;
+        for(let dx=minX;dx<=maxX;dx+=2){
+          let hi=f.y2-5-A.box.y2, lo=f.y1+6-B.box.y1;
+          for(let i=l;i<=r;i++){
+            const x=i+dx;
+            if(A.high[i]!=null && x>=rev.x1-3 && x<=rev.x2+3) hi=Math.min(hi,rev.y1-4-A.high[i]);
+            if(B.low[i]==null) continue;
+            if(x>=sh.stamp.x1-4) lo=Math.max(lo,sh.stamp.y2+6-B.low[i]);
+            if(x>=area.x1-4 && x<=area.x2+4) lo=Math.max(lo,area.y2+7-B.low[i]);
+          }
+          const spare=hi-lo-sep, score=Math.min(spare,32)-Math.abs(dx-(minX+maxX)/2)*0.45;
+          if(spare>=0 && (!best || score>best.score)) best={dx,lo,hi,spare,score};
+        }
+        if(!best) continue;
+        const {dx,hi,lo,spare}=best;
+        const pad=spare*0.28;
+        paste(sh,fr,dx,hi-pad);
+        paste(sh,tp,dx,lo+pad);
+        paste(sh,info,0,0);
+        return sh;
+      }
+    }
+    return null;
+  }
+  root.DRWA1 = { faceLeft, section, actual, reducer, front, plan, drive, drivePair };
 })(typeof window !== 'undefined' ? window : globalThis);

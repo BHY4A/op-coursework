@@ -115,7 +115,8 @@
   // краткие пометки расчётных модулей: «табл. 8.7 [Ч]» → «табл. 8.7 [2]», «[Ч], с. 141» → «[2, с. 141]»
   const SHORT = { 'Ч': 'ch', 'М': 'met' };
   function refsText(s, mode, refNo) {
-    s = s.replace(/\[([ЧМ])\],?\s+(с\.\s*[\d–-]+)/g, (m, k, w) => `[[${SHORT[k]}|${w}]]`).replace(/\[([ЧМ])\]/g, (m, k) => `[[${SHORT[k]}|]]`);
+    s = s.replace(/\[([ЧМ])\],?\s+(с\.\s*[\d–-]+)/g, (m, k, w) => `[[${SHORT[k]}|${w}]]`)
+      .replace(/\[([ЧМ])(?:,\s*([^\]]+))?\]/g, (m, k, w = '') => `[[${SHORT[k]}|${w}]]`);
     const out = s.replace(REF_GRP, (m, sp, grp, at, all) => {
       const list = [...grp.matchAll(REF_ONE)].map(x => ({ n: refNo(x[1]), w: x[2] }));
       if (mode === 'num') return sp + '[' + [...new Set(list.map(x => x.n))].join(', ') + ']';
@@ -250,7 +251,9 @@
   }
   function conclusion(doc, ctx, st) {
     const R = ctx.S.R, P = ctx.S.P, task = ctx.D.TASKS[P.task];
-    doc.html(st.text(`В курсовом проекте спроектирован ${lc(task.title)} с заданными мощностью ${ctx.F.fnum(P.Pout, 0)} кВт и частотой вращения выходного вала ${ctx.F.fnum(P.nout, 0)} мин<sup>−1</sup>. Основные результаты:`), { keepNext: true });
+    const nOut = P.task === 1 ? R.motor.n / (R.gC.uf * R.gT.uf) : R.nOut;
+    const uDrive = R.motor.n / nOut;
+    doc.html(st.text(`В курсовом проекте спроектирован ${lc(task.title)} с заданными мощностью ${ctx.F.fnum(P.Pout, 0)} кВт и частотой вращения выходного вала ${ctx.F.fnum(P.nout, 0)} мин<sup>−1</sup>. Фактическое передаточное число привода составляет ${ctx.F.fnum(uDrive)}, частота вращения выходного вала — ${ctx.F.fnum(nOut)} мин<sup>−1</sup>. Основные результаты:`), { keepNext: true });
     (R.summary || []).forEach(([k, v], i, a) => doc.html('– ' + lc(k) + ' — ' + symHtml(v) + (i === a.length - 1 ? '.' : ';')));
     let bad = 0; for (const s of R.sections) for (const it of s.items) if (it.k === 'check' && !it.ok) bad++;
     doc.html(bad ? `Часть проверочных условий (${bad}) не выполняется — требуется корректировка размеров по замечаниям в соответствующих разделах.` : 'Все проверочные расчёты (контактная и изгибная выносливость передач, прочность валов, смятие шпонок, долговечность подшипников) выполняются, следовательно, принятые размеры и материалы обеспечивают работоспособность привода в течение заданного срока службы.');
