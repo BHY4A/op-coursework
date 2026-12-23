@@ -1,7 +1,8 @@
 /* Сочетания настроек, которые пользователь может выбрать в утилите, — для тестов (tests/combos.js) и отладочного KOMPAS Build.
    Каждое сочетание меняет одну настройку относительно умолчания: расчётные методики (раздел «Методика расчёта»),
    двигатель (частота и любой подходящий из списка), константы методики (на краях разумного диапазона) и настройки чертежей.
-   OPT_COMBOS(no, {calc, motors, consts, drw}) → [{ key, name, O?, T? }]; key — латиница для имени папки. */
+   OPT_COMBOS(no, {calc, motors, consts, drw}, P0?) → [{ key, name, O?, T? }]; key — латиница для имени папки.
+   Тесты передают параметры P0 явно, поскольку в списке на сайте нет вариантов 06-07…06-10. */
 (function () {
   'use strict';
   const TC = () => window.TASKS_CALC, D = () => window.DATA;
@@ -48,9 +49,9 @@
     ['Kt', [3], 'Kt теплопередачи', () => 9, () => 17],
   ];
   const fnum = v => String(v).replace('.', ',');
-  function combos(no, sel) {
+  function combos(no, sel, P0 = TC().defaults(no)) {
     sel = Object.assign({ calc: true, motors: true, consts: true, drw: true }, sel || {});
-    const P0 = TC().defaults(no), task = P0.task, O0 = P0.O, out = [];
+    const task = P0.task, O0 = P0.O, out = [];
     const add = (key, name, O, T) => out.push(O ? { key, name, O } : { key, name, T });
     if (sel.calc) SEG.forEach(([k, ts, vals]) => { if (ts.includes(task)) vals.forEach(([v, name]) => { if (v !== O0[k]) add(k + '_' + String(v).replace('.', ''), name, { [k]: v }); }); });
     if (sel.motors) {

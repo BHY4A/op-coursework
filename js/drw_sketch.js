@@ -9,6 +9,7 @@
 (function (root) {
   'use strict';
   const C = root.DRWCORE;
+  const mark = C.markDrivePart;
   const nf = (x, d) => C.fmtNum(x, d === undefined ? 0 : d);
   const CH = { 10: [100, 46], 12: [120, 52], 14: [140, 58], 16: [160, 64], 18: [180, 70] };   // швеллеры: h, b
   const E = [[1, 0, 0], [0, 1, 0], [0, 0, 1]];
@@ -254,10 +255,12 @@
     const put = (x1, y1, x2, y2, st) => { const key = [x1, y1, x2, y2].map(v => v.toFixed(1)).join(','), k2 = [x2, y2, x1, y1].map(v => v.toFixed(1)).join(','); if (seen.has(key) || seen.has(k2)) return; seen.add(key); sh.line(x1, y1, x2, y2, st); };
     const inR = (x, y) => occR.some(r => x > r.x1 + 0.01 && x < r.x2 - 0.01 && y > r.y1 + 0.01 && y < r.y2 - 0.01);
     list.forEach(q => {
+      const start = sh.p.length;
       if (q.t === 'c' && q.ax === V.d) {
         const [cx, cy] = P(q.c[V.u], q.c[V.v]);
         if (inR(cx, cy)) return;
         sh.circle(cx, cy, q.r * k, q.st);
+        mark(sh, start, q.tag);
         occC.push({ x: cx, y: cy, r: q.r * k });
         return;
       }
@@ -265,6 +268,7 @@
       const r = { x1: Math.min(a[0], b[0]), x2: Math.max(a[0], b[0]), y1: Math.min(a[1], b[1]), y2: Math.max(a[1], b[1]) };
       const S = new RS(); S.add(r); occR.forEach(o => S.sub(o));
       S.solve().edges.forEach(([x1, y1, x2, y2]) => clipC(x1, y1, x2, y2, occC).forEach(s => put(...s, q.st)));
+      mark(sh, start, q.tag);
       occR.push(r);
     });
   };
@@ -355,10 +359,10 @@
     if (Lt.vert) {
       sc.box([D.fx0, -D.half, D.zTop - D.hc], [D.fx1, D.half, D.zTop], 1, 'frame');
       const s = D.sp, z = D.bottom, c = Lt.shafts[2].o, yc = z + s.centerFromBottom;
-      sc.cyl(2, c, z, z + s.l, s.Dst / 2);
-      sc.cyl(2, c, yc - s.b / 2, yc + s.b / 2, s.D / 2);
-      sc.cyl(2, c, z - s.tw, z, s.Dwasher / 2);
-      sc.cyl(2, c, z - s.tw - s.H, z - s.tw, s.S / 2);
+      sc.cyl(2, c, z, z + s.l, s.Dst / 2, 1, 'sprocket');
+      sc.cyl(2, c, yc - s.b / 2, yc + s.b / 2, s.D / 2, 1, 'sprocket');
+      sc.cyl(2, c, z - s.tw, z, s.Dwasher / 2, 1, 'sprocket');
+      sc.cyl(2, c, z - s.tw - s.H, z - s.tw, s.S / 2, 1, 'sprocket');
     } else {
       [D.yL, D.yR].forEach(y => sc.box([D.fx0, y - b2, D.zTop - D.hc], [D.fx1, y + b2, D.zTop], 1, 'frame'));
       [D.fx0 + b2, D.fx1 - b2].forEach(x => sc.box([x - b2, D.yL + b2, D.zTop - D.hc], [x + b2, D.yR - b2, D.zTop], 1, 'frame'));
@@ -378,6 +382,7 @@
         // Вид вдоль валов. В плане та же ось листа направлена по −y.
         sc.render(sh, 'left', k);
         for (const p of sh.p) { p.a[0] *= -1; if (p.t === 'L') p.a[2] *= -1; }
+        const from = sh.p.length;
         const v = new C.View(sh, 0, 0, k);
         for (const cap of Lt.caps.filter(q => q.dir < 0)) {
           const x = -cap.c[1], r = cap.r, n = r < 70 ? 4 : 6;
@@ -388,6 +393,7 @@
             v.circle(x+(r-9)*Math.cos(t),(r-9)*Math.sin(t),4);
           }
         }
+        mark(sh, from, 'red');
         const rb=unionBox(Lt.walls);
         items.front.push({kind:'red',pt:[-rb.hi[1]*k*0.35,rb.hi[2]*k*0.72]});
         items.front.push({kind:'frame',pt:[-D.yL*k,(D.zTop-D.hc*0.5)*k]});
@@ -399,6 +405,7 @@
       {
         // На эскизе оставляем характерные линии двигателя, муфты и фланца.
         const v = new C.View(sh, 0, 0, k);
+        let from = sh.p.length;
         for (const sign of [-1, 1]) {
           for (let j = 1; j <= 6; j++) {
             const y = sign * D.h * j / 8;
@@ -407,8 +414,10 @@
             } else v.line(x0 + 8, y, xm1 - Lb * 0.18 - 8, y, 2);
             v.line(xm1 - Lb * 0.18 + 10, y, xm1 - 10, y, 2);
           }
+          from = mark(sh, from, 'motor');
           const pin = sign * c.D0 / 2;
           for (const u of [-1, 1]) v.line(D.endX - c.b, pin + u * c.dp / 2, D.mEnd + c.b, pin + u * c.dp / 2, 4);
+          from = mark(sh, from, 'coupling');
         }
         if (!Lt.vert) {
           for (const sign of [-1,1]) {
@@ -420,6 +429,7 @@
             }
           }
         }
+        from = mark(sh, from, 'coupling');
         if (vw === 'front' && Lt.vert) v.line(Lt.flange.lo[0], Lt.zp, Lt.flange.hi[0], Lt.zp);
         else if (vw === 'front') {
           const cap=Lt.caps.find(q=>q.ax===1 && q.dir<0);
@@ -443,6 +453,7 @@
             }
           }
         }
+        mark(sh, from, 'red');
       }
       // оси валов
       Lt.shafts.forEach((s, si) => {
@@ -466,7 +477,9 @@
       { const a = P([D.mEnd - 10, 0, 0]), b = P([xm1 + 10, 0, 0]); sh.line(a[0], a[1], b[0], b[1], 3); }
       // отверстия под фундаментные болты (вид сверху)
       if (vw === 'top') {
+        const from = sh.p.length;
         D.floor.forEach(([x, y]) => { const c = P([x, y, 0]); sh.circle(c[0], c[1], D.dF / 2 * k, 1); sh.line(c[0] - D.dF * k, c[1], c[0] + D.dF * k, c[1], 3).line(c[0], c[1] - D.dF * k, c[0], c[1] + D.dF * k, 3); });
+        mark(sh, from, 'frame');
       }
       // позиции
       // точка позиции редуктора: выноска идёт вертикально — не по оси вертикального вала и не через середину межосевого размера

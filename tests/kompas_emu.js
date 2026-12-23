@@ -5,20 +5,21 @@
    и падения макроса — код выхода 1; так же — если модель хуже сходится с журналами калибровки настоящего КОМПАС (kompas_emu/cal). Обозначения, нарисованные отрезками вместо объектов КОМПАС, — в сводке. */
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const { load } = require('./load.js');
+const { parseCases, params } = require('./cases.js');
 const ROOT = path.join(__dirname, '..');
 const ctx = load(ROOT);
 const TC = ctx.TASKS_CALC;
 const args = process.argv.slice(2);
 const pngDir = args.includes('--png') ? args[args.indexOf('--png') + 1] : null;
 const sel = (args[0] && !args[0].startsWith('--') ? args[0] : '4,16,22').toLowerCase();
-const vars = sel === 'all' ? Array.from({ length: 26 }, (_, i) => i + 1) : sel.split(',').map(Number);
+const vars = sel.split(',').flatMap(token => parseCases(token.trim()));
 // --opt '{"O": {…}, "T": {…}}' — сочетание расчётных настроек и настроек чертежей (tests/combos.js)
 const OPT = args.includes('--opt') ? JSON.parse(args[args.indexOf('--opt') + 1]) : {};
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kemu-'));
 let bad = 0;
 const tot = {};
 for (const v of vars) {
-  const P = TC.defaults(v);
+  const P = params(TC, v);
   Object.assign(P.O, OPT.O || {});
   const R = TC['task' + P.task](P);
   const dir = path.join(tmp, 'v' + v), out = path.join(dir, 'out');

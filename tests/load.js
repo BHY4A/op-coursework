@@ -5,9 +5,10 @@ const fs = require('fs'), vm = require('vm'), path = require('path');
 
 function load(root) {
   root = root || path.resolve(__dirname, '..');
-  const ctx = { console, Math, JSON, Date, setTimeout, clearTimeout, requestAnimationFrame: f => setTimeout(f, 0), performance: { now: () => Date.now() } };
+  // В новых Node глобальные объекты доступны без прокси. Math, JSON и Date берём из самой VM.
+  const ctx = vm.createContext(vm.constants?.DONT_CONTEXTIFY ?? {});
+  Object.assign(ctx, { console, setTimeout, clearTimeout, requestAnimationFrame: f => setTimeout(f, 0), performance });
   ctx.window = ctx; ctx.globalThis = ctx; ctx.self = ctx;
-  vm.createContext(ctx);
   const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const scripts = [...html.matchAll(/<script src="(js\/[^"?]+)/g)].map(m => m[1]).filter(s => !/app\.js|suite\.js|debug\.js/.test(s));
   for (const s of scripts) vm.runInContext(fs.readFileSync(path.join(root, s), 'utf8'), ctx, { filename: s });

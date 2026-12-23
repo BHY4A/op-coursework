@@ -8,6 +8,7 @@
   const nf = (x, d) => C.fmtNum(x, d === undefined ? 0 : d);
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const CAN = { XOY: [0, 1], XOZ: [0, 2], YOZ: [1, 2] }, NRM = { XOY: 2, XOZ: 1, YOZ: 0 };
+  const mark = C.markDrivePart;
 
   /* ---------- растровое объединение проекций → контур (ломаные) */
   function Raster(cell) { this.c = cell; this.rows = new Map(); }
@@ -179,14 +180,16 @@
   /* ---------- сцена общего вида в координатах рамы (fx, fy, fz): ящики, цилиндры, редуктор (по 3D-модели), ветви цепи */
   function driveScene(R, L, ch) {
     const { F } = L, m = F.m, o = [];
-    const box = (lo, hi, st, item) => o.push({ t: 'b', lo, hi, st: st || 1, item });
-    const cyl = (ax, c, a1, a2, r, st, item, inner) => { const lo = c.slice(), hi = c.slice(); for (let i = 0; i < 3; i++) { if (i === ax) { lo[i] = Math.min(a1, a2); hi[i] = Math.max(a1, a2); } else { lo[i] = c[i] - r; hi[i] = c[i] + r; } } o.push({ t: 'c', ax, c, lo, hi, r, st: st || 1, item, inner }); };
+    let part = 'frame';
+    const box = (lo, hi, st, item) => o.push({ t: 'b', lo, hi, st: st || 1, item, part });
+    const cyl = (ax, c, a1, a2, r, st, item, inner) => { const lo = c.slice(), hi = c.slice(); for (let i = 0; i < 3; i++) { if (i === ax) { lo[i] = Math.min(a1, a2); hi[i] = Math.max(a1, a2); } else { lo[i] = c[i] - r; hi[i] = c[i] + r; } } o.push({ t: 'c', ax, c, lo, hi, r, st: st || 1, item, inner, part }); };
     // Для торцевых проекций разделяем кожух, щиты, статор и лапы,
     // чтобы каждый узел закрывал только фактическую область проекции.
     const b2 = F.bc / 2, ax = F.Hin + F.tr, zM0 = F.raise + F.tm;
     for (const y of [F.yL, F.yR]) box([F.fx0, y - b2, -F.hc], [F.fx1, y + b2, 0], 1, 'frame');
     F.cross.forEach(c => c.top ? box([c.x - b2, F.yL - b2, 0], [c.x + b2, F.yR + b2, F.hc]) : box([c.x - b2, F.yL + b2, -F.hc], [c.x + b2, F.yR - b2, 0]));
     for (const p of F.padsR.concat(F.padsM)) box([p.x1, p.y1, p.z0 || 0], [p.x2, p.y2, (p.z0 || 0) + p.t]);
+    part = 'motor';
     const l = m.l30 - m.l1, x = F.mSh, y = F.axY, r = motorRadius(m);
     const rotor = (a, b, rad, item, inner) => cyl(0, [0, y, ax], a, b, rad, 1, item, inner);
     rotor(x, x + l * 0.115 - 9, 0.54 * r);
@@ -203,6 +206,7 @@
       box([h.fx - m.d10, h.fy - m.d10, z], [h.fx + m.d10, h.fy + m.d10, z + 2]);
       box([h.fx - 8, h.fy - 0.8 * m.d10, z + 2], [h.fx + 8, h.fy + 0.8 * m.d10, z + 2 + 0.65 * m.d10]);
     }
+    part = 'coupling';
     const g = inputCoupling(L);
     for (const sign of [-1, 1]) {
       const end = sign > 0 ? F.mEnd : F.mEnd - g.C;
@@ -251,6 +255,7 @@
     const hidden = (x, y) => U.inside(x, y);
     const circ = (x, y, r, st) => circleArcs(x, y, r, hidden).forEach(a => drawArc(sh, a, st));
     list.forEach(q => {
+      const from = sh.p.length;
       let ctr;
       if (q.t === 'red') {
         red.edges.forEach(e => seg(...e, 1));
@@ -296,6 +301,7 @@
         }
         U.rect(x1, y1, x2, y2);
       }
+      mark(sh, from, q.part || q.item);
       if (q.item && ctr) items.push({ kind: q.item, pt: ctr });
     });
     if (vw === 'topR') inputView(L, sh, items, k, true, true, U);
@@ -413,7 +419,9 @@
         const pad = F.padsM.find(p => q.fx >= p.x1 && q.fx <= p.x2), stop = Y + sign * r;
         if (pad) {
           const outer = sign > 0 ? pad.y2 : pad.y1;
+          const from = v.sh.p.length;
           v.poly([[pad.x1, stop], [pad.x1, outer], [pad.x2, outer], [pad.x2, stop]], 1, false);
+          mark(v.sh, from, 'frame');
         }
         v.poly([[q.fx - w, stop], [q.fx - w, edge - sign * 4], [q.fx - w + 4, edge],
           [q.fx + w - 4, edge], [q.fx + w, edge - sign * 4], [q.fx + w, stop]], 1, false);
@@ -553,6 +561,7 @@
     const tp = root.DRWVERT.topView(A, R, H3.geo, k, { drive: true, reverse: true, shaftEnd: start }).sh;
     const f = new C.View(fr, 0, 0, k), p = new C.View(tp, 0, 0, k);
     driveHousing(new C.View(fr, 0, L.zOff * k, k), L, start);
+    const redFront = mark(fr, 0, 'red'), redTop = mark(tp, 0, 'red');
     box(f, F.fx0, -F.hc, F.fx1, 0);
     // Край плиты за электродвигателем закрыт его корпусом.
     const u = (F.fx1 - F.mSh) / (F.m.l30 - F.m.l1), mr = motorRadius(F.m);
@@ -582,12 +591,16 @@
         f.line(q.fx, 6, q.fx, -F.hc - 6, 3);
       }
     }
+    const frameEnd = mark(fr, redFront, 'frame');
+    mark(tp, redTop, 'frame');
     // Звёздочка посажена на выходной конец, выполнен проход в плите.
     const x = out.pos[0], y = out.pos[1] + L.zOff - 2, yc = y + sp.centerFromBottom;
     const yb = yc - sp.b / 2, yt = yc + sp.b / 2, radius = sp.D / 2, hub = sp.Dst / 2;
     for (const s of [-1, 1]) {
       const r = x + s * hub;
+      const boreStart = fr.p.length;
       f.line(x + s * F.bore.d / 2, 0, x + s * F.bore.d / 2, -F.hc, 4);
+      mark(fr, boreStart, 'frame');
       f.line(r, -F.hc, r, y + sp.l, 4).line(r, -F.hc, r, yt);
       f.line(r, yb, r, y + 2).line(r, y + 2, r - s * 2, y);
       f.line(x + s * sp.d / 2, y + 2, x + s * sp.d / 2, y + sp.l, 4);
@@ -598,9 +611,13 @@
     box(f, x - sp.Dwasher / 2, y - sp.tw, x + sp.Dwasher / 2, y);
     hexSide(f, x, y - sp.tw, sp.S, sp.H, 0, -1);
     f.line(x, y - sp.tw - sp.H - 7, x, 8, 3);
+    mark(fr, frameEnd, 'sprocket');
     for (const [v, plan] of [[f, false], [p, true]]) {
+      const from = v.sh.p.length;
       airMotor(v, F, plan);
+      const end = mark(v.sh, from, 'motor');
       coupling(v, F, plan, c);
+      mark(v.sh, end, 'coupling');
     }
     p.line(start, F.axY, F.mSh + F.m.l30 - F.m.l1 + 8, F.axY, 3);
     const point = (kind, a, b) => ({ kind, pt: [a * k, b * k] });
@@ -720,6 +737,7 @@
     const { F, H3 } = L, { m, bc, tc, hc, sc } = F, b = bc / 2;
     const P = (x, y) => turn ? [-y * k, x * k] : [x * k, y * k];
     const v = {
+      sh,
       line(x, y, a, b, st) { sh.line(...P(x, y), ...P(a, b), st); return this; },
       poly(pts, st, close) { sh.poly(pts.map(p => P(...p)), st, close); return this; },
       circle(x, y, r, st) { sh.circle(...P(x, y), k * r, st); return this; },
@@ -727,7 +745,9 @@
     };
     const g = inputCoupling(L), start = F.mEnd - g.C - g.l, y = plan ? F.axY : F.tr + F.Hin;
     const x = F.mSh, l = m.l30 - m.l1, r = motorRadius(m);
+    const from = sh.p.length;
     airMotor(v, F, plan);
+    const motorEnd = mark(sh, from, 'motor');
     if (plan && F.R.task === 3) {
       const fl = H3.coverOps.find(o => o.n === 'фланцы разъёма');
       const upper = new Raster(0.5);
@@ -740,7 +760,9 @@
       };
       coupling(clipped, F, plan, g);
     } else coupling(v, F, plan, g);
+    mark(sh, motorEnd, 'coupling');
     v.line(start - 8, y, x + l + 8, y, 3);
+    const frameStart = sh.p.length;
     items.push({ kind: 'motor', pt: P(x + 0.63 * l, y + r * 0.46) },
       { kind: 'coupling', pt: P(F.mEnd + g.b / 2, y + 0.33 * g.D) });
     const zFeet = H3.lvl.zFoot + L.zOff, d = F.dRed - 3;
@@ -772,6 +794,7 @@
         hexSide(v, q.fx, zFeet + 3, 1.55 * d, 0.65 * d);
       }
       items.push({ kind: 'frame', pt: P((F.fx0 + F.fx1) / 2, -hc / 2) });
+      mark(sh, frameStart, 'frame');
       return;
     }
 
@@ -814,6 +837,7 @@
       v.circle(fx, fy, a).line(fx - a - 5, fy, fx + a + 5, fy, 3).line(fx, fy - a - 5, fx, fy + a + 5, 3);
     }
     items.push({ kind: 'frame', pt: P(F.mSh, F.yR) });
+    mark(sh, frameStart, 'frame');
   }
 
 
@@ -836,6 +860,7 @@
       sil.edges.forEach(e => sh.line(...e, 1));
       sil.arcs.forEach(a => drawArc(sh, a, 1));
       housingDetails(L, sh, k, vw === 'top', false);
+      mark(sh, 0, 'red');
       const rb = sh.bbox(0);
       items[vw].push({ kind: 'red', pt: [(rb.x1 + rb.x2) / 2, vw === 'front' ? rb.y2 - (rb.y2 - rb.y1) * 0.25 : (rb.y1 + rb.y2) / 2] });
       inputView(L, sh, items[vw], k, vw === 'top', false, sil.raster);

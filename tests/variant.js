@@ -2,6 +2,8 @@
    Выводит JSON: листы, размеры на листах (для сравнения со снимком), замечания линтера, нарушения инвариантов. */
 'use strict';
 const { load } = require('./load');
+const { params } = require('./cases');
+const { checkGuide } = require('./guide');
 
 const no = +process.argv[2];
 // необязательный третий аргумент — сочетание настроек: {"O": {расчётные настройки}, "T": {настройки чертежей}}
@@ -11,7 +13,7 @@ const out = { no, sheets: {}, specs: 0, fails: [], ms: 0 };
 const fail = m => out.fails.push(m);
 const t0 = Date.now();
 try {
-  const TC = ctx.TASKS_CALC, P = TC.defaults(no, no > 26 ? { task: 6, v: no - 20 } : undefined);
+  const TC = ctx.TASKS_CALC, P = params(TC, no);
   Object.assign(P.O, OPT.O || {});
   const R = TC['task' + P.task](P);
   out.task = P.task;
@@ -140,6 +142,8 @@ try {
       fail('частота вращения на листах не соответствует фактическим передаточным числам');
     }
   }
+  const driveSpec = K.specs(R, P, T).find(s => s.file === 'spec_privod.cdw');
+  if (!driveSpec) throw new Error('Нет спецификации привода spec_privod.cdw');
   if (P.task === 1) {
     const geo = ctx.M3D.housing3d(R, P, T).geo;
     if (geo.S.cavs.length !== 1) fail('корпус задания 1 должен иметь общую коробчатую полость');
@@ -153,7 +157,7 @@ try {
     if (no === 9 && !process.argv[3] && !(h && bosses.some(b => b.ax < h.x1) && bosses.some(b => b.ax > h.x2))) {
       fail('01-09: люк должен помещаться между опорами');
     }
-    const spec = K.specs(R, P, T)[1].sections.flatMap(s => s.items);
+    const spec = driveSpec.sections.flatMap(s => s.items);
     for (const d of S.list.filter(isAssembly)) {
       if (d.sh.p.some(q => q.t === 'T' && /^[АБ]\s*[-–—]\s*[АБ]/.test(String(q.s)))) fail(d.id + ': лишний разрез');
       if (d.id === 'reduktor_sb') continue;
@@ -196,8 +200,9 @@ try {
     const lint = ctx.DRWLINT.lint(d.sh).map(q => q.msg);
     out.sheets[d.id] = { dims, lint: lint.length, lintMsgs: lint.slice(0, 40) };
   }
+  if (!process.argv[3]) checkGuide(ctx, S.list, driveSpec, R, fail);
   if (P.task === 3 || P.task === 6) {
-    const items = K.specs(R, P, T)[1].sections.flatMap(s => s.items);
+    const items = driveSpec.sections.flatMap(s => s.items);
     const positions = [/^Цепь/, P.task === 3 ? /^Ведущий зажим/ : /барабан/, /^Редуктор/, /^Рама/, /^Электродвигатель/, /^Муфта/]
       .map(re => items.find(i => re.test(i.name))?.pos);
     for (const d of S.list.filter(d => /^(obshiy_vid|eskiz_vo)/.test(d.id))) {

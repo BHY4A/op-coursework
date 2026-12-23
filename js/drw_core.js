@@ -1440,5 +1440,15 @@
     const b = root.GOST_FONT_A_ITALIC; if (!b || /@font-face/.test(svg)) return svg;
     return svg.replace(/(<svg[^>]*>)/, `$1<style>@font-face{font-family:'GOST 2.304 A';font-style:italic;src:url(data:font/ttf;base64,${b}) format('truetype')}</style>`);
   }
-  root.DRWCORE = { Sheet, View, tw, wrap, toSVG, embedFont, fmtNum, D2R, FMT, fmtName, segHitsRect, SCALE_STD, scales, scaleText, fmts, fitSheet, FMT_ORDER, opts: OPTS };
+  // Метка контура нужна только в просмотрщике. Она сохраняется при
+  // переносе и отсечении примитивов, но пропускается при сериализации.
+  const drivePart = Symbol('drivePart');
+  function markDrivePart(sh, start, part) {
+    for (let i = start; i < sh.p.length; i++) {
+      const q = sh.p[i];
+      if (!q[drivePart] && (q.t === 'L' || q.t === 'C' || q.t === 'A')) q[drivePart] = part;
+    }
+    return sh.p.length;
+  }
+  root.DRWCORE = { Sheet, View, tw, wrap, toSVG, embedFont, fmtNum, D2R, FMT, fmtName, segHitsRect, SCALE_STD, scales, scaleText, fmts, fitSheet, FMT_ORDER, opts: OPTS, drivePart, markDrivePart };
 })(typeof window !== 'undefined' ? window : globalThis);

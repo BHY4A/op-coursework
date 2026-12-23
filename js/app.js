@@ -1006,6 +1006,7 @@
           </div>`; })()}
         <div class="dw-top"><span class="dhint">Нажмите на лист, чтобы открыть его крупно.</span><button class="btn primary" id="pdfall">${dlIcon()} Альбом чертежей и спецификаций (.pdf)</button></div>
         <div class="dw-top"><button class="btn" data-pdf="obshiy_vid">${dlIcon()} Привод · А1 (.pdf)</button><button class="btn" data-pdf="reduktor_sb">${dlIcon()} Редуктор · А1 (.pdf)</button></div>
+        <div class="drive-intro" hidden><button class="btn" id="drive-open">Показать узлы привода</button><span>Выберите деталь на листе, чтобы узнать её название и назначение. Подсветка видна только на сайте.</span></div>
         <div class="dw-grid" id="dwg"><p class="progress"><span class="spinner"></span>Строю листы…</p></div>
         <h2>6. Размеры для построения вручную</h2>
         ${hints}
@@ -1052,7 +1053,14 @@
       try { if (K.specSheets) list = list.concat(K.specSheets(S.R, S.P, S.T)); } catch (e) { console.error(e); }   // спецификации — после чертежей
       if (!list.length) { box.innerHTML = '<p>Не удалось построить листы для этого варианта.</p>'; return; }
       box.innerHTML = list.map((d, i) => `<button class="dw-card" data-dw="${i}" aria-label="Открыть лист ${esc(d.code)}"><span class="dw-img">${K.sheetSVG(d, S.T, { px: 900 })}</span><span class="dw-cap"><b>${esc(d.isSpec ? 'Спецификация — ' + d.name.split('\n')[0] : d.name.replace('\n', ' — '))}</b><small>${esc(d.code)} · ${d.fmt.replace('A', 'А')}${d.scale ? ' · ' + esc(d.scale) : ''}</small></span></button>`).join('');
+      const driveIndex = list.findIndex(d => d.id === 'obshiy_vid');
+      const guide = window.DRIVE_GUIDE, openDrive = $('#drive-open',main);
+      if (guide && driveIndex >= 0) {
+        openDrive.parentElement.hidden = false;
+        openDrive.onclick = () => box.querySelector('[data-dw="' + driveIndex + '"]').click();
+      }
       $$('[data-dw]', box).forEach(b => b.onclick = () => {
+        const opener = document.activeElement === openDrive ? openDrive : b;
         const d = list[+b.dataset.dw];
         const ov = document.createElement('div'); ov.className = 'dw-over';
         ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', d.code);
@@ -1060,10 +1068,15 @@
         document.body.appendChild(ov);
         const prevOverflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
         const onKey = e => { if (e.key === 'Escape') close(); };
-        const close = () => { ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', onKey); b.focus(); };
+        let disposeGuide;
+        const close = () => { disposeGuide?.(); ov.remove(); document.body.style.overflow = prevOverflow; document.removeEventListener('keydown', onKey); opener.focus(); };
         document.addEventListener('keydown', onKey);
         $('#dwx', ov).onclick = close; $('#dwx', ov).focus();
         $('#dwzoom', ov).onclick = () => { const big = $('.dw-big', ov), z = big.classList.toggle('zoom'); $('#dwzoom', ov).setAttribute('aria-pressed', String(z)); };
+        if (guide?.isDrive(d)) {
+          const spec = K.specs(S.R,S.P,S.T).find(s => s.file === 'spec_privod.cdw');
+          disposeGuide = guide.mount(ov, d, spec, d.id === 'eskiz_vo_do' && S.R.pre || S.R);
+        }
         $('#dwpng', ov).onclick = async () => {
           const b = $('#dwpng', ov); b.disabled = true;
           try { const blob = await sheetPng(K.sheetSVG(d, S.T, { px: 3200 }), 4000); if (blob) downloadBlob(d.file.replace('.cdw', '.png'), blob); else toast('Не удалось сохранить PNG'); } finally { b.disabled = false; }

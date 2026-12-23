@@ -1,21 +1,22 @@
 'use strict';
-/* Отладочный KOMPAS Build: макросы всех вариантов (v01 … v26, настройки по умолчанию) внутри одного exe.
+/* Отладочный KOMPAS Build: макросы всех вариантов (v01 … v30, настройки по умолчанию) внутри одного exe.
    node tests/kompas_debug_exe.js [выходной.exe] [варианты через запятую | all]
    Построитель видит debug.json, гоняет отмеченные этапы по всем вариантам подряд (по умолчанию — спецификации и чертежи,
    без 3D), пишет подробный журнал (KP_DEBUG=1) и собирает журналы и geom_*.json в debug_logs.zip. */
 const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
 const { load } = require('./load.js');
+const { parseCases, params } = require('./cases.js');
 const ROOT = path.join(__dirname, '..');
 const ctx = load(ROOT);
 const TC = ctx.TASKS_CALC;
 const args = process.argv.slice(2);
 const outExe = path.resolve(args[0] || 'KOMPAS-Build-debug.exe');
 const sel = (args[1] || 'all').toLowerCase();
-const vars = sel === 'all' ? Array.from({ length: 26 }, (_, i) => i + 1) : sel.split(',').map(Number);
+const vars = sel.split(',').flatMap(token => parseCases(token.trim()));
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kdbg-'));
 const subs = [];
 for (const v of vars) {
-  const P = TC.defaults(v), R = TC['task' + P.task](P);
+  const P = params(TC, v), R = TC['task' + P.task](P);
   const sub = 'v' + String(v).padStart(2, '0'), dir = path.join(tmp, sub);
   for (const f of ctx.KOMPAS.files(R, P, {}, { debug: true })) {
     if (subs.length && f.path === '60_calibrate.py') continue;   // калибровка — только в первой папке

@@ -4,6 +4,7 @@
 (function (root) {
   'use strict';
   const tau = 2 * Math.PI;
+  const mark = root.DRWCORE.markDrivePart;
   function scene(R, sp, spIt, W2F) {
     const {fx,fy,fz} = W2F(spIt.pos), ax = Math.abs(spIt.axes[0]) > 0.9 ? 0 : 1;
     const ch = R.chn, c1 = [fx,fy,fz], c2 = c1.slice();
@@ -302,14 +303,18 @@
       if(dr) {
         const toCover=dr.xB-dr.sp.c-dr.Wh/2-dr.cov.t;
         box(a-dr.sp.hubD/2,-dr.sp.hubL/2,a+dr.sp.hubD/2,Math.min(dr.sp.hubL/2,toCover));
-        drumProfile(true);
-      }else clampPlan();
+      }
+      const supportStart=mark(sh,start,'chain');
+      if(dr) drumProfile(true); else clampPlan();
+      mark(sh,supportStart,dr?'drum':'clamp');
     }
     if(front) {
       if(VD.near<0) {
         if(dr) drumFace(); else clampFace();
       }
+      const chainStart=mark(sh,start,dr?'drum':'clamp');
       chainFace();
+      mark(sh,chainStart,'chain');
       if(VD.near<0 && dr) {
         const back=sh.p.splice(0,start);
         hideBehind(back,mask);
@@ -334,6 +339,7 @@
       add('chain',chain.Bvn/4,outside*0.8);
       const lip = dr ? Math.min(support/2,dr.xB-dr.sp.c-dr.Wh/2-dr.cov.t) : support/2;
       box(-support/2,-hub/2,lip,hub/2);
+      const supportStart=mark(sh,start,'chain');
       if(dr) drumProfile(false);
       else {
         const h=clampH, ground=-c1[2];
@@ -346,6 +352,7 @@
         add('clamp',rim+2.55*h,h*0.4);
       }
       line(-support/2-5,0,support/2+5,0,3);
+      mark(sh,supportStart,dr?'drum':'clamp');
       if (nearDriven) {
         const back=sh.p.splice(0,start);
         hideBehind(back,mask);sh.p.unshift(...back);
@@ -393,6 +400,7 @@
         }
       }
       sh.p=keep;
+      const breakStart=sh.p.length;
       cuts.forEach((ys,i)=>{
         const u=i?right:left+cut;
         for(const row of face?[ys.filter(v=>v<y),ys.filter(v=>v>y)]:[ys]){
@@ -402,6 +410,7 @@
             .line(u+1.6,v-0.8,u-1.6,v+0.8,2).line(u-1.6,v+0.8,u,v+1.6,2).line(u,v+1.6,u,top,2);
         }
       });
+      mark(sh,breakStart,'chain');
       for(const item of items[vw]) {
         if(item.kind==='chain'){
           const l=(x-right-20)/k, d=(q.pitch2-q.pitch1)/a;

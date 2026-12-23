@@ -9,10 +9,11 @@
    и эмулятор КОМПАС (tests/kompas_emu.js). Ошибки и сбои — код выхода 1; замечания линтера сверх варианта по умолчанию — в сводке. */
 const path = require('path'), os = require('os'), { execFile } = require('child_process');
 const { load } = require('./load.js');
+const { parseCases, params } = require('./cases.js');
 const ctx = load(path.join(__dirname, '..'));
 const args = process.argv.slice(2);
 const sel = (args[0] && !args[0].startsWith('--') ? args[0] : 'all').toLowerCase();
-const vars = sel === 'all' || sel.startsWith('--') ? Array.from({ length: 26 }, (_, i) => i + 1) : sel.split(',').map(Number);
+const vars = sel.split(',').flatMap(token => parseCases(token.trim()));
 const quick = args.includes('--quick'), emu = !args.includes('--no-emu');
 const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null;
 // --redo файл — только сочетания, отмеченные в выводе прошлого прогона (строки «△ № N, название» / «✗ № N, название»)
@@ -20,7 +21,7 @@ const redo = args.includes('--redo') ? new Set(require('fs').readFileSync(args[a
   .map(l => /^[△✗] № (\d+), (.+)$/.exec(l.trim())).filter(Boolean).map(m => m[1] + '|' + m[2])) : null;
 
 // все сочетания — из js/opt_combos.js (их же предлагает отладочный KOMPAS Build на сайте)
-const combos = no => ctx.OPT_COMBOS(no);
+const combos = no => ctx.OPT_COMBOS(no, undefined, params(ctx.TASKS_CALC, no));
 
 const run = (file, a) => new Promise(res => execFile(process.execPath, [path.join(__dirname, file), ...a], { maxBuffer: 64 << 20, timeout: 900000 },
   (err, stdout, stderr) => res({ err, stdout: String(stdout), stderr: String(stderr) })));
@@ -29,7 +30,7 @@ const run = (file, a) => new Promise(res => execFile(process.execPath, [path.joi
   const jobs = [];
   vars.forEach((no, i) => {
     const all = combos(no).filter(c => (!only || c.name.includes(only) || c.key.startsWith(only)) && (!redo || redo.has(no + '|' + c.name)));
-    const pick = quick ? [0, 1, 2].map(k => all[(3 * i + k) % all.length]) : all;
+    const pick = quick && all.length > 3 ? [0, 1, 2].map(k => all[(3 * i + k) % all.length]) : all;
     pick.forEach(c => jobs.push({ no, c }));
   });
   // замечания линтера по умолчанию — для сравнения
