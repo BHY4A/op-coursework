@@ -1344,7 +1344,7 @@
      Режим «без размеров» (DRWCORE.opts.noDims): размеры и выноски с размерами не проставляются — для ручной простановки. */
   // views — какие виды строить: vo — общий вид привода (главный всегда; top, left, right, bottom, back),
   // sb — сборочный чертёж редуктора (главный всегда; second — второй вид/разрез, extra — третий вид)
-  const VIEWS_DEF = { vo: { top: true, left: true, right: false, bottom: false, back: false }, sb: { second: true, extra: true } };
+  const VIEWS_DEF = { vo: { top: true, left: false, right: false, bottom: false, back: false }, sb: { second: true, extra: true } };
   const OPTS = { fmt: 'A1', noDims: false, wormFa: '3675', scaleUniform: false, views: JSON.parse(JSON.stringify(VIEWS_DEF)), VIEWS_DEF };
   /* форматы листа: выбранный в настройке (по умолчанию А1); если изображение не помещается даже в самом мелком масштабе — следующие, большие */
   const FMT_ORDER = ['A4', 'A3', 'A2', 'A1', 'A0'];
@@ -1440,5 +1440,11 @@
     const b = root.GOST_FONT_A_ITALIC; if (!b || /@font-face/.test(svg)) return svg;
     return svg.replace(/(<svg[^>]*>)/, `$1<style>@font-face{font-family:'GOST 2.304 A';font-style:italic;src:url(data:font/ttf;base64,${b}) format('truetype')}</style>`);
   }
-  root.DRWCORE = { Sheet, View, tw, wrap, toSVG, embedFont, fmtNum, D2R, FMT, fmtName, segHitsRect, SCALE_STD, scales, scaleText, fmts, fitSheet, FMT_ORDER, opts: OPTS };
+  // Монтажное межосевое расстояние и угол подъёма ведомой звёздочки.
+  function chainVector(c, alongX) {
+    const a = c.am ?? c.a, angle = c.angle ?? 0;
+    const h = Math.abs(angle) === 90 ? 0 : a * Math.cos(angle * D2R);
+    return [alongX ? 0 : -h, alongX ? h : 0, a * Math.sin(angle * D2R)];
+  }
+  root.DRWCORE = { chainVector, Sheet, View, tw, wrap, toSVG, embedFont, fmtNum, D2R, FMT, fmtName, segHitsRect, SCALE_STD, scales, scaleText, fmts, fitSheet, FMT_ORDER, opts: OPTS };
 })(typeof window !== 'undefined' ? window : globalThis);

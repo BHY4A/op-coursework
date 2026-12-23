@@ -178,7 +178,7 @@
       sections: [
         S('Документация', 5, [{ fmt: (opt.formats || {}).obshiy_vid || 'А1', code: `${code} 00.00.00 ВО`, name: 'Чертёж общего вида', noPos: true }, { fmt: 'А4', code: `${code} 00.00.00 ПЗ`, name: 'Пояснительная записка', noPos: true }]),
         S('Сборочные единицы', 15, [{ fmt: (opt.formats || {}).reduktor_sb || 'А1', code: `${code} 01.00.00`, name: 'Редуктор', qty: 1 }, { fmt: (opt.formats || {}).rama_sb || 'А2', code: `${code} 02.00.00`, name: 'Рама', qty: 1 }].concat(R.task === 6 ? [{ fmt: (opt.formats || {}).val_baraban_sb || 'А1', code: `${code} 03.00.00`, name: 'Вал приводной с барабаном', qty: 1 }] : R.task === 3 ? [{ name: 'Ведущий зажим кантователя', qty: 1 }] : [])),
-        S('Стандартные изделия', 25, [{ name: `Электродвигатель ${R.motor.type}`, qty: 1 }, { name: R.cp ? R.cp.code.replace('Муфта упругая втулочно-пальцевая', 'Муфта') : 'Муфта упругая втулочно-пальцевая', qty: 1 }].concat(R.chn ? [{ name: `Цепь ${R.chn.code} ГОСТ 13568-75`, qty: 1 }] : [], [{ name: `Болт фундаментный М${H.d1 || 16}`, qty: 8 }]).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })))
+        S('Стандартные изделия', 25, [{ name: `Электродвигатель ${R.motor.type}`, qty: 1 }, { name: R.cp ? R.cp.code.replace('Муфта упругая втулочно-пальцевая', 'Муфта') : 'Муфта упругая втулочно-пальцевая', qty: 1 }].concat(R.chn ? [{ name: `Цепь ${R.chn.code} ГОСТ 13568-75`, qty: 1 }] : [], [{ name: `Болт фундаментный М${H.d1 || 16}`, qty: root.DRWFRAME?.frameLayout(R, P, T)?.floor.length ?? 8 }]).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })))
       ]
     };
     const out = [red, drv];

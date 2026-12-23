@@ -42,10 +42,10 @@
     const yL = Math.min(Y1, ...allY), yR = Math.max(Y2, ...allY);
     const xs = redHoles.map(h => h.fx).concat(motHoles.map(h => h.fx));
     // Кантователь по схеме задания № 3 стоит на общей раме с мотором и редуктором.
-    const clampX = R.task === 3 && R.chn && A.sprockets.length ? A.sprockets[0].pos[0] - R.chn.a : null;
+    const clampX = R.task === 3 && R.chn && A.sprockets.length ? A.sprockets[0].pos[0] + C.chainVector(R.chn, false)[0] : null;
     const X1 = Math.min(Math.min(...xs) - 70, clampX === null ? Infinity : clampX - bc / 2), X2 = Math.max(...xs) + 70;
     let fx0 = Math.floor(X1 / 5) * 5, fx1 = Math.ceil(X2 / 5) * 5;
-    const Lf = fx1 - fx0, Wf = (yR - yL) + bc;
+    const Wf = (yR - yL) + bc;
     // поперечины: торцевые и под лапы двигателя
     const mx = [...new Set(motHoles.map(h => Math.round(h.fx)))];
     const cross = [{ x: fx0 + bc / 2, kind: 'end' }, { x: fx1 - bc / 2, kind: 'end' }];
@@ -59,8 +59,9 @@
     const padsR = [yL, yR].map(y => ({ x1: rx[0] - 35, x2: rx[rx.length - 1] + 35, y1: y - bc / 2 - 5, y2: y + bc / 2 + 5, t: tr }));
     const padsM = mx.map(x => ({ x1: x - bc / 2 - 5, x2: x + bc / 2 + 5, y1: axY - (m.b10 || 190) / 2 - 30, y2: axY + (m.b10 || 190) / 2 + 30, t: tm, z0: raise }));
     const mxMax = Math.max(...mx); if (fx1 < mxMax + bc / 2) fx1 = Math.ceil((mxMax + bc / 2) / 5) * 5;
-    // отверстия для крепления к полу: по 4 на продольный швеллер
-    const dF = (m.P || 4) > 5.5 ? 24 : 18;
+    const Lf = fx1 - fx0;
+    // Диаметр отверстия под выбранный фундаментный болт.
+    const dF = (R.H?.d1 || 16) + 2;
     const nF = Lf > 800 ? 4 : 3;
     const floor = [];
     [yL, yR].forEach(y => { for (let i = 0; i < nF; i++) floor.push({ fx: fx0 + 40 + (Lf - 80) * i / (nF - 1), fy: y }); });

@@ -115,6 +115,11 @@ try {
   const nf3 = v => String(Math.round(v * 1000) / 1000).replace('.', ',');
   const aws = [R.g, R.gB, R.gT].filter(g => g && g.aw > 0 && !(g === R.g && R.task === 1)).map(g => g.aw);
   for (const d of S.list) {
+    if (d.id === 'reduktor_sb' || d.id === 'obshiy_vid') {
+      if (!d.sh.landscape || d.sh.W <= d.sh.H) fail(d.id + ': требуется горизонтальный лист');
+      if (d.sh.p.some(q => q.t === 'T' && /1:\d+[.,]\d+/.test(q.s))) fail(d.id + ': дробный масштаб вида');
+      if (!/^1:\d+$/.test(d.scale)) fail(d.id + ': недопустимый масштаб ' + d.scale);
+    }
     const texts = d.sh.p.filter(q => q.t === 'T' && !q.pos).map(q => String(q.s));
     // размеры: короткие надписи (числа, ⌀, допуски, количество отверстий)
     const dims = texts.filter(s => s.length <= 24 && /\d/.test(s) && !/^\d+\.\s/.test(s)).sort();

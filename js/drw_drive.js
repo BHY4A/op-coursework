@@ -9,53 +9,83 @@
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
   const CAN = { XOY: [0, 1], XOZ: [0, 2], YOZ: [1, 2] }, NRM = { XOY: 2, XOZ: 1, YOZ: 0 };
 
-  /* ---------- растровое объединение проекций → контур (ломаные) */
-  function Raster(cell) { this.c = cell; this.rows = new Map(); }
-  Raster.prototype.span = function (j, x1, x2) { // заполнить отрезок строки j
-    const c = this.c; if (x2 < x1) [x1, x2] = [x2, x1];
-    const i1 = Math.round(x1 / c), i2 = Math.round(x2 / c); if (i2 <= i1) return;
-    const r = this.rows.get(j) || []; r.push([i1, i2]); this.rows.set(j, r);
-  };
-  Raster.prototype.rect = function (x1, y1, x2, y2) { if (y2 < y1) [y1, y2] = [y2, y1]; const c = this.c; for (let j = Math.round(y1 / c); j < Math.round(y2 / c); j++) this.span(j, x1, x2); };
-  Raster.prototype.circle = function (cx, cy, r) { const c = this.c; for (let j = Math.round((cy - r) / c); j < Math.round((cy + r) / c); j++) { const y = (j + 0.5) * c - cy; if (Math.abs(y) >= r) continue; const w = Math.sqrt(r * r - y * y); this.span(j, cx - w, cx + w); } };
-  Raster.prototype.poly = function (pts) {
-    const c = this.c, ys = pts.map(p => p[1]);
-    for (let j = Math.round(Math.min(...ys) / c); j < Math.round(Math.max(...ys) / c); j++) {
-      const y = (j + 0.5) * c, xs = [];
-      for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; if ((a[1] <= y) !== (b[1] <= y)) xs.push(a[0] + (y - a[1]) * (b[0] - a[0]) / (b[1] - a[1])); }
-      xs.sort((p, q) => p - q);
-      for (let i = 0; i + 1 < xs.length; i += 2) this.span(j, xs[i], xs[i + 1]);
+  // Границы видимости в координатах листа. Разбиение только в точках пересечения.
+  const eps = 1e-8, deg = 180 / Math.PI;
+  function intervals(cuts, lo, hi, keep) {
+    const out = [];
+    let a = lo;
+    for (const b of cuts.concat(hi).sort((x,y)=>x-y)) {
+      if (b <= a + eps || b > hi) continue;
+      if (keep((a+b)/2)) {
+        const last = out[out.length-1];
+        if (last && last[1] === a) last[1] = b;
+        else out.push([a,b]);
+      }
+      a = b;
     }
-  };
-  Raster.prototype.inside = function (x, y) {
-    const c = this.c, r = this.rows.get(Math.floor(y / c)); if (!r) return false;
-    const i = x / c; return r.some(s => i >= s[0] && i < s[1]);
-  };
-  /* отрезок без частей, закрытых растром (линии невидимого контура на общем виде не показываются) */
-  Raster.prototype.clip = function (x1, y1, x2, y2) {
-    const L = Math.hypot(x2 - x1, y2 - y1), n = Math.max(1, Math.ceil(L / (this.c / 2))), out = [];
-    let a = null;
-    for (let i = 0; i < n; i++) {
-      const t0 = i / n, t1 = (i + 1) / n, tm = (t0 + t1) / 2, vis = !this.inside(x1 + (x2 - x1) * tm, y1 + (y2 - y1) * tm);
-      if (vis && a === null) a = t0;
-      if (!vis && a !== null) { out.push([a, t0]); a = null; }
+    return out;
+  }
+  function roots(x,y,dx,dy,cx,cy,r) {
+    const l = dx*dx+dy*dy;
+    if (l < eps*eps) return [];
+    const t = ((cx-x)*dx+(cy-y)*dy)/l;
+    const h = (r*r-(x+t*dx-cx)**2-(y+t*dy-cy)**2)/l;
+    return h < 0 ? [] : [t-Math.sqrt(h), t+Math.sqrt(h)];
+  }
+  class Mask {
+    constructor() { this.polys=[]; this.lines=[]; this.disks=[]; }
+    rect(a,b,c,d) { this.poly([[a,b],[c,b],[c,d],[a,d]]); }
+    circle(x,y,r) { this.disks.push([x,y,r]); }
+    poly(p) {
+      this.polys.push(p);
+      p.forEach(([x,y],i)=>{
+        const [u,v]=p[(i+1)%p.length];
+        if(Math.hypot(u-x,v-y)>eps) this.lines.push([x,y,u-x,v-y]);
+      });
     }
-    if (a !== null) out.push([a, 1]);
-    return out.map(([u, v]) => [x1 + (x2 - x1) * u, y1 + (y2 - y1) * u, x1 + (x2 - x1) * v, y1 + (y2 - y1) * v]);
-  };
-  Raster.prototype.loops = function () {
-    const c = this.c, rects = [];
-    this.rows.forEach((spans, j) => {
-      spans.sort((a, b) => a[0] - b[0]);
-      const m = []; spans.forEach(s => { const l = m[m.length - 1]; if (l && s[0] <= l[1]) l[1] = Math.max(l[1], s[1]); else m.push(s.slice()); });
-      m.forEach(([i1, i2]) => rects.push({ x1: i1 * c, x2: i2 * c, y1: j * c, y2: (j + 1) * c }));
-    });
-    return rects.length ? root.M3D.outline(rects) : [];
-  };
+    inside(x,y) {
+      return this.disks.some(([a,b,r])=>(x-a)**2+(y-b)**2 < r*r-eps) ||
+        this.polys.some(p=>{
+          let hit=false;
+          for(let i=0,j=p.length-1;i<p.length;j=i++) {
+            const a=p[i], b=p[j];
+            if((a[1]>y)!==(b[1]>y) && x < a[0]+(b[0]-a[0])*(y-a[1])/(b[1]-a[1])) hit=!hit;
+          }
+          return hit;
+        });
+    }
+    clip(x,y,u,v,boundary=false) {
+      const dx=u-x, dy=v-y, l=Math.hypot(dx,dy), cuts=[];
+      if(l<eps) return [];
+      for(const [a,b,h,w] of this.lines) {
+        const det=dx*w-dy*h, s=(a-x)*dy-(b-y)*dx;
+        if(Math.abs(det)<eps) {
+          if(Math.abs(s)<eps) cuts.push(((a-x)*dx+(b-y)*dy)/(l*l),((a+h-x)*dx+(b+w-y)*dy)/(l*l));
+        } else if(s/det>=-eps && s/det<=1+eps) cuts.push(((a-x)*w-(b-y)*h)/det);
+      }
+      for(const c of this.disks) cuts.push(...roots(x,y,dx,dy,...c));
+      return intervals(cuts,0,1,t=>{
+        const X=x+t*dx,Y=y+t*dy, a=dy/l*1e-6,b=dx/l*1e-6;
+        return boundary ? this.inside(X+a,Y-b)!==this.inside(X-a,Y+b) : !this.inside(X,Y);
+      }).map(([a,b])=>[x+a*dx,y+a*dy,x+b*dx,y+b*dy]);
+    }
+    arcs(x,y,r,start=0,end=360) {
+      const cuts=[], add=a=>cuts.push(start+((a-start)%360+360)%360);
+      for(const [a,b,h,w] of this.lines)
+        for(const t of roots(a,b,h,w,x,y,r)) if(t>=-eps && t<=1+eps) add(Math.atan2(b+t*w-y,a+t*h-x)*deg);
+      for(const [a,b,s] of this.disks) {
+        const d=Math.hypot(a-x,b-y);
+        if(d<eps || d>s+r || d<Math.abs(s-r)) continue;
+        const alpha=Math.atan2(b-y,a-x)*deg, beta=Math.acos(Math.max(-1,Math.min(1,(r*r+d*d-s*s)/(2*r*d))))*deg;
+        add(alpha-beta); add(alpha+beta);
+      }
+      return intervals(cuts,start,end,t=>!this.inside(x+r*Math.cos(t/deg),y+r*Math.sin(t/deg))).map(([a,b])=>[x,y,r,a,b]);
+    }
+  }
 
-  /* проекция 3D-модели редуктора на вид: ex, ey — мировые векторы осей листа, ed — направление взгляда */
+
   function projectReducer(M, view, cell) {
-    const R = new Raster(cell), circles = [];
+    const R = new Mask(), circles = [];
     const X = w => dot(w, view.ex) + view.ox, Y = w => dot(w, view.ey) + view.oy, SC = Math.hypot(...view.ex);
     const parts = {}; M.parts.forEach(p => { parts[p.file] = p; });
     const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -104,46 +134,37 @@
     M.asm.items.forEach(it => {
       const p = parts[it.file]; if (!p || p.kind !== 'cover') return;
       const ax = it.axes.slice(0, 3); if (Math.abs(dot(ax, view.ed)) < 0.9) return;
-      const w = it.pos; det.push(['C', X(w), Y(w), p.geom.Df / 2 * Math.hypot(...view.ex)], ['C', X(w), Y(w), (p.geom.D / 2 - 6) * Math.hypot(...view.ex)]);
-    });
-    const loops = R.loops();
-    // Растр нужен для определения видимости. На лист передаются дуги и окружности.
-    const disks = circles.filter((c, i) => !circles.some((d, j) => i !== j &&
-      Math.hypot(c[0] - d[0], c[1] - d[1]) + c[2] <= d[2] + 1e-6 && (d[2] > c[2] || j < i)));
-    const mask = new Raster(cell);
-    disks.forEach(c => mask.circle(...c));
-    const outline = [];
-    loops.forEach(lp => lp.forEach((a, i) => {
-      const b = lp[(i + 1) % lp.length];
-      outline.push(...mask.clip(...a, ...b));
-    }));
-    loops.edges = outline;
-    loops.arcs = disks.flatMap(([x, y, r], i) => circleArcs(x, y, r,
-      (px, py) => R.inside(px, py) || disks.some(([cx, cy, cr], j) => j !== i && Math.hypot(px - cx, py - cy) < cr)));
-    disks.forEach(c => R.circle(...c));
-    loops.det = det.filter(q => q[0] !== 'C' || !disks.some(c => Math.hypot(c[0] - q[1], c[1] - q[2]) < 0.01 && Math.abs(c[2] - q[3]) < 0.01));
-    loops.raster = R;
-    return loops;
-  }
-
-  function circleArcs(x, y, r, hidden) {
-    const step = 360 / Math.max(72, Math.ceil(2 * Math.PI * r / 0.6));
-    const runs = [];
-    let start = null;
-    for (let a = 0; a < 360 - step / 2; a += step) {
-      const m = (a + step / 2) * Math.PI / 180;
-      if (!hidden(x + r * Math.cos(m), y + r * Math.sin(m))) {
-        if (start === null) start = a;
-      } else if (start !== null) {
-        runs.push([x, y, r, start, a]);
-        start = null;
+      // Для соосных крышек показываем крепёж только со стороны наблюдателя.
+      if (dot(ax, view.ed) < 0) return;
+      const w = it.pos, g = p.geom, rb = (g.D + g.Df) / 4;
+      det.push(['C', X(w), Y(w), g.Df * SC / 2], ['C', X(w), Y(w), (g.D / 2 - 6) * SC]);
+      if (g.dks * SC < 1.15) return;
+      const transverse = cross(ax, it.axes.slice(3,6));
+      for (let j = 0; j < g.n; j++) {
+        const a = (g.phi ?? Math.PI / g.n) + j * 2 * Math.PI / g.n;
+        const center = w.map((v, i) => v + rb * (it.axes[3+i] * Math.cos(a) + transverse[i] * Math.sin(a)));
+        det.push(['C', X(center), Y(center), g.dks * SC * 0.87]);
       }
-    }
-    if (start !== null) runs.push([x, y, r, start, 360]);
-    if (runs.length > 1 && runs[0][3] === 0 && runs[runs.length - 1][4] === 360) {
-      runs[runs.length - 1][4] += runs.shift()[4];
-    }
-    return runs;
+    });
+    const loops = R.polys.slice();
+    const disks = circles.filter((c,i)=>!circles.some((d,j)=>i!==j &&
+      Math.hypot(c[0]-d[0],c[1]-d[1])+c[2]<=d[2]+eps && (d[2]>c[2] || j<i)));
+    // Не включать саму окружность в проверку её видимости.
+    loops.arcs = disks.flatMap((c,i)=>{
+      R.disks=disks.filter((_,j)=>i!==j);
+      return R.arcs(...c);
+    });
+    R.disks=disks;
+    loops.edges=R.lines.flatMap(([x,y,h,w])=>R.clip(x,y,x+h,y+w,true));
+    const keys = new Set();
+    loops.det = det.filter(q => {
+      const key = q.join(',');
+      if (keys.has(key)) return false;
+      keys.add(key);
+      return true;
+    }).filter(q => q[0] !== 'C' || !disks.some(c => Math.hypot(c[0] - q[1], c[1] - q[2]) < 0.01 && Math.abs(c[2] - q[3]) < 0.01));
+    loops.mask = R;
+    return loops;
   }
 
   function drawArc(sh, [x, y, r, a, b], st) {
@@ -167,6 +188,91 @@
   }
 
   /* ---------- сцена общего вида в координатах рамы (fx, fy, fz): ящики, цилиндры, редуктор (по 3D-модели), ветви цепи */
+  // Вся геометрия силового блока задана в миллиметрах в системе рамы.
+  function powerUnit(R, F) {
+    const m = R.motor, c = R.cp?.c || {};
+    const x = F.mSh, len = m.l30 - m.l1, r = m.d30 / 2;
+    const gap = 2, mid = F.mEnd - gap, outer = (c.D || 120) / 2;
+    const half = Math.min((c.L1 || 2 * (c.l1 || 60)) / 2, x - mid);
+    const hub = Math.min(outer * .72, Math.max(m.d1, outer * .45));
+    const flange = Math.min(half * .52, outer * .38);
+    return { x, len, r, mid, outer, half, hub, flange, gap, pins: c.pins };
+  }
+
+  function hexHead(sh, x, y, r) {
+    sh.poly(Array.from({length:6}, (_, i) => [x + r * Math.cos(i*Math.PI/3), y + r * Math.sin(i*Math.PI/3)]), 1);
+  }
+
+  function powerElevation(sh, R, F, front, axis, k, items) {
+    const m = R.motor, U = powerUnit(R, F);
+    const {x, len, r, mid, outer, half, hub, flange, gap, pins} = U;
+    const P = (a,b) => [a*k,(axis+b)*k];
+    const line = (a,b,c,d,st=1) => sh.line(...P(a,b),...P(c,d),st);
+    const box = (a,b,c,d,st=1) => sh.poly([P(a,b),P(c,b),P(c,d),P(a,d)],st);
+    const end = x+len, fan = x+.82*len, left=x+.25*len, right=x+.55*len;
+    const foot = Math.max(10,m.h*.14), low = -Math.min(r,m.h-foot);
+    const top = m.h31-m.h, rise = Math.min(r,top-12);
+    const rad = Math.min(.055*len,.13*r), cover=.88*r;
+    const bottom = front ? low : -r, upper = front ? rise : r;
+    if (x > mid+half) box(mid+half,-m.d1/2,x,m.d1/2);
+    box(x,bottom,fan,upper);
+    for(const a of [x+.065*len,fan-.045*len]) line(a,bottom,a,upper);
+    const base=Math.min(cover,-bottom), cap=Math.min(cover,upper);
+    line(fan,-base,end-rad,-base);
+    sh.arc(...P(end-rad,-base+rad),rad*k,270,360,1);
+    line(end,-base+rad,end,cap-rad);
+    sh.arc(...P(end-rad,cap-rad),rad*k,0,90,1);
+    line(end-rad,cap,fan,cap);
+    line(fan+.025*len,-base,fan+.025*len,cap);
+    const count=Math.max(2,Math.min(6,Math.floor(r*k/6)));
+    for(let i=-count;i<=count;i++) {
+      if(!i) continue;
+      const b=i*Math.min(base,cap)/(count+1);
+      line(fan+.07*len,b,end-.035*len,b,2);
+      const rib=(a,c) => {
+        line(a,b,c,b,2);
+        if(k*r>32) line(a,b+1.3/k,c,b+1.3/k,2);
+      };
+      if(!front && Math.abs(b)<.6*r+2/k) {
+        rib(x+.085*len,left); rib(right,fan-.065*len);
+      } else rib(x+.085*len,fan-.065*len);
+    }
+    if(front) {
+      const bevel=Math.min(6,(top-rise)/4);
+      sh.poly([P(left,rise),P(left,top-bevel),P(left+bevel,top),P(right-bevel,top),P(right,top-bevel),P(right,rise)],1);
+      if(k*len>65) for(const a of [left+9,right-9]) sh.circle(...P(a,top-12),2*k,1);
+      line(left,top-6,right,top-6);
+      for(const a of new Set(F.motHoles.map(q=>q.fx))) {
+        box(a-22,-m.h,a+22,-m.h+foot);
+        const h=foot-m.h;
+        box(a-14,h-4,a+14,h); line(a-9,h-4,a-9,h,2); line(a+9,h-4,a+9,h,2);
+        if (low > -m.h+foot) for(const side of [-1,1]) line(a+side*13,-m.h+foot,a+side*9,low);
+        line(a,-m.h-3,a,low+4,3);
+      }
+    } else {
+      box(left,-.6*r,right,.6*r);
+      if(k*len>65) for(const a of [left+6,right-6]) for(const b of [-.6*r+6,.6*r-6]) sh.circle(...P(a,b),2*k,1);
+      for(const hole of F.motHoles) {
+        const b=hole.fy-F.axY, side=Math.sign(b);
+        box(hole.fx-22,side*Math.min(.8*r,Math.abs(b)-F.dMot),hole.fx+22,side*m.b11/2);
+        hexHead(sh,...P(hole.fx,b),F.dMot*k*.8);
+      }
+    }
+    for(const sign of [-1,1]) {
+      const f=mid+sign*gap, step=mid+sign*flange, tip=mid+sign*half;
+      box(f,-outer,step,outer);
+      box(step,-hub,tip,hub);
+      const pitch=(pins?.D0 || outer*1.5)/2, h=Math.min(pins?.dp || 10,outer-pitch,pitch-hub);
+      if (h*k>1) for(const dir of [-1,1]) {
+        const y=pitch*dir;
+        box(step,y-h/2,step+sign*h*.76,y+h/2);
+        line(f,y,mid,y,2);
+      }
+    }
+    line(mid-half-6,0,end+6,0,3);
+    items.push({kind:'motor',pt:P(x+len*.66,r*.15)}, {kind:'coupling',pt:P(mid+(flange+gap)/2,outer*.54)});
+  }
+
   function driveScene(R, L, ch) {
     const { F } = L, m = R.motor || {}, cp = (R.cp && R.cp.c) || {}, o = [];
     const box = (lo, hi, st, item) => o.push({ t: 'b', lo, hi, st: st || 1, item });
@@ -175,7 +281,7 @@
     // рама
     [F.yL, F.yR].forEach(y => box([F.fx0, y - b2, -F.hc], [F.fx1, y + b2, 0], 1, 'frame'));
     F.cross.forEach(c => c.top ? box([c.x - b2, F.yL - b2, 0], [c.x + b2, F.yR + b2, F.hc]) : box([c.x - b2, F.yL + b2, -F.hc], [c.x + b2, F.yR - b2, 0]));
-    F.padsR.forEach(p => box([p.x1, F.yL - b2, 0], [p.x2, F.yR + b2, p.t]));
+    F.padsR.forEach(p => box([p.x1, p.y1, 0], [p.x2, p.y2, p.t]));
     // двигатель
     const Lb = (m.l30 || 400) - (m.l1 || 80), d30 = m.d30 || 2 * (m.h || 100) * 0.95, h = m.h || 100, l31 = m.l31 || 60, l10 = m.l10 || 120, b10 = m.b10 || 160, b11 = m.b11 || b10 + 40, d1 = m.d1 || 28;
     const x0 = F.mSh, xm1 = x0 + Lb, ax = zM0 + h, y = F.axY;
@@ -183,21 +289,29 @@
     box([x0 + l31 - 22, y - b11 / 2, zM0], [x0 + l31 + l10 + 22, y + b11 / 2, zM0 + Math.max(10, h * 0.14)]);
     cyl(0, [0, y, ax], x0, xm1 - Lb * 0.18, d30 / 2, 1, 'motor');
     cyl(0, [0, y, ax], xm1 - Lb * 0.18, xm1, d30 * 0.44);
+    o[o.length-1].fan=true;
     box([x0 + Lb * 0.25, y - d30 * 0.3, ax + d30 / 2 - 4], [x0 + Lb * 0.55, y + d30 * 0.3, zM0 + (m.h31 || h + d30 / 2 + 40)]);
-    cyl(0, [0, y, ax], F.mEnd, x0, d1 / 2);
+    const U = powerUnit(R,F);
+    if(U.mid+U.half<x0) cyl(0, [0, y, ax], U.mid+U.half, x0, d1/2);
     // муфта
-    const gc = F.mEnd - 2, Lc = Math.min(cp.L1 || 2 * (cp.l1 || 60), (F.mSh - F.mEnd) * 2 + 40), Dc = cp.D || 120;
-    cyl(0, [0, y, axZ], gc - Lc / 2, gc - 2, Dc / 2, 1, 'coupling'); cyl(0, [0, y, axZ], gc + 2, gc + Lc / 2, Dc / 2);
+    for(const sign of [-1,1]) {
+      const end=U.mid+sign*U.flange;
+      cyl(0,[0,y,axZ],U.mid+sign*U.gap,end,U.outer,1,sign<0?'coupling':null,
+        U.pins ? [U.pins.D0/2,U.hub] : [U.hub]);
+      cyl(0,[0,y,axZ],end,U.mid+sign*U.half,U.hub);
+    }
+    for(const h of F.floor) cyl(2,[h.fx,h.fy,0],-F.hc,0,F.dF/2,1,'anchor');
     // редуктор
     o.push({ t: 'red', item: 'red' });
     // цепная передача, барабан
     const { sp, spIt, W2F } = ch || {};
     if (sp && spIt && R.chn) {
-      const c1 = W2F(spIt.pos), r1 = R.chn.De1 / 2, r2 = R.chn.De2 / 2, b = sp.geom.b, a = R.chn.a, tch = R.chn.t;
+      const c1 = W2F(spIt.pos), r1 = R.chn.De1 / 2, r2 = R.chn.De2 / 2, b = sp.geom.b, a = R.chn.am ?? R.chn.a, tch = R.chn.t;
       const alongFx = Math.abs(spIt.axes[0]) > 0.9, axI = alongFx ? 0 : 1;
-      const c1a = [c1.fx, c1.fy, c1.fz], c2a = alongFx ? [c1.fx, c1.fy + a, c1.fz] : [c1.fx - a, c1.fy, c1.fz];
-      cyl(axI, c1a, c1a[axI] - b / 2, c1a[axI] + b / 2, r1, 1, 'chain', [r1 - tch * 0.6]);
+      const c1a = [c1.fx, c1.fy, c1.fz], c2a = C.chainVector(R.chn, alongFx).map((v, i) => v + c1a[i]);
+      cyl(axI, c1a, c1a[axI] - b / 2, c1a[axI] + b / 2, r1, 1, null, [r1 - tch * 0.6]);
       cyl(axI, c2a, c2a[axI] - b / 2, c2a[axI] + b / 2, r2, 2, null, [r2 - tch * 0.6]);
+      o[o.length-1].sprocket=2; o[o.length-2].sprocket=1;
       o.push({ t: 'chain', ax: axI, c1: c1a, c2: c2a, r1, r2, pitch1: R.chn.dd1 / 2, pitch2: R.chn.dd2 / 2 });
       if (R.task === 3) clampBoxes(c2a, r2, b, 0).forEach((q, i) => box(q[0], q[1], 1, i === 1 ? 'clamp' : null));
       if (R.drum && alongFx) {
@@ -221,13 +335,13 @@
     }[vw];
   }
 
-  /* вид сцены: ближние объекты закрывают дальние (растр занятых мест), круги — окружностями КОМПАС, если видны целиком */
+  /* вид сцены: ближние объекты закрывают дальние (пересечения контуров), круги — окружностями КОМПАС, если видны целиком */
   function genericView(L, M, scn, vw, k) {
     const { up, zOff, fyAx } = L, VD = viewDef(vw, L.sig);
     const sh = new Sheet('A1', true); sh.frame = { x1: -1e5, y1: -1e5, x2: 1e5, y2: 1e5 };
     const P = f => [VD.u[1] * f[VD.u[0]] * k, VD.v[1] * f[VD.v[0]] * k];
     const AXW = [[1, 0, 0], fyAx, up], wv = (i, s) => AXW[i].map(q => q * s * k);
-    const view = { ex: wv(VD.u[0], VD.u[1]), ey: wv(VD.v[0], VD.v[1]), ed: AXW[VD.d], ox: VD.u[0] === 2 ? VD.u[1] * zOff * k : 0, oy: VD.v[0] === 2 ? VD.v[1] * zOff * k : 0 };
+    const view = { ex: wv(VD.u[0], VD.u[1]), ey: wv(VD.v[0], VD.v[1]), ed: AXW[VD.d].map(x => x * VD.near), ox: VD.u[0] === 2 ? VD.u[1] * zOff * k : 0, oy: VD.v[0] === 2 ? VD.v[1] * zOff * k : 0 };
     const red = projectReducer(M, view, 1.2);
     // глубина редуктора — по его 3D-модели (габарит силуэтов в координатах рамы)
     const RB = L.redBox || (L.redBox = (() => {
@@ -235,45 +349,70 @@
       const f = bb(projectReducer(M, { ex: [1, 0, 0], ey: up, ed: fyAx, ox: 0, oy: zOff }, 2)), t = bb(projectReducer(M, { ex: [1, 0, 0], ey: fyAx, ed: up, ox: 0, oy: 0 }, 2));
       return { lo: [f[0], t[2], f[2]], hi: [f[1], t[3], f[3]] };
     })());
-    const nearOf = q => { const lo = q.t === 'red' ? RB.lo : q.lo, hi = q.t === 'red' ? RB.hi : q.hi; return VD.near > 0 ? hi[VD.d] : -lo[VD.d]; };
+    const nearOf = q => {
+      // Передняя звёздочка находится снаружи корпуса, в габарит редуктора входит и конец её вала.
+      if(q.sprocket===1 && VD.d===q.ax && VD.near<0) return Infinity;
+      if(q.item==='anchor' && VD.d===2) return .01;
+      const lo = q.t === 'red' ? RB.lo : q.lo, hi = q.t === 'red' ? RB.hi : q.hi; return VD.near > 0 ? hi[VD.d] : -lo[VD.d]; };
     const list = scn.filter(q => q.t !== 'chain').slice().sort((a, b) => nearOf(b) - nearOf(a));
-    const U = new Raster(0.8), items = [];
+    const U = new Mask(), items = [];
     const seg = (x1, y1, x2, y2, st) => U.clip(x1, y1, x2, y2).forEach(q => sh.line(q[0], q[1], q[2], q[3], st));
-    const hidden = (x, y) => U.inside(x, y);
-    const circ = (x, y, r, st) => circleArcs(x, y, r, hidden).forEach(a => drawArc(sh, a, st));
+    const circ = (x,y,r,st) => U.arcs(x,y,r).forEach(a=>drawArc(sh,a,st));
     list.forEach(q => {
+      if(q.item==='anchor' && VD.d!==2) return;
       let ctr;
       if (q.t === 'red') {
         red.edges.forEach(e => seg(...e, 1));
         red.arcs.forEach(([x, y, r, a, b]) => {
-          const visible = circleArcs(x, y, r, (px, py) => {
-            let angle = Math.atan2(py - y, px - x) * 180 / Math.PI;
-            angle = ((angle - a) % 360 + 360) % 360;
-            return angle > b - a || hidden(px, py);
-          });
+          const visible = U.arcs(x,y,r,a,b);
           visible.forEach(arc => drawArc(sh, arc, 1));
         });
         (red.det || []).forEach(d => d[0] === 'L' ? seg(d[1], d[2], d[3], d[4], 1) : circ(d[1], d[2], d[3], 1));
         if (red.length) { const xs = [], ys = []; red.forEach(l => l.forEach(p => { xs.push(p[0]); ys.push(p[1]); })); ctr = [(Math.min(...xs) + Math.max(...xs)) / 2, Math.min(...ys) + (Math.max(...ys) - Math.min(...ys)) * 0.75]; }
-        red.raster.rows.forEach((spans, j) => spans.forEach(([a, b]) => U.rect(a * red.raster.c, j * red.raster.c, b * red.raster.c, (j + 1) * red.raster.c)));
+        red.mask.polys.forEach(p=>U.poly(p));
+        red.mask.disks.forEach(c=>U.circle(...c));
       } else if (q.t === 'c' && q.ax === VD.d) {
         const [cx, cy] = P(q.c);
         ctr = [cx, cy + q.r * k * 0.5];
+        if(q.item==='anchor' && U.inside(cx,cy)) return;
         if (!U.inside(cx, cy) || q.r * k > 3) { circ(cx, cy, q.r * k, q.st); (q.inner || []).forEach(r => circ(cx, cy, r * k, 2)); }
+        if(q.sprocket) {
+          const c=scn.find(v=>v.t==='chain');
+          circ(cx,cy,k*(q.sprocket===1?c.pitch1:c.pitch2),3);
+        }
+        if(q.fan && VD.near>0) {
+          const r=q.r*k;
+          circ(cx,cy,r*.85,1); circ(cx,cy,r*.21,1);
+          for(let i=0;i<16;i++) {
+            const a=i*Math.PI/8, dx=r*Math.cos(a), dy=r*Math.sin(a);
+            seg(cx+.21*dx,cy+.21*dy,cx+.85*dx,cy+.85*dy,2);
+          }
+          seg(cx-r-3,cy,cx+r+3,cy,3); seg(cx,cy-r-3,cx,cy+r+3,3);
+        }
         U.circle(cx, cy, q.r * k);
       } else {
         const a = P(q.lo), b = P(q.hi), x1 = Math.min(a[0], b[0]), x2 = Math.max(a[0], b[0]), y1 = Math.min(a[1], b[1]), y2 = Math.max(a[1], b[1]);
         ctr = [(x1 + x2) / 2, (y1 + y2) / 2];
         [[x1, y1, x2, y1], [x2, y1, x2, y2], [x2, y2, x1, y2], [x1, y2, x1, y1]].forEach(e => seg(...e, q.st));
+        if(q.item==='motor' || q.fan) {
+          for(let i=1;i<12;i++) {
+            const t=i/12;
+            if(VD.u[0]===0) seg(x1,y1+t*(y2-y1),x2,y1+t*(y2-y1),2);
+            else seg(x1+t*(x2-x1),y1,x1+t*(x2-x1),y2,2);
+          }
+        }
         U.rect(x1, y1, x2, y2);
       }
+      if(VD.d===0 && VD.near<0 && (q.item==='coupling'||q.item==='motor')) return;
       if (q.item && ctr) items.push({ kind: q.item, pt: ctr });
     });
     // ветви цепи (поверх — тонкими линиями, где не закрыты)
     scn.filter(q => q.t === 'chain').forEach(q => {
       const p1 = P(q.c1), p2 = P(q.c2);
       if (q.ax === VD.d) {
-        chainBranches(p1, p2, q.pitch1 * k, q.pitch2 * k).forEach(e => sh.line(...e, 3));
+        const e = chainBranches(p1, p2, q.pitch1 * k, q.pitch2 * k)[0];
+        if (e) items.push({kind:'chain',pt:[(e[0]+e[2])/2,(e[1]+e[3])/2]});
+        chainBranches(p1, p2, q.pitch1 * k, q.pitch2 * k).forEach(e => sh.line(...e, 1));
       } else if (Math.hypot(p2[0] - p1[0], p2[1] - p1[1]) > 1) seg(p1[0], p1[1], p2[0], p2[1], 3);
     });
     return { sh, items };
@@ -292,15 +431,14 @@
     // цепная передача: межосевое расстояние — один раз, на виде, где звёздочки видны плашмя, иначе сверху
     const ch = scn.find(q => q.t === 'chain');
     if (ch) {
-      const a = R.chn.a;
-      const faceVw = viewDef(ROT.front, L.sig).d === ch.ax ? 'front' : 'top';
-      ['front', 'top'].forEach(vw => {
+      const a = R.chn.am ?? R.chn.a;
+      const faceVw = Object.keys(res).find(v => viewDef(ROT[v], L.sig).d === ch.ax);
+      Object.keys(res).forEach(vw => {
         const VD = viewDef(ROT[vw], L.sig), sh = res[vw].sh, P = f => [VD.u[1] * f[VD.u[0]] * k, VD.v[1] * f[VD.v[0]] * k];
         const q1 = P(ch.c1), q2 = P(ch.c2);
         if (Math.hypot(q2[0] - q1[0], q2[1] - q1[1]) < 5) return;   // цепь — вдоль взгляда
         if (vw !== faceVw) return;
-        const off = (Math.max(ch.r1, ch.r2) + 14) * k;
-        sh.attempt([1, -1].map(sg => () => Math.abs(q2[0] - q1[0]) > Math.abs(q2[1] - q1[1]) ? sh.dimH(q1[0], q1[1], q2[0], q2[1], q1[1] + off * sg, nf(a)) : sh.dimV(q1[0], q1[1], q2[0], q2[1], q1[0] + off * sg, nf(a))));
+        chainDim(sh, q1, q2, Math.max(ch.r1, ch.r2), a, k);
       });
     }
     if (R.task === 1) {
@@ -324,12 +462,27 @@
     for (const vw of ['front', 'top']) {
       const sh = mk();
       // ось листа: x = fx; y = fz (вид спереди, смотрим вдоль +fy) или −fy (вид сверху)
-      const view = vw === 'front' ? { ex: [k, 0, 0], ey: up.map(v => v * k), ed: fyAx, ox: 0, oy: zOff * k } : { ex: [k, 0, 0], ey: fyAx.map(v => sT * v * k), ed: up, ox: 0, oy: 0 };
+      const view = vw === 'front' ? { ex: [k, 0, 0], ey: up.map(v => v * k), ed: fyAx.map(x => x * L.sig), ox: 0, oy: zOff * k } : { ex: [k, 0, 0], ey: fyAx.map(v => sT * v * k), ed: up, ox: 0, oy: 0 };
       const P2 = (fx, a) => [fx * k, a * k];          // a — fz (спереди) или −fy (сверху)
       const rect = (x1, a1, x2, a2, st) => sh.poly([P2(x1, a1), P2(x2, a1), P2(x2, a2), P2(x1, a2)], st === undefined ? 1 : st);
       // редуктор — силуэт по 3D-модели
       const sil = projectReducer(M, view, 1.2);
-      sil.edges.forEach(e => sh.line(...e, 1));
+      const U = powerUnit(R,F), cut = (U.mid-U.half)*k;
+      const center = (vw === 'front' ? axZ : TY(F.axY))*k;
+      sil.edges.forEach(([a,b,c,d]) => {
+        // Полумуфта закрывает выступающий конец входного вала.
+        if (Math.max(Math.abs(b-center),Math.abs(d-center)) < U.hub*k && Math.max(a,c)>cut) {
+          if (Math.min(a,c)>=cut) return;
+          a=Math.min(a,cut); c=Math.min(c,cut);
+        }
+        // Продольный швеллер закрывает нижний конец выходного вала.
+        if (vw==='front' && R.task===1 && Math.min(b,d)<0) {
+          sh.line(a,Math.min(0,b),c,Math.min(0,d),4);
+          if(Math.max(b,d)<=0) return;
+          b=Math.max(b,0); d=Math.max(d,0);
+        }
+        sh.line(a,b,c,d,1);
+      });
       sil.arcs.forEach(a => drawArc(sh, a, 1));
       (sil.det || []).forEach(q => q[0] === 'L' ? sh.line(q[1], q[2], q[3], q[4], 1) : sh.circle(q[1], q[2], q[3], 1));
       const rb = sh.bbox(0);
@@ -338,83 +491,64 @@
       const b2 = F.bc / 2;
       if (vw === 'front') {
         rect(F.fx0, -F.hc, F.fx1, 0);
+        const wall=Math.min(F.hc*.1,F.tf || 8);
+        for(const z of [-wall,wall-F.hc]) sh.line(F.fx0*k,z*k,F.fx1*k,z*k,2);
+        for(const x of new Set(F.floor.map(q=>q.fx))) for(const side of [-1,1]){
+          const u=(x+side*F.dF/2)*k;
+          sh.line(u,-F.hc*k,u,0,4);
+        }
         F.padsR.slice(0, 1).forEach(p => rect(p.x1, 0, p.x2, p.t));
         F.cross.filter(c => c.top).forEach(c => rect(c.x - b2, 0, c.x + b2, F.hc));
         F.padsM.forEach(p => rect(p.x1, p.z0, p.x2, p.z0 + p.t));
         items.front.push({ kind: 'frame', pt: P2((F.fx0 + F.fx1) / 2, -F.hc / 2) });
       } else {
-        [F.yL, F.yR].forEach(y => rect(F.fx0, TY(y - b2), F.fx1, TY(y + b2), 2));
-        F.cross.forEach(c => c.top ? rect(c.x - b2, TY(F.yL - b2), c.x + b2, TY(F.yR + b2), 2) : rect(c.x - b2, TY(F.yL + b2), c.x + b2, TY(F.yR - b2), 2));
-        F.floor.forEach(h => { sh.circle(h.fx * k, TY(h.fy) * k, F.dF / 2 * k, 1); sh.line((h.fx - F.dF) * k, TY(h.fy) * k, (h.fx + F.dF) * k, TY(h.fy) * k, 3).line(h.fx * k, (TY(h.fy) - F.dF) * k, h.fx * k, (TY(h.fy) + F.dF) * k, 3); });
+        const occlusion=new Mask();
+        sil.mask.polys.forEach(p=>occlusion.poly(p));
+        sil.mask.disks.forEach(c=>occlusion.circle(...c));
+        occlusion.rect(U.x*k,center-U.r*k,(U.x+U.len*.82)*k,center+U.r*k);
+        const rail=(a,b,c,d)=>{
+          const corners=[P2(a,TY(b)),P2(c,TY(b)),P2(c,TY(d)),P2(a,TY(d))];
+          corners.forEach((v,i)=>occlusion.clip(...v,...corners[(i+1)%4]).forEach(e=>sh.line(...e,1)));
+        };
+        for(const p of F.padsR) {
+          rail(p.x1,p.y1,p.x2,p.y2);
+          occlusion.rect(p.x1*k,TY(p.y1)*k,p.x2*k,TY(p.y2)*k);
+        }
+        [F.yL,F.yR].forEach(y=>rail(F.fx0,y-b2,F.fx1,y+b2));
+        F.cross.forEach(c=>rail(c.x-b2,c.top?F.yL-b2:F.yL+b2,c.x+b2,c.top?F.yR+b2:F.yR-b2));
+        for(const h of F.redHoles) {
+          const pt=P2(h.fx,TY(h.fy));
+          hexHead(sh,...pt,F.dRed*.78*k);
+          sh.circle(...pt,F.dRed*.9*k,2);
+        }
+        const hole=F.floor.find(h=>h.fx>F.mEnd && !sil.mask.inside(h.fx*k,TY(h.fy)*k)) || F.floor.at(-1);
+        if(hole) items.top.push({kind:'anchor',pt:P2(hole.fx,TY(hole.fy))});
+        F.floor.forEach(h => { if(sil.mask.inside(h.fx*k,TY(h.fy)*k)) return; sh.circle(h.fx * k, TY(h.fy) * k, F.dF / 2 * k, 1); sh.line((h.fx - F.dF) * k, TY(h.fy) * k, (h.fx + F.dF) * k, TY(h.fy) * k, 3).line(h.fx * k, (TY(h.fy) - F.dF) * k, h.fx * k, (TY(h.fy) + F.dF) * k, 3); });
       }
-      // двигатель
-      const Lb = (m.l30 || 400) - (m.l1 || 80), d30 = m.d30 || 2 * (m.h || 100) * 0.95, h = m.h || 100, b10 = m.b10 || 160, b11 = m.b11 || b10 + 40, d1 = m.d1 || 28;
-      const x0 = F.mSh, xm1 = x0 + Lb;
-      const footRows = [...new Set(F.motHoles.map(hole => hole.fx))];
-      if (vw === 'front') {
-        const ax = zM0 + h;
-        rect(F.mEnd, ax - d1 / 2, x0, ax + d1 / 2);                               // вал
-        rect(x0, ax - d30 / 2, xm1 - Lb * 0.18, ax + d30 / 2);                   // корпус
-        rect(xm1 - Lb * 0.18, ax - d30 * 0.44, xm1, ax + d30 * 0.44);             // кожух вентилятора
-        // Лапы поставлены на подкладки у двух рядов крепёжных отверстий.
-        const footTop = zM0 + Math.max(10, h * 0.14), bodyBottom = ax - d30 / 2;
-        for (const x of footRows) {
-          rect(x - 22, zM0, x + 22, footTop);
-          if (bodyBottom > footTop) {
-            sh.line(...P2(x - 13, footTop), ...P2(x - 9, bodyBottom));
-            sh.line(...P2(x + 13, footTop), ...P2(x + 9, bodyBottom));
-          }
-        }
-        for (const ratio of [-0.28, -0.14, 0.14, 0.28]) {
-          sh.line(...P2(x0 + Lb * 0.09, ax + d30 * ratio), ...P2(xm1 - Lb * 0.22, ax + d30 * ratio), 2);
-        }
-        rect(x0 + Lb * 0.25, ax + d30 / 2, x0 + Lb * 0.55, zM0 + (m.h31 || h + d30 / 2 + 40));  // коробка выводов
-        sh.line((F.mEnd - 10) * k, ax * k, (xm1 + 10) * k, ax * k, 3);
-        items.front.push({ kind: 'motor', pt: P2(x0 + Lb * 0.6, ax) });
-      } else {
-        const y = TY(F.axY);
-        rect(F.mEnd, y - d1 / 2, x0, y + d1 / 2);
-        rect(x0, y - d30 / 2, xm1 - Lb * 0.18, y + d30 / 2);
-        rect(xm1 - Lb * 0.18, y - d30 * 0.44, xm1, y + d30 * 0.44);
-        for (const x of footRows) {
-          for (const side of [-1, 1]) {
-            const a = y + side * d30 * 0.4, b = y + side * b11 / 2;
-            rect(x - 22, Math.min(a, b), x + 22, Math.max(a, b));
-          }
-        }
-        F.motHoles.forEach(q => sh.circle(q.fx * k, TY(q.fy) * k, F.dMot / 2 * k, 1));
-        rect(x0 + Lb * 0.25, y - d30 * 0.3, x0 + Lb * 0.55, y + d30 * 0.3);
-        sh.line((F.mEnd - 10) * k, y * k, (xm1 + 10) * k, y * k, 3);
-        items.top.push({ kind: 'motor', pt: P2(x0 + Lb * 0.7, y) });
-      }
-      // муфта — между концами валов
-      const gc = F.mEnd - 2, Lc = Math.min(cp.L1 || 2 * (cp.l1 || 60), (F.mSh - F.mEnd) * 2 + 40), Dc = cp.D || 120;
-      const ac = vw === 'front' ? axZ : TY(F.axY);
-      rect(gc - Lc / 2, ac - Dc / 2, gc - 2, ac + Dc / 2); rect(gc + 2, ac - Dc / 2, gc + Lc / 2, ac + Dc / 2);
-      items[vw].push({ kind: 'coupling', pt: P2(gc + Lc / 4, ac + Dc * 0.3) });
+      powerElevation(sh, R, F, vw === 'front', vw === 'front' ? axZ : TY(F.axY), k, items[vw]);
       res[vw] = { sh, view };
     }
     // цепная передача / выходной вал
     const out = L.out, sp = M.parts.find(p => p.kind === 'sprocket'), spIt = sp && M.asm.items.find(i => i.file === sp.file);
     const W2F = w => ({ fx: w[0], fy: dot(w, fyAx), fz: dot(w, up) + zOff });
     if (sp && spIt && R.chn) {
-      const c1 = W2F(spIt.pos), r1 = R.chn.De1 / 2, r2 = R.chn.De2 / 2, a = R.chn.a, b = sp.geom.b;
+      const c1 = W2F(spIt.pos), r1 = R.chn.De1 / 2, r2 = R.chn.De2 / 2, a = R.chn.am ?? R.chn.a, b = sp.geom.b;
       const axv = spIt.axes.slice(0, 3);
       const alongFx = Math.abs(axv[0]) > 0.9;
       // ведомая звёздочка: задание 6 — на валу барабана (поперёк рамы), задание 3 — к кантователю (вдоль рамы, от двигателя)
       // Звёздочки размещены на расчётном межосевом расстоянии.
-      const c2 = alongFx ? { fx: c1.fx, fy: c1.fy + a, fz: c1.fz } : { fx: c1.fx - a, fy: c1.fy, fz: c1.fz };
+      const [dx, dy, dz] = C.chainVector(R.chn, alongFx), c2 = { fx: c1.fx + dx, fy: c1.fy + dy, fz: c1.fz + dz };
       const draw = (vw) => {
         const sh = res[vw].sh;
         const pt = q => vw === 'front' ? [q.fx * k, q.fz * k] : [q.fx * k, TY(q.fy) * k];
         const seesFace = vw === 'front' ? !alongFx : false;
-        const behind = vw === 'front' && alongFx;   // ведомая звёздочка за редуктором — на виде спереди не показывается
+        const behind = vw === 'front' && alongFx && !dz;   // ведомая звёздочка за редуктором — на виде спереди не показывается
         if (seesFace) {
           const pitch1 = R.chn.dd1 * k / 2, pitch2 = R.chn.dd2 * k / 2;
           const p1 = pt(c1), p2 = pt(c2);
           sh.circle(...p1, r1 * k, 1).circle(...p2, r2 * k, 1);
           sh.circle(...p1, pitch1, 3).circle(...p2, pitch2, 3);
-          chainBranches(p1, p2, pitch1, pitch2).forEach(e => sh.line(...e, 3));
+          chainBranches(p1, p2, pitch1, pitch2).forEach(e => sh.line(...e, 1));
         } else {
           // вид сбоку звёздочек — прямоугольники толщиной b
           [[c1, r1, 1], [c2, r2, 2]].filter((q, i) => !(behind && i === 1)).forEach(([c, r, st]) => {
@@ -427,15 +561,18 @@
           if (!behind) sh.line(p1[0], p1[1], p2[0], p2[1], 3);
         }
         const q1 = pt(c1), q2 = pt(c2);
-        if (seesFace || (vw === 'top' && alongFx)) sh.attempt([1, -1].map(sg => () => { const off = (Math.max(r1, r2) + 14) * k * sg; return Math.abs(q2[0] - q1[0]) > Math.abs(q2[1] - q1[1]) ? sh.dimH(q1[0], q1[1], q2[0], q2[1], q1[1] + off, nf(a)) : sh.dimV(q1[0], q1[1], q2[0], q2[1], q1[0] + off, nf(a)); }));
-        items[vw].push({ kind: 'chain', pt: [(pt(c1)[0] + pt(c2)[0]) / 2, (pt(c1)[1] + pt(c2)[1]) / 2 + (seesFace ? (r1 + r2) / 2 * k : 0)] });
+        if (seesFace || (alongFx && vw === 'front' && !dy)) chainDim(sh, q1, q2, Math.max(r1, r2), a, k);
+        if (seesFace || (alongFx && vw === 'front' && dz) || (alongFx && !dz && vw === 'top')) {
+          const e = seesFace && chainBranches(q1, q2, R.chn.dd1*k/2, R.chn.dd2*k/2)[0];
+          items[vw].push({ kind: 'chain', pt: e ? [(e[0]+e[2])/2,(e[1]+e[3])/2] : [(q1[0]+q2[0])/2,(q1[1]+q2[1])/2] });
+        }
       };
       draw('front'); draw('top');
       if (R.task === 3) drawClamp(k, c2, r2, b, 0, TY, res, items);
       // вал конвейера с барабаном (задание 6)
       if (R.drum && alongFx) {
         const dr = R.drum, Lw = dr.l4 + 2 * 60, D = dr.Db, B = dr.Bb;
-        ['top'].forEach(vw => {
+        (dz ? ['top', 'front'] : ['top']).forEach(vw => {
           const sh = res[vw].sh, st = 1;
           const ctr = { fx: c2.fx, fy: c2.fy, fz: c2.fz };
           const pt = q => vw === 'front' ? [q.fx * k, q.fz * k] : [q.fx * k, TY(q.fy) * k];
@@ -456,13 +593,30 @@
     const want = ['left', 'right', 'bottom', 'back'].filter(v => VO[v]);
     if (want.length) {
       const scn = driveScene(R, L, { sp, spIt, W2F });
-      want.forEach(vw => { const g = genericView(L, M, scn, vw, k); res[vw] = { sh: g.sh }; items[vw] = g.items; });
+      const opposite = {left:'right', right:'left', back:'front', bottom:'bottom'};
+      want.forEach(vw => { const g = genericView(L, M, scn, R.task===1 ? opposite[vw] : vw, k); res[vw] = { sh: g.sh }; items[vw] = g.items; });
     }
     // выходной вал задания 1 — к ведущей звёздочке подвесного конвейера
     if (R.task === 1) {
+      // Поворот установки вокруг вертикали до нанесения размеров и надписей.
+      for (const vw of ['front','top','bottom']) {
+        if (!res[vw]) continue;
+        const sy = vw==='front' ? 1 : -1;
+        for (const q of res[vw].sh.p) {
+          const a=q.a;
+          a[0]*=-1; a[1]*=sy;
+          if(q.t==='L') { a[2]*=-1; a[3]*=sy; }
+          if(q.t==='A') {
+            const span=a[4]-a[3];
+            a[3]=((sy===1 ? 180-a[4] : 180+a[3])%360+360)%360;
+            a[4]=a[3]+span;
+          }
+        }
+        for(const it of items[vw]) { it.pt[0]*=-1; it.pt[1]*=sy; }
+      }
       const o = L.out, tip = o.pos;
       const q = W2F(tip), sh = res.front.sh;
-      sh.leader(q.fx * k, q.fz * k + 2, q.fx * k + 20, q.fz * k - 14, 'к звёздочке', 'конвейера');
+      sh.leader(-q.fx * k, q.fz * k + 2, -q.fx * k + 20, q.fz * k - 14, 'к звёздочке', 'конвейера');
     }
     return { res, items, axZ, zM0 };
   }
@@ -470,6 +624,12 @@
   /* общая сборка листа общего вида: виды → размеры → позиции → техтребования и характеристика → раскладка на А1.
      build.views(k) → { res: { front: { sh }, top: { sh } }, items }, build.dims(V, k) — размеры на видах */
   // Общие внешние касательные к делительным окружностям звёздочек.
+  function chainDim(sh, p1, p2, r, a, k) {
+    if (C.opts.noDims) return;
+    const dx = p2[0] - p1[0], dy = p2[1] - p1[1], len = Math.hypot(dx, dy);
+    if (!len || Math.abs(len - a * k) > 0.01) return; // размер только в натуральной проекции
+    sh.attempt([12, 19, 26, 33].flatMap(d => [1,-1].map(s => () => sh.dimAligned(p1,p2,-s*dy/len,s*dx/len,r*k+d,nf(a,2)))));
+  }
   function chainBranches([x1, y1], [x2, y2], r1, r2) {
     const dx = x2 - x1, dy = y2 - y1, d = Math.hypot(dx, dy);
     if (d <= Math.abs(r1 - r2)) return [];
@@ -506,19 +666,38 @@
 
   function compose(R, P, T, drvSpec, build, meta) {
     const findPos = re => { let p = ''; drvSpec.sections.forEach(sc => sc.items.forEach(it => { if (!p && it.pos && re.test(it.name)) p = it.pos; })); return p; };
-    const POS = { red: findPos(/^Редуктор/), frame: findPos(/^Рама/), drum: findPos(/барабан/), clamp: findPos(/^Ведущий зажим/), motor: findPos(/Электродвигатель/), coupling: findPos(/Муфта/), chain: findPos(/^Цепь/) };
+    const POS = { anchor: findPos(/^Болт фундаментный/), red: findPos(/^Редуктор/), frame: findPos(/^Рама/), drum: findPos(/барабан/), clamp: findPos(/^Ведущий зажим/), motor: findPos(/Электродвигатель/), coupling: findPos(/Муфта/), chain: findPos(/^Цепь/) };
     const K = R.K || {};
-    const last = R.task === 6 ? { T: K.TIV, n: R.nOut || K.nIV } : R.task === 3 ? { T: K.TIII, n: R.nOut || K.nIII } : { T: K.T2T, n: K.n2T };
+    const last = R.task === 6 ? { T: K.TIV, n: R.nOut || K.nIV } : R.task === 3 ? { T: K.TIII, n: R.nOut || K.nIII } : { T: K.Tv ?? K.T2T, n: R.nOut ?? K.n2T };
     const tech = [`1. Мощность электродвигателя ${nf((R.motor || {}).P, 1)} кВт, частота вращения ${nf((R.motor || {}).n)} мин⁻¹.`, `2. Электродвигатель ${(R.motor || {}).type || ''}.`,
       `3. Вращающий момент на выходном валу ${nf(last.T || 0, 1)} Н·м, частота вращения ${nf(last.n || 0, 1)} мин⁻¹.`, `4. Общее передаточное число привода ${nf((R.motor && last.n) ? R.motor.n / last.n : 0, 2)}.`];
-    const req = ['1. *Размеры для справок.', `2. Смещение осей валов электродвигателя и редуктора не более ${R.cp && R.cp.c ? nf(R.cp.c.dr, 1) : '0,3'} мм, перекос — не более ${R.cp && R.cp.c ? R.cp.c.da : '1°'}.`,
-      ...(R.chn ? [`3. Звёздочки цепной передачи установить в одной плоскости; отклонение — не более 0,2 мм на 100 мм межосевого расстояния. Стрела провисания цепи ${nf(0.02 * R.chn.a, 0)} мм.`] : []),
-      `${R.chn ? 4 : 3}. Ограждения муфты${R.chn ? ' и цепной передачи' : ''} условно не показаны.`, `${R.chn ? 5 : 4}. Раму крепить к полу фундаментными болтами М${(R.H && R.H.d1) || 16}.`];
+    const req = ['1. *Размеры для справок.', `2. Смещение осей валов до ${R.cp && R.cp.c ? nf(R.cp.c.dr, 1) : '0,3'} мм, перекос до ${R.cp && R.cp.c ? R.cp.c.da : '1°'}.`,
+      ...(R.chn ? [`3. Неплоскостность установки звёздочек до 0,2 мм на 100 мм. Провисание цепи ${nf(0.02 * (R.chn.am ?? R.chn.a), 0)} мм.`] : []),
+      `${R.chn ? 4 : 3}. Ограждения муфты${R.chn ? ' и цепной передачи' : ''} условно не показаны.`, `${R.chn ? 5 : 4}. Раму крепить к полу фундаментными болтами поз. ${findPos(/^Болт фундаментный/)} М${(R.H && R.H.d1) || 16}.`];
+    if (R.chn) tech.push(`5. Межосевое расстояние цепной передачи ${nf(R.chn.am ?? R.chn.a, 2)} мм, угол к горизонтали ${nf(R.chn.angle ?? 0, 2)}°.`);
     // формат — из настройки (по умолчанию А1): масштаб уменьшается, пока блок видов не поместится
-    const PLAN = []; for (const fmt of C.fmts()) for (const [k, kt] of C.scales(0.5)) PLAN.push([k, kt, fmt]);
-    // на каждом масштабе — сначала привычная ориентация, затем повёрнутая на 90° (если build.rot): длинный привод ложится вдоль листа
-    for (const [k, kt, fmt] of PLAN) for (const rot of (build.rot ? [false, true] : [false])) for (const land of (fmt === 'A4' ? [false] : [true, false])) {
+    const PLAN = [];
+    for (const fmt of C.fmts()) for (const [k, kt] of C.scales(1)) {
+      if (meta.id==='obshiy_vid' && (fmt==='A4' || !Number.isInteger(1/k))) continue;
+      PLAN.push([k,kt,fmt]);
+    }
+    // Для цепных передач выбираем главный вид перпендикулярно плоскости цепи.
+    const orientations = fmt => meta.id === 'obshiy_vid' ? [true] : (fmt === 'A4' ? [false] : [true,false]);
+    for (const [k, kt, fmt] of PLAN) for (const rot of (build.rot ? [R.task === 6] : [false])) for (const land of orientations(fmt)) {
       const V = build.views(k, rot);
+      // Удаляем совпадающие рёбра соседних деталей до простановки размеров.
+      for(const {sh} of Object.values(V.res)) {
+        const seen=new Set();
+        for(let i=sh.p.length-1;i>=0;i--) {
+          const q=sh.p[i];
+          if(q.g!==undefined || !['L','C','A'].includes(q.t)) continue;
+          let a=q.a;
+          if(q.t==='L' && (a[0]>a[2] || (a[0]===a[2] && a[1]>a[3]))) a=[a[2],a[3],a[0],a[1]];
+          const key=[q.t,q.s,...a].join(',');
+          if(seen.has(key)) sh.p.splice(i,1);
+          else seen.add(key);
+        }
+      }
       const VO = (meta.id === 'obshiy_vid' && C.opts.views && C.opts.views.vo) || { top: true };
       if (VO.top === false) delete V.res.top;
       const fr = V.res.front.sh, tp = V.res.top && V.res.top.sh;
@@ -528,7 +707,16 @@
       ['front', 'top', 'left', 'right', 'bottom', 'back'].forEach(vw => {
         if (!V.res[vw] || !V.items[vw]) return;
         const list = V.items[vw].map(it => Object.assign({ pos: POS[it.kind] || '' }, it)).filter(it => it.pos && !usedPos.has(it.pos) && usedPos.add(it.pos));
-        if (list.length) root.DRWASM.positions(V.res[vw].sh, list);
+        if (rot && vw==='top' && list.length) {
+          const sheet=V.res[vw].sh, b=sheet.bbox(0);
+          const ordered=list.sort((a,b)=>a.pt[1]-b.pt[1]);
+          let prior=b.y1;
+          ordered.forEach((v,i)=>{
+            const y=Math.min(b.y2-10-12*(ordered.length-i-1),Math.max(prior+12,v.pt[1]));
+            sheet.posMark(...v.pt,b.x2+16,y,[String(v.pos)],'r',1,'drive'+i);
+            prior=y;
+          });
+        } else if (list.length) root.DRWASM.positions(V.res[vw].sh, list);
       });
       if (build.post) build.post(V, k);
       const sh = new Sheet(fmt, land), f = sh.frame;
@@ -549,7 +737,8 @@
       if (G('left')) { iL = vs.length; vs.push({ p: G('left').p, rel: 'right', of: 0 }); }
       if (G('right')) vs.push({ p: G('right').p, rel: 'left', of: 0 });
       if (G('back')) vs.push({ p: G('back').p, rel: 'right', of: iL >= 0 ? iL : 0 });
-      if (!DR.placeViews(sh, vs, { gapGeo: 20 })) continue;
+      if (!DR.placeViews(sh, vs, { gapGeo: rot ? 12 : 20, gap: rot ? 5 : 8 })) continue;
+      if (/^eskiz_vo/.test(meta.id)) sh.refineLayout?.();
       return { id: meta.id, file: meta.file, name: (root.DATA.TASKS[P.task] || {}).title || 'Привод', nameSub: meta.nameSub, scale: kt, fmt, landscape: land, sh };
     }
     return null;
@@ -557,7 +746,9 @@
 
   function driveSheet(R, P, T, drvSpec) {
     const L = layout(R, P, T); if (!L) return null;
-    const { F, sT } = L, TY = fy => sT * fy;
+    const { sT } = L, sign = R.task===1 ? -1 : 1, TY = fy => sign*sT*fy;
+    const F = sign===1 ? L.F : { ...L.F, fx0:-L.F.fx1, fx1:-L.F.fx0, mSh:-L.F.mSh,
+      floor:L.F.floor.map(h=>({...h,fx:-h.fx})) };
     // размеры повёрнутого привода: главный вид — габариты и высота оси, вид сверху — габарит и разметка отверстий под фундаментные болты
     const dimsRot = (V, k) => {
       const fr = V.res.front.sh, tp = V.res.top && V.res.top.sh, sg = L.sig;
@@ -572,12 +763,12 @@
         const b = tp.geoBox(), PT = (fx, fy) => [sg * fy * k, fx * k];
         const fl = F.floor.slice().sort((p, q) => p.fx - q.fx || p.fy - q.fy);
         const xs = [...new Set(fl.map(h => Math.round(h.fx)))];
-        const yB = sg * F.yR > sg * F.yL ? F.yR : F.yL;   // швеллер, что правее на листе — размер справа от вида
+        const yB = sg * F.yR > sg * F.yL ? F.yL : F.yR;   // швеллер, что левее на листе — размер слева от вида
         const a = PT(xs[0], yB), c = PT(xs[xs.length - 1], yB);
-        tp.dimV(a[0], a[1], c[0], c[1], Math.max(b.x2, a[0] + F.bc / 2 * k) + 12, nf(xs[xs.length - 1] - xs[0]));
+        tp.dimV(a[0], a[1], c[0], c[1], b.x1 - 12, nf(xs[xs.length - 1] - xs[0]));
         const l = PT(xs[0], F.yL), r = PT(xs[0], F.yR);
         tp.dimH(l[0], l[1], r[0], r[1], Math.min(b.y1, l[1] - F.bc / 2 * k) - 12, nf(Math.abs(F.yR - F.yL)));
-        tp.dimV(b.x1, b.y1, b.x1, b.y2, b.x1 - 14, nf((b.y2 - b.y1) / k) + '*');   // габарит по глубине (длина вдоль листа — на главном виде)
+        tp.dimV(b.x1, b.y1, b.x1, b.y2, b.x1 - 25, nf((b.y2 - b.y1) / k) + '*');   // габарит по глубине (длина вдоль листа — на главном виде)
         const h = fl[0], p = PT(h.fx, h.fy);
         tp.attempt([[-14, -14], [14, -14], [-14, 14], [14, 14]].map(([dx, dy]) => () => tp.leader(p[0] + Math.sign(dx) * F.dF / 2 * k * 0.7, p[1] + Math.sign(dy) * F.dF / 2 * k * 0.7, p[0] + dx, p[1] + dy, `⌀${F.dF}`, `${F.floor.length} отв.`)));
       }
@@ -591,7 +782,7 @@
         const b = fr.geoBox();
         fr.dimH(b.x1, b.y1, b.x2, b.y1, b.y1 - 14, nf((b.x2 - b.x1) / k) + '*');
         fr.dimV(b.x2, b.y1, b.x2, b.y2, b.x2 + 14, nf((b.y2 - b.y1) / k) + '*');
-        fr.dimV(F.fx0 * k, -F.hc * k, F.fx0 * k, V.axZ * k, F.fx0 * k - 12, nf(V.axZ + F.hc));
+        fr.dimV(F.fx0 * k, -F.hc * k, F.fx0 * k, V.axZ * k, Math.min(b.x1,F.fx0*k) - 12, nf(V.axZ + F.hc));
       }
       if (tp) {
         const b = tp.geoBox();
@@ -601,14 +792,18 @@
         const yB = TY(F.yR) < TY(F.yL) ? F.yR : F.yL;     // швеллер, что ниже на листе — размер под видом
         tp.dimH(xs[0] * k, TY(yB) * k, xs[xs.length - 1] * k, TY(yB) * k, Math.min(b.y1, (TY(yB) - F.bc / 2) * k) - 12, nf(xs[xs.length - 1] - xs[0]));
         tp.dimV(xs[xs.length - 1] * k, TY(F.yL) * k, xs[xs.length - 1] * k, TY(F.yR) * k, b.x2 + 12, nf(F.yR - F.yL));
-        const h = fl[0];
+        const h = fl.find(t=>sign*(t.fx-F.mSh)>0 && TY(t.fy)>TY(F.axY)) || fl[0];
+        if (R.task===1) {
+          const dx=k<.5 ? 66 : 16;
+          tp.attempt([dx,dx+8,dx+16].map(u=>()=>tp.leader(h.fx*k+F.dF*k*.35,TY(h.fy)*k+F.dF*k*.35,h.fx*k+u,b.y2+(k<.5?18:12),`⌀${F.dF}`,`${F.floor.length} отв.`,{side:'r'})));
+        } else
         tp.attempt([[-14, 14], [-14, -14], [14, -14]].map(([dx, dy]) => () => tp.leader(h.fx * k + Math.sign(dx) * F.dF / 2 * k * 0.7, TY(h.fy) * k + Math.sign(dy) * F.dF / 2 * k * 0.7, h.fx * k + dx, TY(h.fy) * k + dy, `⌀${F.dF}`, `${F.floor.length} отв.`, { side: dx > 0 ? 'r' : 'l' })));
-        if (R.chn) { /* межосевое расстояние цепной передачи */ }
+
       }
       // вид слева/справа — габарит по ширине, только если его нет на виде сверху (размер не повторяется, ГОСТ 2.307)
       if (!tp) ['left', 'right'].forEach(vw => { if (!V.res[vw]) return; const sd = V.res[vw].sh, b = sd.geoBox(); sd.dimH(b.x1, b.y1, b.x2, b.y1, b.y1 - 14, nf((b.x2 - b.x1) / k) + '*'); });
     } }, { id: 'obshiy_vid', file: 'privod_VO.cdw', nameSub: 'Чертёж общего вида' });
   }
 
-  root.DRWDRIVE = { driveSheet, compose, projectReducer, Raster, drawClamp, chainBranches };
+  root.DRWDRIVE = { driveSheet, compose, projectReducer, Mask, drawClamp, chainDim, chainBranches };
 })(typeof window !== 'undefined' ? window : globalThis);

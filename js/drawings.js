@@ -792,7 +792,7 @@
     const notes = info.notes || [];
     const tipD = kind === 'sprocket' ? g.De : kind === 'wormwheel' ? g.daM : kind === 'bevel' ? g.dae : g.da;
     const plan = [];
-    for (const fmt of C.fmts()) for (const [kk] of C.scales(1)) plan.push([fmt, kk]);
+    for (const [kk] of C.scales(1)) if (kk >= 0.25 && Number.isInteger(1 / kk)) plan.push(['A3', kk]);
     for (const [fmt, k] of plan) {
       const tmp = new Sheet('A1', true); tmp.frame = { x1: -5000, y1: -5000, x2: 5000, y2: 5000 };
       wheelMain(tmp, g, kind, k, info);
@@ -809,7 +809,7 @@
           // стрелка взгляда «А» слева от главного вида и вид А
           if (g.key) {
             const t2 = new Sheet('A1', true); t2.frame = tmp.frame;
-            const ks = (() => { for (const [kk] of SCALES) if (kk * g.dst <= 70 && kk >= k) return kk; return k; })();
+            const ks = (() => { for (const [kk] of SCALES) if (Number.isInteger(kk >= 1 ? kk : 1 / kk) && kk * g.dst <= 70 && kk >= k) return kk; return k; })();
             hubView(t2, g, ks, 'А' + (ks !== k ? ` (${scaleText(ks)})` : ''), info.task);
             const ax = pl.box.x1 + 2, ay = pl.dy;
             if (!placeGroup(sh2, t2.p, { near: [pl.box.x2 + 60, pl.dy] })) continue;

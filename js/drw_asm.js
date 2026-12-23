@@ -996,7 +996,7 @@
     const MX = extView(V.extra || null);
     // масштабы: основной вид (разрез) — как можно крупнее; неосновные виды при нехватке места — в уменьшенном масштабе
     // с сохранением проекционной связи (методичка, разд. 2.2), над ними — их масштаб
-    const SC = C.scales(1);
+    const SC = C.scales(1).filter(([k]) => k >= 0.25 && Number.isInteger(1 / k));
     const F0 = (() => { try { return root.M3D.housing3d(R, P, T || {}).fasteners; } catch (e) { return null; } })();
     const FEET = (() => { try { return root.M3D.housing3d(R, P, T || {}).feet; } catch (e) { return null; } })();
     const geo = R.task === 1 && root.M3D ? (root.M3D.housing3d(R, P, T || {}) || {}).geo : null;
@@ -1055,6 +1055,44 @@
       }
       return S;
     };
+    // Для вертикальной сборки смотрим на разрез с противоположной стороны.
+    // Вид сверху поворачивается на 180°. Текст сохраняет направление чтения.
+    function inputLeft(sh, top) {
+      sh.repair();
+      sh._repaired = true;
+      const Y = y => top ? -y : y;
+      const point = ([x,y]) => [-x,Y(y)];
+      for (const q of sh.p) {
+        const a = q.a;
+        if (q.t === 'H') {
+          q.l = q.l.map((v,i) => i%2 ? Y(v) : -v);
+          q.rings = q.rings.map(r => r.map(point));
+          if (!top) q.ang = 180 - q.ang;
+        } else if (q.t === 'K') q.pts = q.pts.map(point);
+        else if (q.t === 'T') {
+          const b = sh.textRect(q,0);
+          a[0] -= b.x1 + b.x2;
+          if (top) a[1] -= b.y1 + b.y2;
+        } else if (q.t === 'B') {
+          q.a = [-a[2],Y(a[top?3:1]),-a[0],Y(a[top?1:3])];
+        } else if (a) {
+          a[0] = -a[0]; a[1] = Y(a[1]);
+          if (q.t === 'A') {
+            const start = top ? a[3]+180 : 180-a[4];
+            a[4] = start + a[4]-a[3]; a[3] = start;
+          }
+          if (q.t === 'L' || (q.t === 'D' && q.k !== 'T')) {
+            a[2] = -a[2]; a[3] = Y(a[3]);
+          }
+          if (q.t !== 'D') continue;
+          if (q.k === 'H') a[4] = Y(a[4]);
+          if (q.k === 'V') a[4] = -a[4];
+          if (q.side) q.side = q.side === 'r' ? 'l' : 'r';
+          if (q.via) q.via = q.via.map(point);
+          if (q.tx !== undefined) { q.tx = -q.tx; q.ty = Y(q.ty); }
+        }
+      }
+    }
     // все виды при масштабах k1 (основной) и k2 (неосновные); позиции — без повторов между видами
     const build = (k1, k2) => {
       const used = new Set(), list = [], list2 = [], listE = [];
@@ -1079,7 +1117,7 @@
       else if (G2 && geo) { accessories(G2.sh, k2, F0, [1, 0, 0], [0, 0, -1], G2.items, { lid: false }); extraFasteners(G2.sh, k2, MF, [1, 0, 0], [0, 0, -1], G2.items, { draw: false }); }
       else if (G2 && V.second) { const w = A.wheels.find(q => q.kind === 'wormwheel'); const N2 = cr(V.second.u, V.second.v); accessories(G2.sh, k2, F0, V.second.u, V.second.v, G2.items, { cut: w ? dot(w.pos, N2) : 0 }); const skip = new Set(S.items.filter(q => q.kind === 'boltSet').map(q => 'b' + q.d + 'x' + q.L)); extraFasteners(G2.sh, k2, MF, V.second.u, V.second.v, G2.items, { cut: w ? dot(w.pos, N2) : 0, hiddenFallback: true, skip }); }
       if (G2) take(G2.items, list2);
-      const E = MX && V.extra && SBV.extra !== false ? modelView(A, R, MX, Fx, V.extra.u, V.extra.v, k2) : null;
+      const E = !geo && MX && V.extra && SBV.extra !== false ? modelView(A, R, MX, Fx, V.extra.u, V.extra.v, k2) : null;
       if (E) { take(E.items, listE); feetPlanDims(E.sh, k2, V.extra.u, V.extra.v, FEET, { draw: false }); }
       if (V.second && G2) { const w = A.wheels.find(q => q.kind === 'wormwheel'); if (w) { const bbm = S.sh.bbox(0); const x = dot(w.pos, V.main.u) * k1; S.sh.cutV(x, bbm.y1 - 2, bbm.y2 + 2, 'Б', 'r'); } }
       if (G2) positions(G2.sh, list2);
@@ -1089,17 +1127,19 @@
       const kt2 = k2 !== k1 ? '(' + (SC.find(q => q[0] === k2) || [0, ''])[1] + ')' : '';
       if (G2) lab(G2.sh, V.second ? 'Б–Б' + (kt2 ? ' ' + kt2 : '') : kt2);
       if (E) lab(E.sh, kt2);
+      if (geo) { inputLeft(S.sh,false); if (G2) inputLeft(G2.sh,true); }
       return { S, G2, E, onlyE: listE.length > 0 };
     };
     // Сначала пробуем 1:1 на выбранном формате. Уменьшаем второстепенные
     // виды отдельно, если пользователь разрешил разные масштабы.
     const plans = SC.flatMap(([k, kt]) => (C.opts.scaleUniform ? [[k, kt, k]]
-      : SC.filter(([kk]) => kk <= k && (kk === k || kk >= k / 2.5)).map(([kk]) => [k, kt, kk])));
-    for (const fmt of C.fmts()) for (const [k, kt, k2] of plans) for (const needE of (V.extra ? [true, false] : [false])) {
+      : SC.filter(([kk]) => kk <= k && (kk === k || kk >= k / 2.5 || (k === 1 && kk === 0.25))).map(([kk]) => [k, kt, kk])));
+    for (const fmt of ['A1']) for (const [k, kt, k2] of plans) for (const needE of (V.extra ? [true, false] : [false])) {
       const B = build(k, k2);
       if (needE && !B.E) continue;
       const { S, G2, E } = B;
-      for (const withE of (E ? [true, false] : [false])) for (const landscape of [true, false]) {
+      const landscape = true;
+      for (const withE of (E ? [true, false] : [false])) {
         if (needE && !withE) continue;
         if (!withE && B.onlyE) break;                 // без третьего вида пропали бы позиции
         const sh = new Sheet(fmt, landscape);
