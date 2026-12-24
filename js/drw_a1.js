@@ -52,7 +52,7 @@
   // Надписи и выноски включены в габарит каждого вида.
   function reducer(R, P, T, build, notes, geo) {
     const input = geo.S.inPlane.find(s => s.horiz);
-    const length = input.o[0] + input.segs.at(-1).x1 - geo.xW1 + geo.K1;
+    const length = input.o[0] + input.segs.at(-1).x1 - geo.xW1 + geo.footX;
     const plans = [];
     if (!C.opts.scaleUniform && length < 755) plans.push([1, 0.5]);
     plans.push([0.5, 0.5], [0.5, 0.25], [0.25, 0.25]);
@@ -176,14 +176,14 @@
   function plan(sh,list) {
     const b = sh.geoBox();
     list.forEach(it=>{
-      const [x,y]=it.pt, right=it.kind==='pin';
+      const [x,y]=it.pt, right=it.kind==='pin', pos=String(it.pos).split('/');
       const opts=[];
       if (!right && list.some(q=>q.kind==='pin' && Math.abs(q.pt[0]-x)<32)) {
-        for(const d of [48,65,84,37]) opts.push(()=>sh.posMark(x,y,x-d,b.y1+18,[String(it.pos)],'l',1,'top1_'+it.pos));
+        for(const d of [48,65,84,37]) opts.push(()=>sh.posMark(x,y,x-d,b.y1+18,pos,'l',1,'top1_'+it.pos));
       }
       for(const d of [0,10,-10,20,-20,32,-32]) {
         const sx=right?x-24:x+21+d, sy=right?y-14+d:b.y1+18;
-        opts.push(()=>sh.posMark(x,y,sx,sy,[String(it.pos)],right?'l':'r',1,'top1_'+it.pos));
+        opts.push(()=>sh.posMark(x,y,sx,sy,pos,right?'l':'r',1,'top1_'+it.pos));
       }
       sh.attempt(opts);
     });
@@ -215,7 +215,7 @@
       faceLeft(fr,V.items.front); faceLeft(tp,V.items.top);
       const a = fr.geoBox(), b = tp.geoBox(), fix={fixed:true};
       const h = height(a)+height(b);
-      if (h > 521 || width(a)>693) continue;
+      if (h > 521 || width(a)>720) continue;
       const x = Math.min(55, Math.max(35.8, 705-width(a))) - a.x1;
       const ml = -F.fx1*k, mr = -F.fx0*k, axis = V.axZ*k, y0 = -F.hc*k;
       const col = x + mr + (width(a)>680 ? 3 : 15), w = (width(a)>680 ? 835 : 832)-col;

@@ -83,6 +83,7 @@ try {
     }
     const count = id => drive.items.filter(it=>it.file === id + '.m3d').length;
     if (P.task === 1) {
+      require('./task1_mount')(ctx, R, P, T, frame, S.list, drive, byFile, fail);
       // Проецируем точки под головками винтов из privod.a3d прямо на лист ВО.
       // Под головкой должна быть кромка крышки, шире самой головки.
       const sheet = S.list.find(d => d.id === 'obshiy_vid').sh;

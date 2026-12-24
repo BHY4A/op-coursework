@@ -1007,7 +1007,7 @@
     if (pg && o.plug !== false && !front(pg.face, 12) && dot(pg.d, N) > -0.9) {
       const plugStart = sh.p.length;
       const dp = pg.dp || 16, s = (dp * 1.5 + 1) / 2;
-      const P = solidRev(pg.face, pg.d, [[0, 2, s + 1], [2, 11, s]]);
+      const P = solidRev(pg.face, pg.d, pg.k ? [[0, pg.k, pg.s / Math.sqrt(3)]] : [[0, 2, s + 1], [2, 11, s]]);
       items.push({ kind: 'plug', pt: P ? P(6, 0) : [X(pg.face), Y(pg.face)] });
       mark(sh, plugStart, 'plug');
     }
@@ -1344,9 +1344,14 @@
       if (geo) {
         // лапы корпуса (за плоскостью разреза): видимый контур ниже стенок
         const feetStart = S.sh.p.length;
-        const x1 = (geo.xW1 - geo.K1) * k, x2 = (geo.xW2 + geo.K1) * k, yF = geo.yFeet * k, yT = (geo.yBot + geo.pF) * k;
+        const x1 = (geo.xW1 - geo.footX) * k, x2 = (geo.xW2 + geo.footX) * k, yF = geo.yFeet * k, yT = geo.foot.b * k;
         // нижние приливы и крышки подшипников закрывают лапы (они ближе к наблюдателю) — там линии не проводятся
         const gaps = geo.S.bosses.filter(b => b.c === 1 && b.face < b.wallIn).map(b => [(b.ax - b.bossR - 12) * k, (b.ax + b.bossR + 12) * k]);
+        const pg = geo.plugAt;
+        if (pg?.d[0] && Math.abs(geo.foot.b - pg.face[1]) < pg.s / Math.sqrt(3)) {
+          const x = pg.face[0], end = x + pg.d[0] * pg.k;
+          gaps.push([Math.min(x, end) * k, Math.max(x, end) * k]);
+        }
         const hline = (xa, xb, y) => { let segs = [[xa, xb]]; gaps.forEach(([a, b]) => { segs = segs.flatMap(([p, q]) => (b <= p || a >= q) ? [[p, q]] : [[p, a], [b, q]].filter(([u, v]) => v - u > 0.3)); }); segs.forEach(([p, q]) => S.sh.line(p, y, q, y, 1)); };
         // Нижняя образующая дальней лапы прерывается у выступающего конца вала.
         const out = S.inPlane.find(s=>!s.horiz && s.segs[0].role === 'out');
@@ -1447,7 +1452,7 @@
         sectionDims(G2, R, R.task, k2);
       }
       if (G2 && V.side) accessories(G2.sh, k2, F0, V.side.h, V.side.up, G2.items, {});
-      else if (G2 && geo) { accessories(G2.sh, k2, F0, G2.u, G2.v, G2.items, { lid: false }); extraFasteners(G2.sh, k2, MF, G2.u, G2.v, G2.items, { draw: false }); }
+      else if (G2 && geo) extraFasteners(G2.sh, k2, MF, G2.u, G2.v, G2.items, { draw: false });
       else if (G2 && V.second) { const w = A.wheels.find(q => q.kind === 'wormwheel'); const N2 = cr(V.second.u, V.second.v); accessories(G2.sh, k2, F0, V.second.u, V.second.v, G2.items, { cut: w ? dot(w.pos, N2) : 0 }); const skip = new Set(S.items.filter(q => q.kind === 'boltSet').map(q => 'b' + q.d + 'x' + q.L)); extraFasteners(G2.sh, k2, MF, V.second.u, V.second.v, G2.items, { cut: w ? dot(w.pos, N2) : 0, hiddenFallback: true, skip }); }
       if (G2) take(G2.items, list2);
       const E = MX && V.extra && SBV.extra !== false ? modelView(A, R, MX, Fx, V.extra.u, V.extra.v, k2) : null;
@@ -2099,6 +2104,6 @@
     return svg;
   }
 
-  root.DRWASM = { reportLayout, awText, bearingPlaces, housingElev, PLAN, ELEV, splitHeight, housingSheets, housingGeom, asmData, sectionView, sideView, coverFace, sectionDims, positions, posFinder, asmSheet, RectSet, drawBearing, VIEWS };
+  root.DRWASM = { reportLayout, awText, bearingPlaces, housingElev, PLAN, ELEV, splitHeight, housingSheets, housingGeom, asmData, sectionView, sideView, coverFace, sectionDims, positions, posFinder, asmSheet, RectSet, drawBearing, accessories, VIEWS };
 
 })(typeof window !== 'undefined' ? window : globalThis);

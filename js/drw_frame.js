@@ -24,8 +24,10 @@
     const ft = H3.feet, UP = ft.up;
     const toF = w => ({ fx: w[0], fy: R.task === 1 ? w[2] : w[1] });
     const redHoles = ft.holes.map(toF);
-    const K1h = 16;
-    const redFoot = { x1: Math.min(...redHoles.map(h => h.fx)) - K1h, x2: Math.max(...redHoles.map(h => h.fx)) + K1h, y1: Math.min(...redHoles.map(h => h.fy)) - K1h, y2: Math.max(...redHoles.map(h => h.fy)) + K1h };
+    const g = H3.geo, K1h = 16;
+    const redFoot = R.task === 1
+      ? { x1: g.xW1 - g.footX, x2: g.xW2 + g.footX, y1: -g.zB - g.K1, y2: g.zB + g.K1 }
+      : { x1: Math.min(...redHoles.map(h => h.fx)) - K1h, x2: Math.max(...redHoles.map(h => h.fx)) + K1h, y1: Math.min(...redHoles.map(h => h.fy)) - K1h, y2: Math.max(...redHoles.map(h => h.fy)) + K1h };
     // входной вал и двигатель
     const s0 = A.shafts[0];
     const L0 = s0.segs[s0.segs.length - 1].x1;
@@ -89,8 +91,9 @@
     const rx = [...new Set(redHoles.map(h => Math.round(h.fx)))].sort((a, b) => a - b);
     // У некоторых двигателей шаг лап больше, чем у редуктора. В этом
     // случае обе одинаковые подкладки расширяем внутрь до ряда отверстий.
+    const dRed = (ft.d || 18) + (R.task === 1 ? 0 : 1);
     const edge = bc / 2 + 5;
-    const inner = Math.max(edge, Math.ceil(Math.max(Y1 - yL, yR - Y2) + (ft.d + 1) / 2 + 10));
+    const inner = Math.max(edge, Math.ceil(Math.max(Y1 - yL, yR - Y2) + dRed / 2 + 10));
     const padsR = [yL, yR].map((y,i) => ({ x1: Math.max(rx[0] - 35, padLimit), x2: rx[rx.length - 1] + 35,
       y1: y - (i ? inner : edge), y2: y + (i ? edge : inner), t: tr }));
     const padsM = mx.map(x => ({ x1: x - bc / 2 - 5, x2: x + bc / 2 + 5, y1: axY - (m.b10 || 190) / 2 - 30, y2: axY + (m.b10 || 190) / 2 + 30, t: tm, z0: raise }));
@@ -103,8 +106,14 @@
     // знак ориентации видов (ГОСТ 2.305, без зеркального отражения): +1, если наблюдатель главного вида — со стороны +fy
     const upW = (H3 && H3.feet && H3.feet.up) || [0, 0, 1], fyW = R.task === 1 ? [0, 0, 1] : [0, 1, 0];
     const sig = Math.sign(-upW[2] * fyW[1] + upW[1] * fyW[2]) || 1;
-    const F = { sig, R, m, no, hc, bc, sc, tc, qm, Lf, Wf, fx0, fx1, yL, yR, axY, redHoles, motHoles, redFoot, cross, padsR, padsM, tr, tm, raise, floor, dF, dRed: (ft.d || 18) + 1, dMot: (m.d10 || 12) + 1, Hin, Hm, mEnd, mSh };
-    return R.task === 1 ? plateLayout(F, A.shafts[2]) : F;
+    const F = { sig, R, m, no, hc, bc, sc, tc, qm, Lf, Wf, fx0, fx1, yL, yR, axY, redHoles, motHoles, redFoot, cross, padsR, padsM, tr, tm, raise, floor, dF, dRed, dMot: (m.d10 || 12) + 1, Hin, Hm, mEnd, mSh };
+    if (R.task === 1) {
+      plateLayout(F, A.shafts[2]);
+      // Длина от опорной поверхности головки до конца резьбы с запасом за гайкой.
+      const b = g.footBolt, grip = H3.lvl.zFoot - ft.bottom + F.tr + F.hc;
+      F.footBolt = { ...b, grip, L: 5 * Math.ceil((grip + 2 * b.tw + b.m + 4) / 5) };
+    }
+    return F;
   }
 
   // Подвесной конвейер. Нижний конец вертикального вала проходит через плиту.
@@ -121,18 +130,23 @@
     F.hc = [30, 25, 20, 16, 12, 10, 8].find(t => space + delta >= t + 4) || 8;
     F.bore = { fx: out.pos[0], fy: out.pos[2], d: Math.ceil((sp.Dst + 18) / 5) * 5 };
     F.plate = true;
-    F.padsR.forEach(p => { p.t = F.tr; });
+    // Подкладки выступают за торцы лап минимум на 5 мм.
+    const x1 = 5 * Math.floor((F.redFoot.x1 - 5) / 5), x2 = 5 * Math.ceil((F.redFoot.x2 + 5) / 5);
+    F.padsR.forEach(p => { p.x1 = x1; p.x2 = x2; p.t = F.tr; });
     F.padsM.forEach(p => { p.z0 = 0; p.t = F.tm; });
     // Ряды фундаментных отверстий оставляем снаружи опор и габарита редуктора.
     const half = Math.ceil(Math.max(F.yR + 35, F.padsR[1].y2 + 4, F.padsM[0].y2 + 18) / 5) * 5;
     F.Wf = 2 * half; F.bc = F.Wf - (F.yR - F.yL);
-    const xr = Math.ceil((F.padsR[0].x2 + 45) / 5) * 5;
+    const xr = Math.ceil((x2 + 45) / 5) * 5;
     const xm = Math.floor((F.padsM[0].x1 - 40) / 5) * 5;
     const edge = F.dF <= 18 ? 22 : 25;
+    // У торца под редуктором оставляем место под ключ с обеих сторон
+    // оси фундаментного болта и ещё 5 мм на сварной шов подкладки.
+    F.fx0 = 5 * Math.floor((x1 - 2 * edge - 5) / 5);
+    F.Lf = F.fx1 - F.fx0;
     const xs = [F.fx0 + edge, xr, xm, F.fx1 - edge];
     F.floor = [F.yL, F.yR].flatMap(fy => xs.map(fx => ({ fx, fy })));
     F.cross = [];
-    return F;
   }
 
   function plateParts(F) {

@@ -12,6 +12,19 @@
   // данные: прямоугольники полости по уровням (XY) и их глубина по Z
   function levelsOf(g) { return g.S.cavs.map((c, j) => ({ c, h: g.cavZ[j] })); }
 
+  // На всех видах сверху фланец скрывает только середину опорных полос.
+  function footEdges(g, line) {
+    const left = g.xW1 - g.footX, right = g.xW2 + g.footX;
+    for (const sign of [-1, 1]) {
+      const outer = sign * (g.zB + g.K1), inner = sign * (g.zB - g.del);
+      line(left, outer, right, outer);
+      line(left, outer, left, inner);
+      line(right, outer, right, inner);
+      line(left, inner, g.flR.x1, inner);
+      line(g.flR.x2, inner, right, inner);
+    }
+  }
+
   /* Вид сверху. В сборочном чертеже смотрим с −Z на главном виде, X влево.
      В приводе отражение X применяется ко всей группе деталей одновременно. */
   function topView(A, R, g, k, opts = {}) {
@@ -26,33 +39,28 @@
     const line = (x, z, u, v, s = 1) => sh.line(...P(x, z), ...P(u, v), s);
     const rect = (x, z, u, v, s = 1) => sh.poly([P(x, z), P(u, z), P(u, v), P(x, v)], s);
     const circle = (x, z, r, s = 1) => sh.circle(...P(x, z), r * k, s);
-    const hex = (x, z, d, st = 1) => {
-      const r = ({ 6: 10, 8: 13, 10: 16, 12: 18, 16: 24 }[d] || 1.5 * d) / Math.sqrt(3);
-      sh.poly(Array.from({ length: 6 }, (_, i) => P(x + r * Math.cos(i * Math.PI / 3), z + r * Math.sin(i * Math.PI / 3))), st);
-      if (st === 1 && r * k >= 3) circle(x, z, 0.79 * r, 2);
+    const hex = (x, z, d, s = { 6: 10, 8: 13, 10: 16, 12: 18, 16: 24 }[d] || 1.5 * d) => {
+      const r = s / Math.sqrt(3);
+      sh.poly(Array.from({ length: 6 }, (_, i) => P(x + r * Math.cos(i * Math.PI / 3), z + r * Math.sin(i * Math.PI / 3))), 1);
+      if (r * k >= 3) circle(x, z, 0.79 * r, 2);
     };
-    const f = g.flR, footL = g.xW1 - g.K1, footR = g.xW2 + g.K1, fz = g.zB + g.K1;
+    const f = g.flR, footL = g.xW1 - g.footX, fz = g.zB + g.K1;
     const input = g.S.inPlane.find(s => s.tube && s.horiz), tubeR = input ? (input.tube.y2 - input.tube.y1) / 2 : 0;
     // Камера корпуса и фланец. Стакан закрывает середину торцевой кромки фланца.
     rect(g.xW1, -g.zB, g.xW2, g.zB);
     line(f.x1, f.z1, f.x1, f.z2);
     for (const sign of [-1, 1]) {
-      const z = sign * f.z2, inner = sign * (g.zB - g.del);
+      const z = sign * f.z2;
       line(f.x1, z, f.x2, z);
       line(f.x2, z, f.x2, sign * tubeR);
-      mark('lid');
-      // Лапы: видны только выступающие за фланец участки контура.
-      line(footL, sign * fz, footR, sign * fz);
-      line(footL, sign * fz, footL, inner);
-      line(footR, sign * fz, footR, inner);
-      line(footL, inner, f.x1, inner);
-      line(f.x2, inner, footR, inner);
-      mark('housing');
     }
+    mark('lid');
+    footEdges(g, line);
     for (const [x, z] of g.feetH) {
-      if (drive) hex(x, z, g.d1 - 2, 4);
-      else circle(x, z, g.d1 / 2, 4);
-      cross(sh, ...P(x, z), g.d1 * k * 0.78);
+      const r = (drive ? g.footBolt.washerD : g.d1) / 2;
+      circle(x, z, r);
+      if (drive) hex(x, z, g.footBolt.d, g.footBolt.s);
+      cross(sh, ...P(x, z), (r + 4) * k);
     }
     mark('housing');
     for (const [x, z] of g.holes) hex(x, z, g.d3);
@@ -105,16 +113,14 @@
       rect(h.x1, h.z1, h.x2, h.z2, 4);
       mark('hatchLid');
       for (const x of [h.x1 - 6, h.x2 + 6]) for (const z of [h.z1 - 6, h.z2 + 6]) hex(x, z, 6);
-      if (drive && g.vent) {
-        const [x, , z] = g.vent.at;
-        circle(x, z, 12.5);
-        circle(x, z, 2, 2);
-        cross(sh, ...P(x, z), 16 * k);
-      }
       items.push({ kind: 'hatchLid', pt: P((h.x1 + h.x2) / 2, h.z2 + 6) });
       mark(opts.lid && {kind:'screwSet', d:opts.lid.d, L:opts.lid.L});
     }
     line(footL - 8, 0, shaftEnd + (drive ? 0 : 7), 0, 3);
+    // Щуп и отдушина видны сверху и на приводе, и на редукторе.
+    // Сливная пробка находится под торцевым фланцем.
+    const u = [drive ? 1 : -1, 0, 0], v = [0, 0, 1];
+    root.DRWASM.accessories(sh, k, g, u, v, items, { lid: false, plug: false });
     if (drive) return { sh, items: [] };
     const right = X(footL), xs = g.feetH.map(p => X(p[0])), zs = g.feetH.map(p => Z(p[1]));
     const xa = Math.min(...xs), xb = Math.max(...xs), za = Math.min(...zs), zb = Math.max(...zs);
@@ -125,7 +131,7 @@
     sh.attempt([[14, 14], [-18, 14], [-20, -14]].map(([dx, dy]) => () =>
       sh.leader(xb + Math.sign(dx) * r, zb + Math.sign(dy) * r, xb + dx, zb + dy, `⌀${nf(g.d1)}`, '4 отв.', { side: dx > 0 ? 'r' : 'l' })));
     items.push({ kind: 'housing', pt: P((f.x1 + f.x2) / 2, f.z2 - g.K / 2) });
-    return { sh, items, u: [-1, 0, 0], v: [0, 0, 1] };
+    return { sh, items, u, v };
   }
 
   /* ---------------- чертежи корпуса и крышки: вид спереди (XY) и вид на плоскость разъёма */
@@ -138,7 +144,7 @@
     // стакан: у основания нет торцевой части под фланцем (срез фланца стакана, 10 мм от торца — он весь в крышке) и части за фланцем разъёма
     const tube = g.S.inPlane.filter(s => s.tube).map(s => clip(part === 'base' ? { x1: Math.max(s.tube.x1 + (s.cartridge === 'hi' ? 0 : 10), g.flR.x1), x2: Math.min(s.tube.x2 - (s.cartridge === 'hi' ? 10 : 0), g.flR.x2), y1: s.tube.y1, y2: s.tube.y2 } : s.tube)).concat(part === 'base' ? [] : g.S.inPlane.filter(s => s.tubeFl).map(s => clip(s.tubeFl))).filter(ok);
     const fl = [clip({ x1: g.flR.x1, x2: g.flR.x2, y1: g.ys - g.tf, y2: g.ys + g.tf })].filter(ok);
-    const feet = part === 'base' ? [{ x1: g.xW1 - g.K1, x2: g.xW2 + g.K1, y1: g.yFeet, y2: g.yBot + g.pF }] : [];
+    const feet = part === 'base' ? [{ x1: g.xW1 - g.footX, x2: g.xW2 + g.footX, y1: g.yFeet, y2: g.foot.b }] : [];
     return { walls, bosses, tube, fl, feet, cav: g.S.cavs.map(clip).filter(ok), lo, hi };
   }
 
@@ -146,9 +152,14 @@
     const sh = scratch();
     const P = (x, y) => [x * k, y * k];
     const pr = partRects(g, part);
-    const sc = r => ({ x1: r.x1 * k, y1: r.y1 * k, x2: r.x2 * k, y2: r.y2 * k });
-    const loops = root.M3D.outline(pr.walls.concat(pr.bosses, pr.tube, pr.fl, pr.feet).map(sc));
-    loops.forEach(lp => sh.poly(lp, 1));
+    const scaleRect = (r, s) => ({ x1: r.x1 * s, y1: r.y1 * s, x2: r.x2 * s, y2: r.y2 * s });
+    const sc = r => scaleRect(r, k);
+    const all = pr.walls.concat(pr.bosses, pr.tube, pr.fl, pr.feet);
+    // У outline шаг сетки 0,5. Для торцов лап берём шаг модели 0,01 мм
+    // до масштабирования, иначе кромки двух видов расходятся на доли миллиметра.
+    const grid = part === 'base' ? 50 : k;
+    const loops = root.M3D.outline(all.map(r => scaleRect(r, grid)));
+    loops.forEach(lp => sh.poly(lp.map(([x, y]) => P(x / grid, y / grid)), 1));
     // невидимые: полость, расточки
     // (рёбра по плоскости разъёма совпадают с видимым контуром — не дублируются штриховой)
     root.M3D.outline(pr.cav.map(sc)).forEach(lp => lp.forEach((a, i) => { const b = lp[(i + 1) % lp.length]; if (Math.abs(a[1] - b[1]) < 0.01 && Math.abs(a[1] - g.ys * k) < 0.3) return; sh.line(a[0], a[1], b[0], b[1], 4); }));
@@ -163,20 +174,27 @@
     });
     const splitEdge = g.ys + (part === 'base' ? -g.tf : g.tf);
     sh.line(...P(g.flR.x1, splitEdge), ...P(g.flR.x2, splitEdge));
-    if (part === 'base') sh.line(...P(g.xW1, g.yBot + g.pF), ...P(g.xW2, g.yBot + g.pF));
+    if (part === 'base') {
+      const top = g.foot.b;
+      sh.line(...P(g.xW1, top), ...P(g.xW2, top));
+      // Задняя пара отверстий проецируется на переднюю.
+      for (const [x, z] of g.feetH) if (z > 0) {
+        for (const dx of [-g.d1 / 2, g.d1 / 2]) sh.line(...P(x + dx, g.yFeet), ...P(x + dx, top), 4);
+        sh.line(...P(x, g.yFeet - 5), ...P(x, top + 5), 3);
+      }
+    }
     for (const [x] of g.holes.filter(h => h[1] >= 0)) {
       for (const s of [-1, 1]) sh.line(...P(x + s * g.dh / 2, g.ys), ...P(x + s * g.dh / 2, splitEdge), 4);
     }
     // оси вертикальных валов и входного
     g.S.bosses.filter(b => b.c === 1).forEach(b => { const ys = pr.walls.concat(pr.bosses).filter(r => r.x1 <= b.ax && r.x2 >= b.ax); if (!ys.length) return; const y1 = Math.min(...ys.map(r => r.y1)), y2 = Math.max(...ys.map(r => r.y2)); sh.line(b.ax * k, (y1 - 8) * k, b.ax * k, (y2 + 8) * k, 3); });
     // размеры
-    const all = pr.walls.concat(pr.bosses, pr.tube, pr.fl, pr.feet);
     const bx1 = Math.min(...all.map(r => r.x1)), bx2 = Math.max(...all.map(r => r.x2)), by1 = Math.min(...all.map(r => r.y1)), by2 = Math.max(...all.map(r => r.y2));
-    sh.dimH(...P(bx1, by1), ...P(bx2, by1), by1 * k - (part === 'cover' ? 25 : 14), nf(bx2 - bx1) + '*');
+    sh.dimH(...P(bx1, by1), ...P(bx2, by1), by1 * k - (part === 'cover' ? 25 : 10), nf(bx2 - bx1, part === 'base' ? 1 : 0) + '*');
     if (!(part === 'base' && Math.abs(by1 - g.yFeet) < 0.5 && Math.abs(by2 - g.ys - g.tf * 0) < g.tf + 0.5)) sh.dimV(...P(bx2, by1), ...P(bx2, by2), bx2 * k + 14, nf(by2 - by1) + '*');
     if (part === 'base') {
-      sh.dimV(...P(bx1, g.yFeet), ...P(bx1, g.ys), bx1 * k - 12, nf(Math.round((g.ys - g.yFeet) * 10) / 10, 1) + '±0,2');
-      sh.dimV(...P(g.xW1 - g.K1, g.yFeet), ...P(g.xW1 - g.K1, g.yBot + g.pF), bx1 * k - 22, nf(g.yBot + g.pF - g.yFeet));
+      sh.dimV(...P(bx1, g.yFeet), ...P(g.flR.x1, g.ys), bx1 * k - 17, nf(g.ys - g.yFeet, 1) + '±0,2');
+      sh.dimV(...P(bx1, g.yFeet), ...P(bx1, g.foot.b), bx1 * k - 10, nf(g.foot.b - g.yFeet, 1));
     }
     // диаметры расточек вертикальных валов и межосевое расстояние
     const vb = g.S.bosses.filter(b => b.c === 1 && ((part === 'base') === (b.face < b.wallIn)));
@@ -192,7 +210,7 @@
       sh.attempt([12, 17].map(d => () => sh.dimH(a * k, y, b * k, y, y + (part === 'base' ? d : -d), root.DRWASM.awText(R, b - a))));
     }
     // база — плоскость разъёма; перпендикулярность расточек к ней
-    sh.datum(bx1 * k + 10, g.ys * k, part === 'base' ? 90 : 270, 'А', { len: 10 });
+    sh.datum(g.flR.x1 * k + 10, g.ys * k, part === 'base' ? 90 : 270, 'А', { len: 10 });
     // У крышки справа проходит выносная линия габарита. Сначала пробуем
     // вынести допуск влево, со стрелкой к левой кромке той же расточки.
     const tolPlaces = [[14, 10], [14, -14], [-34, 10]];
@@ -201,7 +219,7 @@
       const x = (b.ax + side * b.D) * k, y = b.face * k;
       sh.tol(x + dx, y + dy, ['perp', '0,03', 'А'], { from: dx > 0 ? 'l' : 'r', to: [x, y] });
     })));
-    sh.attempt([[-30, 12], [-30, -18]].map(([dx, dy]) => () => sh.tol(bx1 * k + dx, g.ys * k + dy, ['flat', '0,05'], { from: 'r', to: [bx1 * k + 4, g.ys * k] })));
+    sh.attempt([[-30, 12], [-30, -18]].map(([dx, dy]) => () => sh.tol(g.flR.x1 * k + dx, g.ys * k + dy, ['flat', '0,05'], { from: 'r', to: [g.flR.x1 * k + 4, g.ys * k] })));
     { // шероховатость плоскости разъёма — знак на линии разъёма (ГОСТ 2.309)
       const yj = g.ys * k, segs = sh.p.filter(q => q.t === 'L' && q.g === undefined && q.s === 1 && Math.abs(q.a[1] - yj) < 0.05 && Math.abs(q.a[3] - yj) < 0.05 && Math.abs(q.a[2] - q.a[0]) > 14);
       // Под крышкой середина разъёма занята межосевым размером.
@@ -255,7 +273,13 @@
     }
     g.holes.forEach(([x, z]) => { circ(sh, X(x), Zs(z), g.dh / 2 * k); cross(sh, X(x), Zs(z), g.dh * k * 0.9); });
     g.pinC.forEach(([x, z]) => { circ(sh, X(x), Zs(z), 4 * k); cross(sh, X(x), Zs(z), 7 * k); });
-    if (part === 'base') g.feetH.forEach(([x, z]) => circ(sh, X(x), Zs(z), g.d1 / 2 * k, 4));
+    if (part === 'base') {
+      footEdges(g, (x, z, u, v) => sh.line(X(x), Zs(z), X(u), Zs(v)));
+      for (const [x, z] of g.feetH) {
+        circ(sh, X(x), Zs(z), g.d1 / 2 * k);
+        cross(sh, X(x), Zs(z), (g.d1 / 2 + 4) * k);
+      }
+    }
     if (part === 'cover' && g.hatch) {
       // смотровой люк (сквозной проём) с бобышкой и резьбовыми отверстиями под винты крышки люка
       const h = g.hatch; rect(h.x1, h.z1, h.x2, h.z2); rect(h.x1 - 12, h.z1 - 12, h.x2 + 12, h.z2 + 12);
@@ -266,8 +290,22 @@
     sh.line(X(f.x1) - 6, 0, X(f.x2) + 6, 0, 3);
     g.S.bosses.filter(b => b.c === 1).forEach(b => sh.line(X(b.ax), Zs(f.z1) + 6, X(b.ax), Zs(f.z2) - 6, 3));
     // размеры
-    sh.dimH(X(f.x1), Zs(f.z1), X(f.x2), Zs(f.z1), Zs(f.z1) + 24, nf(f.x2 - f.x1));
-    sh.dimV(X(f.x2), Zs(f.z2), X(f.x2), Zs(f.z1), X(f.x2) + 12, nf(f.z2 - f.z1));
+    sh.dimH(X(f.x1), Zs(f.z1), X(f.x2), Zs(f.z1), Zs(f.z1) + (part === 'base' ? 20 : 24), nf(f.x2 - f.x1));
+    const right = X(part === 'base' ? g.xW2 + g.footX : f.x2);
+    sh.dimV(X(f.x2), Zs(f.z2), X(f.x2), Zs(f.z1), right + (part === 'base' ? 10 : 12), nf(f.z2 - f.z1));
+    if (part === 'base') {
+      const xs = g.feetH.map(([x]) => x), zs = g.feetH.map(([, z]) => z);
+      const xa = Math.min(...xs), xb = Math.max(...xs), za = Math.min(...zs), zb = Math.max(...zs);
+      const left = X(g.xW1 - g.footX), fz = g.zB + g.K1;
+      sh.dimH(X(xa), Zs(zb), X(xb), Zs(zb), Zs(fz) - 18, nf(xb - xa, 1));
+      sh.dimV(X(xa), Zs(zb), X(xa), Zs(za), left - 12, nf(zb - za, 1));
+      sh.dimV(right, Zs(fz), right, Zs(-fz), right + 17, nf(2 * fz, 1));
+      // Привязка осей крепёжных отверстий к наружным кромкам лап.
+      sh.dimH(X(xb), Zs(za), right, Zs(-fz), Zs(-fz) + 10, nf(g.xW2 + g.footX - xb, 1));
+      sh.dimV(X(xa), Zs(za), left, Zs(-fz), left - 12, nf(fz + za, 1));
+      const r = g.d1 * k / (2 * Math.sqrt(2));
+      sh.leader(X(xa) - r, Zs(zb) - r, left - 8, Zs(fz) - 12, `⌀${nf(g.d1)}`, `${g.feetH.length} отв.`, { free: true });
+    }
     const hz = g.holes.filter(h => Math.abs(h[1] - (f.z1 + g.K / 2)) < 1).sort((a, b) => a[0] - b[0]);
     for (let i = 0; i + 1 < hz.length; i++) sh.attempt([0, 8].map(d => () => sh.dimH(X(hz[i][0]), Zs(hz[i][1]), X(hz[i + 1][0]), Zs(hz[i][1]), Zs(f.z1) + 12 + d, nf(hz[i + 1][0] - hz[i][0]))));
     if (g.holes.length) { const h = g.holes[0]; sh.attempt([[14, 12], [-14, 12], [14, -12]].map(([dx, dy]) => () => sh.leader(X(h[0]) + Math.sign(dx) * g.dh / 2 * k * 0.7, Zs(h[1]) + Math.sign(dy) * g.dh / 2 * k * 0.7, X(h[0]) + dx, Zs(h[1]) + dy, `⌀${nf(g.dh)}`, `${g.holes.length} отв.`, { side: dx > 0 ? 'r' : 'l' }))); }
@@ -276,7 +314,7 @@
       const yT = Math.max(Zs(f.z1), Zs(f.z2)), yB = Math.min(Zs(f.z1), Zs(f.z2));
       // Над крышкой идёт цепочка размеров отверстий. Оставляем под нижним
       // фланцем место для полки и надписи, которую КОМПАС ставит над ней.
-      const offsets = part === 'cover' ? [-18, 12] : [12, -12];
+      const offsets = [-18, 12];
       sh.attempt([0.3, 0.55, 0.75, 0.2].flatMap(fx => offsets.map(dy => () => {
         const x = X(f.x1 + (f.x2 - f.x1) * fx), y = dy > 0 ? yT : yB;
         sh.roughLeader(x, y, x + 8, y + dy, 'Ra 1,6');

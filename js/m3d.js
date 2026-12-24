@@ -758,11 +758,17 @@
     ops.splice(1, 0, sXZ('фланцы разъёма', ys - tf, ys + tf, [rectXZ(flR.x1, flR.z1, flR.x2, flR.z2)]));
     // лапы: две полосы вдоль X по бокам, опора ниже нижних крышек подшипников
     const lowFace = vb.filter(b => b.face < b.wallIn).map(b => b.face);
+    // Оставляем свободный проход для торцевой головки над крепежом лап.
+    const mountD = H.d1 || 16, [headS, headH, nutH] = hexOf(mountD);
+    const toolR = Math.ceil(1.25 * mountD), offset = K + toolR + 2;
+    const footBolt = { d: mountD, s: headS, k: headH, m: nutH, washerD: 2 * mountD - 2, tw: 3, offset, toolR };
+    const footX = offset + footBolt.washerD / 2 + 3;
     const yFeet = Math.round(Math.min(yBot, ...(lowFace.length ? lowFace.map(f => f - 20) : [yBot])));
     const strips = [[-(zB + K1), -(zB - del)], [zB - del, zB + K1]];
-    ops.splice(ops.findIndex(o => o.cut), 0, sXZ('лапы', yFeet, yBot + pF, strips.map(([z1, z2]) => rectXZ(xW1 - K1, z1, xW2 + K1, z2))));
+    const foot = sXZ('лапы', yFeet, yBot + pF, strips.map(([z1, z2]) => rectXZ(xW1 - footX, z1, xW2 + footX, z2)));
+    ops.splice(ops.findIndex(o => o.cut), 0, foot);
     // отверстия: фланец (по контуру), штифты, лапы
-    const d3 = H.d3 || 10, dh = d3 + 1, d1 = (H.d1 || 16) + 2;
+    const d3 = H.d3 || 10, dh = d3 + 1, d1 = mountD + 2;
     const clear = (x, z, r) => {
       if (S.bosses.some(b => b.c === 1 && Math.hypot(x - b.ax, z) < b.bossR + r + 3)) return false;
       if (S.inPlane.some(s => s.tube && x > s.tube.x1 - r && x < s.tube.x2 + r && Math.abs(z) < (s.tube.y2 - s.tube.y1) / 2 + r + 2)) return false;
@@ -775,13 +781,17 @@
     const inset = K / 2 + Math.max(3 * d3, d1 + dh), span = flR.x2 - flR.x1 - 2 * inset;
     const nx = Math.max(2, Math.ceil(span / step) + 1);
     for (const z of [flR.z1 + K / 2, flR.z2 - K / 2]) for (let i = 0; i < nx; i++) { const x = flR.x1 + inset + span * i / (nx - 1); if (clear(x, z, dh * 0.9)) holes.push([x, z]); }
-    for (const x of [flR.x1 + K / 2, flR.x2 - K / 2]) if (clear(x, 0, dh * 0.9)) holes.push([x, 0]);
+    // У сливной пробки оставляем проход для ключа. Стяжку сдвигаем
+    // от оси пробки в сторону, противоположную установочному штифту.
+    for (const [x, z] of [[flR.x1 + dh, 4 * d3], [flR.x2 - K / 2, 0]]) {
+      if (clear(x, z, dh * 0.9)) holes.push([x, z]);
+    }
     const pinC = [[flR.x1 + K / 2, (flR.z1 + flR.z2) / 2 - zW * 0.5], [flR.x2 - K / 2, zW * 0.5]].filter(([x, z]) => clear(x, z, 6) && !holes.some(h => Math.hypot(h[0] - x, h[1] - z) < 3 * dh));
     if (holes.length) ops.push(sXZ('отверстия под болты фланца', ys - tf - 5, ys + tf + 5, holes.map(([x, z]) => ({ c: [r2(x), r2(z), r2(dh / 2)] })), true));
     if (pinC.length) ops.push(sXZ('отверстия под штифты', ys - tf - 10, ys + tf + 10, pinC.map(([x, z]) => ({ c: [r2(x), r2(z), 4] })), true));
     const feetH = [];
-    for (const x of [xW1 - K1 / 2, xW2 + K1 / 2]) for (const z of [-(zB + K1 / 2 - del / 2), zB + K1 / 2 - del / 2]) feetH.push([x, z]);
-    ops.push(sXZ('отверстия в лапах', yFeet - 1, yBot + pF + 1, feetH.map(([x, z]) => ({ c: [r2(x), r2(z), r2(d1 / 2)] })), true));
+    for (const x of [xW1 - offset, xW2 + offset]) for (const z of [-(zB + K1 / 2 - del / 2), zB + K1 / 2 - del / 2]) feetH.push([r2(x), r2(z)]);
+    ops.push(sXZ('отверстия в лапах', yFeet - 1, yBot + pF + 1, feetH.map(([x, z]) => ({ c: [x, z, r2(d1 / 2)] })), true));
     // В первую очередь ставим люк между крышками подшипников, оставляя
     // 12 мм на ободок и обычно 4 мм между ободком и круглым приливом.
     const upB = vb.filter(b => b.face > b.wallIn).sort((a, b) => a.ax - b.ax);
@@ -842,6 +852,13 @@
       });
       plugAt = findPlug(q => q[1] < ys && inOpsW(solidB, q), cands, dp, sHex, kHex);
       if (plugAt) {
+        // Поиск идёт с шагом 0,5 мм. На плоском торце сажаем головку точно на стенку.
+        if (!plugAt.pad && plugAt.d[0]) {
+          const wall = plugAt.d[0] < 0 ? xW1 : xW2;
+          if (Math.abs(plugAt.face[0] - wall) < 0.51) plugAt.face[0] = r2(wall);
+        }
+        plugAt.s = sHex;
+        plugAt.k = kHex;
         if (plugAt.pad) plugOps.push(plugPad(plugAt)); plugOps.push(plugOp(plugAt, dp));
         const fpg = HW.stdPart(`probka_M${dp}`, `Пробка М${dp}×1,5`, 'bolt', { d: dp, L: 14, s: sHex, k: kHex });
         HW.extra.push({ file: fpg, pos: plugAt.face.map(r2), axes: axesFor(plugAt.d.map(x => -x)) });
@@ -906,11 +923,11 @@
     }
     const fasteners = { b2: null, b3: fl3, pins: { d: 8, L: pinL, n: pinC.length }, screws: { d: H.dks || 8, L: sc.L, n: sc.n }, plug, plugAt, lid: lid ? { d: lid.d, L: lid.L, n: lid.n } : null, lantern: lan ? lan.fast : null, lanternAt: lan ? lan.at : (dip ? dip.at : null), vent: lid ? lid.vent : null };
     const feet = { up: [0, 1, 0], bottom: yFeet, d: d1, holes: feetH.map(([x, z]) => [x, yFeet, z]) };
-    const geo = { S, ys, cavZ, Wz, del, tf, K, K1, pF, xW1, xW2, yBot, yFeet, yTop, flR, zW, zB, holes, pinC, feetH, hatch, dh, d1, d3, plugAt, lanternAt: lan ? lan.at : (dip ? dip.at : null),
+    const geo = { S, ys, cavZ, Wz, del, tf, K, K1, footX, foot, footBolt, pF, xW1, xW2, yBot, yFeet, yTop, flR, zW, zB, holes, pinC, feetH, hatch, dh, d1, d3, plugAt, lanternAt: lan ? lan.at : (dip ? dip.at : null),
       covers: HW.covList.map(({ pos, out, g }) => ({ pos, out, g })), vent: fasteners.vent,
       screws: { ...fasteners.screws, hex: hexOf(fasteners.screws.d) },
       bolts: fl3 ? { ...fl3, hex: hexOf(fl3.d) } : null };
-    return { baseOps, coverOps, parts: HW.parts, extra: HW.extra, fasteners, feet, geo, vertical: true, lvl: { us: ys, zFoot: yBot + pF, zBot: yFeet } };
+    return { baseOps, coverOps, parts: HW.parts, extra: HW.extra, fasteners, feet, geo, vertical: true, lvl: { us: ys, zFoot: foot.b, zBot: yFeet } };
   }
 
   /* ---------------------------------------------------------------- 2D-изображения корпуса по модели

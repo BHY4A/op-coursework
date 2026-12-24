@@ -178,7 +178,11 @@
       : root.DRWDRIVE.inputCoupling({F:f,A:root.DRWASM.asmData(R,P,T)});
     const mounting = [
       {name:'Болт фундаментный М' + (f.dF === 18 ? 16 : 20), qty:f.floor.length},
-      {name:'Болт М' + Math.min(f.dRed-3,H.d1 || 16), qty:f.redHoles.length, note:'Редуктор'},
+      ...(f.footBolt ? [
+        {name:`Болт М${f.footBolt.d}×${f.footBolt.L}`, qty:f.redHoles.length, note:'Редуктор'},
+        {name:'Гайка М' + f.footBolt.d, qty:f.redHoles.length, note:'Редуктор'},
+        {name:'Шайба ' + f.footBolt.d, qty:2*f.redHoles.length, note:'Редуктор'}
+      ] : [{name:'Болт М' + Math.min(f.dRed-3,H.d1 || 16), qty:f.redHoles.length, note:'Редуктор'}]),
       {name:'Болт М' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'},
       {name:'Шайба ' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'},
       keyItem(keyOf(R,'coupling1')),
@@ -380,7 +384,7 @@
         if (dv) { const code = codeOf(P, T || {}); out.splice(1, 0, Object.assign(dv, { code: `${code} 00.00.00 ВО`, name: dv.name + '\n' + dv.nameSub, material: '', mass: '' })); formats[dv.id] = dv.fmt.replace('A', 'А'); }
       } catch (e) { console.error(e); }
       try {
-        // эскиз общего вида — только из чисел расчёта (без 3D-модели), для сдачи после компоновки (пп. 1.9–1.10).
+        // Эскиз после компоновки. В задании 1 он использует геометрию модели привода.
         // Если проверки пп. 1.11–1.13 изменили валы/подшипники/шпонки (R.pre), строятся два эскиза: до и после проверок.
         const sp1 = specs(R, P, T || {}, { formats })[1], code = codeOf(P, T || {});
         const list = R.pre ? [[R.pre, { id: 'eskiz_vo_do', file: 'privod_VO_eskiz_do.cdw', nameSub: 'Эскиз общего вида (до проверок)' }], [R, { id: 'eskiz_vo', file: 'privod_VO_eskiz.cdw', nameSub: 'Эскиз общего вида (после проверок)' }]]
