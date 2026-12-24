@@ -82,6 +82,24 @@ try {
       if (Math.max(Math.abs(x*u+y*v+z*w),Math.abs(Math.hypot(x,y,z)-1),Math.abs(Math.hypot(u,v,w)-1)) > 2e-6) fail('Оси ' + it.file);
     }
     const count = id => drive.items.filter(it=>it.file === id + '.m3d').length;
+    if (P.task === 1) {
+      // Проецируем точки под головками винтов из privod.a3d прямо на лист ВО.
+      // Под головкой должна быть кромка крышки, шире самой головки.
+      const sheet = S.list.find(d => d.id === 'obshiy_vid').sh;
+      const front = sheet.cutViews.find(v => v.u === 0 && v.v === 1);
+      const edges = sheet.p.filter(q => q.t === 'L' && q.s === 1 && q.a[1] === q.a[3]);
+      const screws = drive.items.filter(it => it.file.startsWith('screw_M') &&
+        it.axes[1] < -0.9 && byFile.get(it.file).geom.d === R.H.dks);
+      if (!screws.length && !T.koff?.['g:fasteners']) fail('Отсутствуют винты верхних подшипниковых крышек');
+      for (const it of screws) {
+        const x = front.x + it.pos[0] * front.ku, y = front.y + it.pos[1] * front.kv;
+        const half = byFile.get(it.file).geom.s * Math.abs(front.ku) / 2;
+        if (!edges.some(({a}) => Math.abs(a[1] - y) < 0.01 &&
+            Math.min(a[0], a[2]) < x - half - 0.01 && Math.max(a[0], a[2]) > x + half + 0.01)) {
+          fail('Общий вид привода: под головкой ' + it.file + ' нет крышки, X=' + it.pos[0]);
+        }
+      }
+    }
     for (const id of ['drive_air_body','drive_muvp_input','drive_muvp_motor']) if (count(id)!==1) fail('Привод: ' + id);
     if (R.chn && (count('drive_out_pin')!==R.chn.Lp || count('drive_out_roller')!==R.chn.Lp)) fail('Комплектность цепи');
     if (P.task===6 && !T.koff?.['p:val_barabana'] && (count('val_barabana')!==1 || count('drive_out_shaft') || count('drive_out_key_drum')!==2)) fail('Вал барабана');

@@ -345,6 +345,14 @@
   function box(v, x1, y1, x2, y2, style) {
     v.poly([[x1, y1], [x2, y1], [x2, y2], [x1, y2]], style);
   }
+  function clippedLines(v, mask) {
+    return {
+      line(a, b, c, d, st) { mask.clip(a, b, c, d).forEach(p => v.line(...p, st)); return this; },
+      poly(pts, st, close) {
+        pts.forEach((p, i) => { if (i || close !== false) this.line(...pts[(i || pts.length) - 1], ...p, st); });
+      }
+    };
+  }
   function hexTop(v, x, y, d, nut) {
     const s = 1.55 * d, r = s / Math.sqrt(3);
     v.circle(x, y, d * 1.06);
@@ -506,31 +514,46 @@
       hexSide(v, x, foot + 2.5, 1.55 * d, 0.65 * d);
       v.line(x, g.yFeet - 7, x, foot + d + 6, 3);
     }
-    for (const cover of g.covers.filter(q => q.out[1] > 0)) {
-      const x = cover.pos[0], r = cover.g.Df / 2, h = top + cover.g.tf;
-      box(v, x - r, top, x + r, h);
-      v.line(x, g.yFeet - 6, x, h + 14, 3);
+    // У каждой опоры свой прилив. Крышка опирается на его торец,
+    // а головки винтов — на наружную плоскость крышки.
+    // На тесной компоновке смотровой люк находится за опорами.
+    const h = g.hatch, mask = h && h.z1 > 0 ? new Raster(0.1) : null;
+    const lid = mask ? clippedLines(v, mask) : v;
+    for (const b of g.S.bosses) {
+      if (b.c !== 1 || b.face <= top) continue;
+      box(v, b.ax - b.bossR, top, b.ax + b.bossR, b.face);
+      mask?.rect(b.ax - b.bossR, top, b.ax + b.bossR, b.face);
     }
-    // Крепёж крышек подшипников по той же окружности, что на плане.
+    const covers = g.covers.filter(q => q.out[1] > 0);
+    for (const cover of covers) {
+      const [x, seat] = cover.pos, r = cover.g.Df / 2, face = seat + cover.g.tf;
+      box(v, x - r, seat, x + r, face);
+      mask?.rect(x - r, seat, x + r, face);
+      v.line(x, g.yFeet - 6, x, face + 14, 3);
+    }
+    // Координаты крепежа в сборке округлены до сотых миллиметра.
+    // На виде совмещаем основание головки с точной кромкой крышки.
     const drawn = new Set();
     H3.extra.filter(it => /^screw_M/.test(it.file) && it.axes[1] < -0.9 && it.pos[1] > top).forEach(it => {
-      const [x, y] = it.pos, key = Math.round(x * 10);
+      const [x, y] = it.pos;
+      const cover = covers.find(c => Math.abs(c.pos[1] + c.g.tf - y) < 0.01 && Math.abs(x - c.pos[0]) < c.g.Df / 2);
+      const seat = cover ? cover.pos[1] + cover.g.tf : y;
+      const key = Math.round(x * 10) + ':' + seat;
       if (drawn.has(key)) return;
       drawn.add(key);
       const screw = H3.parts.find(p => p.file === it.file).geom;
-      hexSide(v, x, y, screw.s, screw.k);
+      hexSide(cover ? v : lid, x, seat, screw.s, screw.k);
     });
-    const h = g.hatch;
     if (h) {
-      box(v, h.x1, top, h.x2, top + 5);
-      box(v, h.x1 - 12, top + 5, h.x2 + 12, top + 11);
+      box(lid, h.x1, top, h.x2, top + 5);
+      box(lid, h.x1 - 12, top + 5, h.x2 + 12, top + 11);
     }
     if (g.vent) {
       const [x, y] = g.vent.at;
-      box(v, x - 8, y, x + 8, y + 10);
-      box(v, x - 5, y + 10, x + 5, y + 22);
-      box(v, x - 12.5, y + 22, x + 12.5, y + 35);
-      v.line(x, top - 7, x, y + 42, 3);
+      box(lid, x - 8, y, x + 8, y + 10);
+      box(lid, x - 5, y + 10, x + 5, y + 22);
+      box(lid, x - 12.5, y + 22, x + 12.5, y + 35);
+      lid.line(x, top - 7, x, y + 42, 3);
     }
     // Пробка, спрятанная за передней лапой и её болтом, здесь не видна.
     if (g.plugAt && g.plugAt.face[1] > foot + g.d1 + 12) {
@@ -713,6 +736,7 @@
       if (h > flange.b) for (const s of [-1, 1]) {
         const left = x + s * 0.9 * d;
         cut(left, flange.b, left, h); cut(left, flange.a, left, bot);
+        cut(left, h, x + s * 1.55 * d / 2, h);
       }
       hexSide(v, x, h, 1.55 * d, 0.65 * d);
       box(v, x - d, bot - 2, x + d, bot);
@@ -752,13 +776,7 @@
       const fl = H3.coverOps.find(o => o.n === 'фланцы разъёма');
       const upper = new Raster(0.5);
       upper.poly(fl.loops[0].p);
-      const clipped = {
-        line(a, b, c, d, st) { upper.clip(a, b, c, d).forEach(p => v.line(...p, st)); return this; },
-        poly(pts, st, close) {
-          pts.forEach((p, i) => { if (i || close !== false) this.line(...pts[(i || pts.length) - 1], ...p, st); });
-        }
-      };
-      coupling(clipped, F, plan, g);
+      coupling(clippedLines(v, upper), F, plan, g);
     } else coupling(v, F, plan, g);
     mark(sh, motorEnd, 'coupling');
     v.line(start - 8, y, x + l + 8, y, 3);
