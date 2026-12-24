@@ -1191,12 +1191,16 @@
       const n = arr.length; if (!n) return;
       const lo = sd === 't' || sd === 'b' ? bb.x1 : bb.y1, hi = sd === 't' || sd === 'b' ? bb.x2 : bb.y2;
       const nums = a => String(a.pos).split('/');
-      const stepMin = sd === 't' || sd === 'b' ? Math.max(11, ...arr.map(a => Math.max(...nums(a).map(q => tw(q, 7))) + 6)) : 11;
+      const stepMin = sd === 't' || sd === 'b' ? Math.max(11, ...arr.map(a => Math.max(...nums(a).map(q => tw(q, C.opts.cutFmt==='A3' ? 5 : 7))) + 6)) : 11;
       const gapAfter = i => sd === 'l' || sd === 'r' ? Math.max(stepMin, 9 * (nums(arr[i]).length - 1) + 11) : stepMin;
       let slots = arr.map(a => key(a));
       for (let i = 1; i < n; i++) slots[i] = Math.max(slots[i], slots[i - 1] + gapAfter(i - 1));
       const over = slots[n - 1] - hi; if (over > 0) for (let i = n - 1; i >= 0; i--) slots[i] = Math.min(slots[i], (i === n - 1 ? hi : slots[i + 1] - stepMin));
       for (let i = 0; i < n; i++) slots[i] = Math.max(slots[i], lo + i * stepMin);
+      if (C.opts.cutFmt==='A3' && slots[n-1]>hi) {
+        const shift=(slots[n-1]-hi)/2;
+        slots=slots.map(x=>x-shift);
+      }
       // каждая позиция — с вариантами: полка на своём месте ряда, сдвиг вдоль ряда, второй/третий ряд дальше от вида,
       // противоположная или боковая сторона. Выбирается вариант, у которого линия-выноска не пересекает размеры,
       // другие выноски и надписи (ГОСТ 2.109 п. 7.6); номера по возможности остаются в одном ряду
@@ -1485,23 +1489,28 @@
       if (E) lab(E.sh, kt2);
       return { S, G2, E, onlyE: listE.length > 0 };
     };
-    if (geo) return root.DRWA1.reducer(R, P, T, build, notes, geo);
+    if (geo && !C.opts.cutFmt) return root.DRWA1.reducer(R, P, T, build, notes, geo);
     // Учитываем высоту обоих изображений до перебора выносок. Если сами
     // детали не влезают в поле листа, пробовать натуральную величину незачем.
-    const fmt = 'A1', pair = !MX && sb.second !== false;
+    const fmt = C.opts.cutFmt || 'A1', pair = !MX && sb.second !== false;
     const scales = SC.filter(([k, kt]) => {
+      if (C.opts.cutFmt && k<0.1) return false;
       if (/[,.]/.test(kt)) return false;
       if (k !== 1 || !pair) return true;
       const box = sectionView(A, R, V.main, k, MS ? { model: MS.main } : {}).sh.geoBox();
       if (V.side) return box.x2 - box.x1 < 500 && box.y2 - box.y1 < 350;
       return box.y2 - box.y1 < 475;
     });
-    const plans = scales.flatMap(([k, kt]) => (C.opts.scaleUniform || sb.second === false && !MX ? [[k, kt, k]]
+    const plans = scales.flatMap(([k, kt]) => (C.opts.cutFmt && k!==0.2 || C.opts.scaleUniform || sb.second === false && !MX ? [[k, kt, k]]
       : scales.filter(([kk]) => kk <= k && kk >= k / 2).map(([kk]) => [k, kt, kk])));
     for (const [k, kt, k2] of plans) {
-      const B = build(k, k2);
+      const B = build(k, k2, !!C.opts.cutFmt);
       const { S, G2, E } = B;
-      if (pair && G2 && k === k2) {
+      if (C.opts.cutFmt) for (const v of [S,G2,E]) if (v) {
+        v.sh.repair(3,false);
+        v.sh._repaired=true;
+      }
+      if (pair && G2 && k === k2 && !C.opts.cutFmt) {
         const sh = assemblyPair(S.sh, G2.sh, notes, !!V.second);
         if (sh) return { sh, scale: kt, k, fmt };
         continue;
@@ -1512,11 +1521,14 @@
         const f = sh.frame;
         sh.occupy(sh.stamp, 2); sh.occupy(sh.reserved(), 2);
         // технические требования и характеристика над основной надписью
-        const W = 185, h1 = notesH(notes.tech, W), h2 = notesH(notes.req, W);
-        let y0 = sh.stamp.y2 + 8;
-        sh.notes(sh.stamp.x1 + 2, y0, W - 4, notes.req, { title: 'Технические требования' }); const rq = { x1: sh.stamp.x1, y1: y0 - 2, x2: f.x2 - 2, y2: y0 + h2 + 9 }; sh.occupy(rq, 2);
-        y0 = rq.y2 + 8;
-        sh.notes(sh.stamp.x1 + 2, y0, W - 4, notes.tech, { title: 'Техническая характеристика' }); sh.occupy({ x1: sh.stamp.x1, y1: y0 - 2, x2: f.x2 - 2, y2: y0 + h1 + 9 }, 2);
+        if (C.opts.cutFmt==='A3') sh.compactNotes(notes);
+        else {
+          const W = 185, h1 = notesH(notes.tech, W), h2 = notesH(notes.req, W);
+          let y0 = sh.stamp.y2 + 8;
+          sh.notes(sh.stamp.x1 + 2, y0, W - 4, notes.req, { title: 'Технические требования' }); const rq = { x1: sh.stamp.x1, y1: y0 - 2, x2: f.x2 - 2, y2: y0 + h2 + 9 }; sh.occupy(rq, 2);
+          y0 = rq.y2 + 8;
+          sh.notes(sh.stamp.x1 + 2, y0, W - 4, notes.tech, { title: 'Техническая характеристика' }); sh.occupy({ x1: sh.stamp.x1, y1: y0 - 2, x2: f.x2 - 2, y2: y0 + h1 + 9 }, 2);
+        }
         const views = [{ p: S.sh.p }];
         let near;
         if (R.task === 6 && G2) {

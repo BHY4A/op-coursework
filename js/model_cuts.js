@@ -17,7 +17,8 @@
       const byFile=new Map(parts.map(p=>[p.file,p]));
       const bounds=root.KOMPAS.asmBox({parts,asm});
       if (!bounds) return;
-      result.push({id,target,name,assembly:true,bounds,items:asm.items,byFile});
+      const code=target==='obshiy_vid' ? model.exported?.drive?.code : model.exported?.asm?.code;
+      result.push({id,target,name,code,assembly:true,bounds,items:asm.items,byFile});
     }
     add('@assembly','reduktor_sb','Редуктор в сборе',model.asm,model.parts);
     add('@drive','obshiy_vid','Привод в сборе',model.exported?.drive,model.exported?.parts);
@@ -109,21 +110,29 @@
   }
 
   // У самостоятельного листа проекцию строим по тем же операциям, что и срез.
-  function reference(part, axis) {
+  function reference(part, axis, format) {
     const b = box(part), v = (axis+2)%3, u = (axis+1)%3;
     const length = i => b[i+3]-b[i];
-    const factor=part.assembly ? 2 : 1;
-    const limit = factor*Math.min(148/length(axis),150/length(v),150/length(u));
-    const [k,scale] = scales.find(([s]) => s<=limit) || scales.at(-1);
-    const sh = new C.Sheet(part.assembly?'A1':'A3',true);
-    const x = factor*312-k*mid(b,axis), y = factor*172-k*mid(b,v);
+    const sh = new C.Sheet(format || (part.assembly?'A1':'A3'),true);
+    // Рядом или друг над другом. Рамка, штамп, буквы и стрелки занимают
+    // постоянное место в миллиметрах, независимо от масштаба модели.
+    const rev=sh.reserved(), left=sh.frame.x1+8, bottom=sh.stamp.y2+8;
+    const right=(sh.landscape?sh.frame.x2:rev.x1)-8, top=(sh.landscape?rev.y1:sh.frame.y2)-8;
+    const w=right-left, h=top-bottom;
+    const row=Math.min((w-38)/(length(axis)+length(u)),(h-44)/length(v));
+    const stack=Math.min((w-30)/length(axis),(w-12)/length(u),(h-74)/(2*length(v)));
+    const [k,scale] = scales.find(([s]) => s<=Math.max(row,stack)) || scales.at(-1);
+    const across=k<=row;
+    const cx=across ? right-14-k*length(axis)/2 : (left+right)/2;
+    const cy=across ? (bottom+top)/2 : top-20-k*length(v)/2;
+    const x = cx-k*mid(b,axis), y = cy-k*mid(b,v);
     const bounds = [x+k*b[axis],y+k*b[v],x+k*b[axis+3],y+k*b[v+3]];
     const data = project(part,unit(axis),unit(v),0.25/k);
     render(sh,data,k,x,y);
     sh.cutViews = [{part:part.id,x,y,u:axis,v,ku:k,kv:k,bounds}];
     const id = 'section_' + (part.target || part.id);
     return { sh, id, file:id+'.cdw', name:part.name+'\nРазрез А–А', code:part.code || part.id,
-      fmt:sh.fmt, landscape:true, scale, material:part.material || '' };
+      fmt:sh.fmt, landscape:sh.landscape, scale, material:part.material || '' };
   }
 
   function occupied(sh) {
@@ -195,7 +204,7 @@
 
   // Разомкнутая линия. Стрелки в 2,5 мм от наружного конца штриха,
   // буквы с внешней стороны. Подбираем отступ для каждого конца отдельно.
-  function arrows(d, sh, view, choice, letter, blocks) {
+  function arrows(d, sh, view, choice, letter, blocks, native=true) {
     const horizontal = choice.axis === view.u;
     const cut = horizontal ? view.x+choice.at*view.ku : view.y+choice.at*view.kv;
     const dir = direction(view,choice);
@@ -213,6 +222,7 @@
     const obstacles = blocks.concat(others).filter(b=>near(b,corridor,0));
     const clear = r => inside(r,sh.frame) && !obstacles.some(b=>hitsMark(b,r));
     const w = C.tw(letter,5)/2, wa = horizontal ? w : 2.5, wb = horizontal ? 2.5 : w;
+    const startIndex=sh.p.length, firstBlock=blocks.length, ends=[];
     for (const side of [-1,1]) {
       const edge = edges[side>0?1:0];
       let found = false;
@@ -220,6 +230,13 @@
         const start = edge+side*gap, end = start+side*8, tip = end-side*2.5;
         if (others.some(b=>near(b,rect(cut,edge,cut,end),0.8))) break;
         if (!clear(rect(cut,start,cut,end,0.9))) continue;
+        // В КОМПАС 25 габариты ICutLine вместе с буквами выходят за
+        // начальные точки штрихов. Учитываем их и в поиске места под вид.
+        const ext=horizontal && side>0 ? 18 : 15;
+        const tailLength=!horizontal && dir<0 ? 16.6 : 15;
+        const limits=native ? [rect(cut,start,cut,start+side*ext,0.9),
+          rect(cut,start,cut-dir*tailLength,start,0.9)] : [];
+        if (!limits.every(clear)) continue;
         for (const tail of [11,8,6.5]) {
           if (!clear(rect(cut-dir*tail,tip,cut,tip,0.9)) ||
               !clear(rect(cut-dir*4,tip-0.7,cut,tip+0.7,0.9))) continue;
@@ -232,15 +249,29 @@
             mark.arrow(...pt(cut,tip),(horizontal?0:90)+(dir<0?180:0),4,1.4);
             mark.text(...pt(u,v),letter,{h:5,anchor:'cm'});
             sh.p.push(...mark.p);
-            blocks.push(mark.bbox());
+            ends.push(pt(cut,start));
+            blocks.push(mark.bbox(),...limits);
             found = true;
             break;
           }
           if (found) break;
         }
       }
-      if (!found) return false;
+      if (!found) {
+        sh.p.length=startIndex;
+        blocks.length=firstBlock;
+        // На тесном листе оставляем точные штрихи, стрелки и буквы,
+        // если стандартный объект КОМПАС задел бы другие обозначения.
+        return native && arrows(d,sh,view,choice,letter,blocks,false);
+      }
     }
+    if (!native) return true;
+    // КОМПАС получает объект «Линия разреза» с его направлением взгляда.
+    // Сохраняем графику той же группы для режима «отрезками» и PDF.
+    const g='section_'+letter;
+    for (let i=startIndex;i<sh.p.length;i++) sh.p[i].g=g;
+    if (horizontal) ends.reverse();
+    sh.p.push({t:'D',k:'C',g,a:ends.flat(),s:letter,h:5,look:dir>0?'r':'l'});
     return true;
   }
 
@@ -319,11 +350,14 @@
   function albumId(part,choice) {
     return 'section_'+(part.target || part.id)+(choice.uid>1?'_'+choice.uid:'');
   }
-  function formats(d,part) {
-    if (!d || part.assembly) return [];
-    return ['A3','A2','A1','A0'].filter(f=>{
-      const [w,h]=C.FMT[f];
-      return w>=d.sh.W && h>=d.sh.H && f!==d.fmt;
+  const formats=d=>C.FMT_ORDER.filter(f=>f!==d?.fmt);
+  const rebuilders=new WeakMap();
+  function bindSource(d,draw) {
+    const cache=new Map();
+    rebuilders.set(d,(fmt,kMax)=>{
+      const key=fmt+'/'+kMax;
+      if (!cache.has(key)) cache.set(key,draw(fmt,kMax));
+      return cache.get(key);
     });
   }
   const alphabet=[...'АБВГДЕЖИКЛМНПРСТУФЦЧШЩЭЮЯ'];
@@ -455,15 +489,9 @@
     return {sheet:output,results};
   }
 
-  function compose(part,choices,target) {
-    if (!target) return {error:'Исходный лист недоступен.'};
-    const d=source(target), group=entries(choices);
-    if (!group.length) return {sheet:d,results:[]};
+  function layout(part,group,d,sizes) {
     const prepared=prepare(part,group,d);
     if (prepared.error) return prepared;
-    const bigger=formats(d,part);
-    const format=group.find(q=>q.format)?.format;
-    const sizes=format ? [bigger.includes(format)?format:d.fmt] : [d.fmt,...bigger];
     let last;
     for (const fmt of sizes) {
       const retries=group.length>1 ? Math.max(...prepared.jobs.map(j=>j.scales.length)) : 1;
@@ -474,12 +502,53 @@
     }
     return last;
   }
+
+  function compose(part,choices,target) {
+    if (!target) return {error:'Исходный лист недоступен.'};
+    const d=source(target), group=entries(choices);
+    if (!group.length) return {sheet:d,results:[]};
+    const requested=new Set(group.map(q=>q.format).filter(Boolean));
+    if (requested.size>1) return {error:'Для всех разрезов на одном чертеже нужен общий формат.'};
+    const [fmt]=requested;
+    if (fmt && fmt!==d.fmt && !formats().includes(fmt)) return {error:'Недоступный формат листа.'};
+    const bigger=formats(d).filter(f=>C.FMT[f][0]>=d.sh.W && C.FMT[f][1]>=d.sh.H);
+    if (!fmt) return layout(part,group,d,part.assembly || !group.some(q=>q.target) ? [d.fmt] : [d.fmt,...bigger]);
+    if (fmt===d.fmt || bigger.includes(fmt)) return layout(part,group,d,[fmt]);
+
+    // У меньшего листа другая компоновка и масштаб, но плоскость остаётся
+    // в координатах модели. Не обрезаем исходные виды и не растягиваем штамп.
+    const rebuild=rebuilders.get(d), sourceViews=d.sh.cutViews || [];
+    const sameView=(a,b)=>a.part===b.part && a.u===b.u && a.v===b.v && a.label===b.label;
+    let last, kMax=part.assembly ? ({A2:0.5,A3:0.25,A4:0.1})[fmt] : undefined;
+    for (let i=0;rebuild && i<3;i++) {
+      const page=rebuild(fmt,kMax);
+      if (!page) break;
+      const views=page.sh.cutViews;
+      if (views.length===sourceViews.length && views.every((v,i)=>sameView(v,sourceViews[i]))) {
+        last=layout(part,group,page,[fmt]);
+        if (last.sheet) {
+          last.sheet[original]=d;
+          const issues=root.DRWLINT?.lint(last.sheet.sh);
+          if (issues?.length) last.sheet.sectionWarning='Проверьте обозначения на '+
+            C.fmtName(fmt)+' — '+issues[0].msg+'.';
+          return last;
+        }
+      }
+      const k=scales.find(s=>s[1]===page.scale)?.[0];
+      if (!k || k<=0.05 || k>kMax) break;
+      kMax=k-1e-6;
+    }
+    return last || {error:'Исходный чертёж не помещается на '+C.fmtName(fmt)+
+      '. Выберите отдельный лист для разреза или больший формат.'};
+  }
   function build(part,choice,target,ref) {
     if (!choice.target) {
       const b=box(part);
       if (!b || ![0,1,2].includes(choice.axis) || !Number.isFinite(choice.at) ||
           choice.at<=b[choice.axis] || choice.at>=b[choice.axis+3]) return {error:'Выберите точку внутри модели.'};
-      target=ref || reference(part,choice.axis);
+      if (choice.format && !formats().includes(choice.format)) return {error:'Недоступный формат листа.'};
+      target=ref && ref.sh.cutViews?.[0]?.u===choice.axis && (!choice.format || ref.fmt===choice.format)
+        ? ref : reference(part,choice.axis,choice.format);
     }
     const group=compose(part,[choice],target);
     if (group.error) return group;
@@ -490,5 +559,5 @@
     return {sheet:group.sheet,...group.results[0]};
   }
 
-  root.MODEL_CUTS={source,reference,viewOf,sideOf,direction,initialAt,initialPosition,build,compose,entries,box,assemblies,albumId,scales,formats};
+  root.MODEL_CUTS={source,reference,viewOf,sideOf,direction,initialAt,initialPosition,build,compose,entries,box,assemblies,albumId,scales,formats,bindSource};
 })(window);

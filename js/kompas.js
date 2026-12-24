@@ -409,6 +409,32 @@
         });
       } catch (e) { console.error(e); }
       det.forEach(d => out.push(d));
+      // Заново компонуем только выбранный чертёж с размерами в единицах
+      // модели и стандартной основной надписью в миллиметрах листа.
+      for (const d of out) if (d.sh.cutViews?.length) {
+        root.MODEL_CUTS?.bindSource(d,(fmt,kMax)=>{
+          const opts=root.DRWCORE.opts, prev={...opts};
+          try {
+            on();
+            Object.assign(opts,{cutFmt:fmt,fmt,kMax});
+            let page;
+            if (d.id==='reduktor_sb') page=root.DRWASM.asmSheet(R,P,T || {},sp);
+            else if (d.id==='obshiy_vid') {
+              const driveSpec=specs(R,P,T || {},{formats})[1];
+              page=root.DRWDRIVE.driveSheet(R,P,T || {},driveSpec);
+            } else if (d.id==='korpus' || d.id==='kryshka_korpusa') {
+              const part=d.id==='korpus'?'base':'cover';
+              page=root.DRWASM.housingSheets(R,P,T || {},sp,R.task===1 ? undefined : {part})?.find(q=>q.id===d.id);
+            } else page=root.DRAWINGS.detailSheets(R,P,T || {},d.id)[0];
+            if (page?.sh.fmt!==fmt || !page.sh.cutViews?.length) return null;
+            return {...d,sh:page.sh,fmt,scale:page.scale,landscape:page.sh.landscape};
+          } finally {
+            Object.assign(opts,prev);
+            if (!('cutFmt' in prev)) delete opts.cutFmt;
+            if (!('kMax' in prev)) delete opts.kMax;
+          }
+        });
+      }
       const sheets = { list: out, formats };
       SHEETS.set(R, { key, v: sheets });
       off();
@@ -750,6 +776,12 @@
     const M=exportModel(R,P,T), off=offSet(T);
     const chk=modelCheck(R,P,T), SH=sheets(R,P,T);
     const sh = SH.list.filter(d => !off.has('s:' + d.id));
+    // Указываем только листы, действительно переданные макросу. Этот список
+    // остаётся и в params.json, из которого удалена тяжёлая геометрия листов.
+    const sectionSheets = sh.filter(d => d.sections?.length).map(d => ({
+      file:d.file, fmt:d.fmt, captions:d.sections.map(q => q.caption)
+    }));
+    if (sectionSheets.length) M.sectionSheets = sectionSheets;
     const sp = specs(R, P, T, { formats: SH.formats }).filter(s => !off.has('c:' + s.file));
     const check = chk ? { clashes: chk.clashes, drawingMismatch: chk.drawingMismatch, lines: (chk.lines || []).map(l => (l.ok ? 'OK ' : '!! ') + l.msg), error: chk.error } : null;
     const tw35 = t => Math.round(root.DRWCORE.tw(t, 3.5) * 100) / 100;
@@ -759,7 +791,10 @@
     const K = root.KPY || {};
     if (/snapshots/.test(run)) d = Object.assign({}, d, { sheets: (d.sheets || []).map(q => ({ file: q.file, fmt: q.fmt, code: q.code })) });
     else if (!/drawings/.test(run)) { d = Object.assign({}, d); delete d.sheets; }
-    return `# -*- coding: utf-8 -*-\n# ${d.code}: макрос КОМПАС-3D v25 (Python, API5/API7). Создан утилитой «Основы проектирования».\n` + K.common + '\n\nDATA = json.loads(r"""' + JSON.stringify(d, null, 1) + '""")\n\n' + body + '\n\nif __name__ == "__main__":\n    log("=== ' + run.replace(/"/g, '') + ' ===")\n    ' + run + '\n';
+    const sections = run === 'run_drawings()' && d.sectionSheets?.length
+      ? '    for sd in DATA["sectionSheets"]:\n        log("Лист с разрезами · %s · %s · %s" % (sd["file"], sd["fmt"], ", ".join(sd["captions"])))\n'
+      : '';
+    return `# -*- coding: utf-8 -*-\n# ${d.code}: макрос КОМПАС-3D v25 (Python, API5/API7). Создан утилитой «Основы проектирования».\n` + K.common + '\n\nDATA = json.loads(r"""' + JSON.stringify(d, null, 1) + '""")\n\n' + body + '\n\nif __name__ == "__main__":\n    log("=== ' + run.replace(/"/g, '') + ' ===")\n' + sections + '    ' + run + '\n';
   }
   function files(R, P, T, opt) {
     if (!R) return [];
@@ -770,7 +805,8 @@
     out.push({ path: '00_build_all.py', desc: 'Запускает все макросы по очереди', gen: () => `# -*- coding: utf-8 -*-\n# Запуск всех макросов: детали → сборка → спецификации → чертежи (номера позиций берутся из спецификаций) → снимки\nimport os, sys, runpy, traceback\nfor _st in (sys.stdout, sys.stderr):\n    try:\n        _st.reconfigure(encoding='utf-8', errors='replace')\n    except Exception:\n        pass\ntry:\n    HERE = os.path.dirname(os.path.abspath(__file__))\nexcept NameError:\n    HERE = os.getcwd()\n# новый запуск — новый журнал (старый сохраняется как log_prev.txt)\nLOG = os.path.join(HERE, 'out', 'log.txt')\nif os.path.exists(LOG):\n    try:\n        os.replace(LOG, os.path.join(HERE, 'out', 'log_prev.txt'))\n    except Exception:\n        pass\nfor name in ['10_parts.py', '20_assembly.py', '40_spec.py', '30_drawings.py', '50_snapshots.py']:\n    print('>>> ' + name)\n    try:\n        runpy.run_path(os.path.join(HERE, name), run_name='__main__')\n    except Exception:\n        traceback.print_exc()\nprint('Готово. Результаты — в папке out, журнал — out/log.txt, снимки и журнал для отправки — out/для_отправки.zip')\n` });
     out.push({ path: '10_parts.py', desc: 'Модели деталей редуктора и привода (.m3d)', gen: () => py(root.GEAR_MACRO + '\n' + K.parts, d, 'run_parts()') });
     out.push({ path: '20_assembly.py', desc: 'Сборки редуктора и привода из моделей деталей (.a3d)', gen: () => py(K.asm, d, 'run_assembly()') });
-    out.push({ path: '30_drawings.py', desc: 'Сборочные чертежи редуктора и рамы, чертежи корпуса, крышки корпуса, валов и колёс (.cdw)', gen: () => py(K.drw, d, 'run_drawings()') });
+    const sections = (d.sectionSheets || []).map(s => s.file + ' (' + root.DRWCORE.fmtName(s.fmt) + ', ' + s.captions.join(', ') + ')');
+    out.push({ path: '30_drawings.py', desc: 'Сборочные и рабочие чертежи (.cdw)' + (sections.length ? '. Листы с разрезами — ' + sections.join(', ') : ''), gen: () => py(K.drw, d, 'run_drawings()') });
     out.push({ path: '40_spec.py', desc: 'Спецификации редуктора, рамы и привода (.spw или вычерченная на А4)', gen: () => py(K.spec, d, 'run_spec()') });
     out.push({ path: '50_snapshots.py', desc: 'Снимки PNG сборки, деталей, чертежей и спецификаций + архив для отправки (out/для_отправки.zip)', gen: () => py(K.snap, d, 'run_snapshots()') });
     out.push({ path: '03_snapshots.bat', desc: 'Только снимки PNG и архив для отправки (если всё уже построено)', gen: () => ['@echo off', 'chcp 65001 >nul', 'cd /d "%~dp0"', 'where py >nul 2>nul && (py -3 50_snapshots.py) || (python 50_snapshots.py)', 'echo.', 'echo Снимки - в папке out\\снимки, архив для отправки - out\\для_отправки.zip', 'pause', ''].join('\r\n') });
@@ -781,7 +817,8 @@
       const g = p.kind === 'shaft' ? dxfShaft(p) : p.kind === 'housing' ? dxfBox(p) : dxfWheel(p);
       out.push({ path: 'DXF/' + p.id + '.dxf', desc: `${p.code} ${p.name} — контур для импорта в КОМПАС`, gen: () => g });
     }
-    sheets(R, P, T).list.forEach(sd => out.push({ path: 'Чертежи_предпросмотр/' + sd.file.replace('.cdw', '.svg'), desc: `${sd.code} — ${sd.name.replace(/\n(.)/, (m, c) => ', ' + c.toLowerCase())} (${sd.fmt.replace('A', 'А').replace('x', '×')}, ${sd.scale})`, gen: () => sheetSVG(sd, T, { px: 3000 }) }));
+    const included = new Set(d.sheets.map(sd => sd.file));
+    sheets(R, P, T).list.filter(sd => included.has(sd.file)).forEach(sd => out.push({ path: 'Чертежи_предпросмотр/' + sd.file.replace('.cdw', '.svg'), desc: `${sd.code} — ${sd.name.replace(/\n(.)/, (m, c) => ', ' + c.toLowerCase())} (${sd.fmt.replace('A', 'А').replace('x', '×')}, ${sd.scale})`, gen: () => sheetSVG(sd, T, { px: 3000 }) }));
     out.push({ path: 'README.txt', desc: 'Как пользоваться файлами', gen: () => readme(d, R) });
     if (opt && opt.debug) out.push({ path: '60_calibrate.py', desc: 'Калибровка эмулятора: пробные обозначения на пустых листах, их габариты и DXF (out/cal)', gen: () => py(K.drw + '\n\n' + K.cal, Object.assign({}, d, { calx: root.KCAL_EXPECT || null }), 'run_calibrate()') });
     if (opt && opt.debug) out.push({ path: 'sheets.json', desc: 'Листы чертежей так, как их рассчитала утилита (для сверки с построенными в КОМПАС)', gen: () => JSON.stringify(d.sheets) });

@@ -84,13 +84,37 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail, R, P, T) {
     const { axis, at } = cuts.initialPosition(d, v);
     check(part, { axis, at, view: 0, target: d.id }, d);
     check(part, { axis, at, side: -1, view: 0, target: d.id }, d);
+    // Вне исходного листа у каждой сборки свой формат. Проверяем тот
+    // же контракт, которым пользуются редактор и макрос КОМПАС.
+    const format=part.id==='@assembly'?'A3':'A2';
+    const result=cuts.build(part,{axis,at,format,uid:2});
+    const page=result.sheet;
+    if (!page || page.fmt!==format || page.id!==cuts.albumId(part,{uid:2}) ||
+        !page.code || page.code.startsWith('@') || !inside(result.rect,page.sh.frame) ||
+        !ctx.KOMPAS.sheetData(page).dims.some(q=>q.k==='C' && q.t===result.letter) ||
+        lint(page).length) fail(part.id+': ошибка отдельного разреза на '+format+' '+(result.error||''));
+    if (no===4) {
+      const resized=cuts.compose(part,[{uid:1,axis,at,view:0,target:d.id,format:'A2'}],d);
+      if (resized.sheet?.fmt!=='A2' || d.fmt!=='A1' || cuts.source(resized.sheet)!==d ||
+          !inside(resized.results[0].rect,resized.sheet.sh.frame) ||
+          resized.sheet.sh.cutViews.length!==d.sh.cutViews.length ||
+          cuts.compose(part,[],resized.sheet).sheet!==d) fail(part.id+': не восстановился лист после смены формата');
+    }
   }
   if (no === 4) {
+    require('./section_export')(ctx,R,P,T,fail);
     // Разрез на X=12 проходит по тонкой части вала. В одном направлении
     // за плоскостью видна ступень ⌀28, в другом только торец ⌀12.
     const slab=(a,b,r)=>({base:'YOZ',a,b,loops:[{c:[0,0,r]}]});
     const stepped={id:'stepped',name:'Вал',kind:'ops',geom:{ops:[slab(0,40,6),slab(20,40,14)]}};
     const ref=cuts.reference(stepped,0), view=ref.sh.cutViews[0];
+    for (const format of ['A4','A3','A2','A1','A0']) {
+      // Передаём старую проекцию, как при смене формата в открытом редакторе.
+      const q=cuts.build(stepped,{axis:0,at:12,format},null,ref);
+      const s=q.sheet;
+      if (!s || s.fmt!==format || s.sh.fmt!==format || s.landscape!==(format!=='A4') ||
+          !inside(q.rect,s.sh.frame) || lint(s).length) fail('Разрез вала не поместился на '+format);
+    }
     const left={uid:1,target:ref.id,axis:0,at:12};
     const right={...left,uid:2,side:-1};
     const both=cuts.compose(stepped,[left,right],ref);

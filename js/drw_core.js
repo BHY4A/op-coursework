@@ -11,7 +11,8 @@
   const fmtName = f => String(f).replace('A', 'А').replace('x', '×');
   /* стандартные масштабы ГОСТ 2.302-68 — от крупного к мелкому; на лист — один, наибольший, при котором всё помещается */
   const SCALE_STD = [[4, '4:1'], [2.5, '2,5:1'], [2, '2:1'], [1, '1:1'], [0.5, '1:2'], [0.4, '1:2,5'], [0.25, '1:4'], [0.2, '1:5'], [0.1, '1:10'], [1 / 15, '1:15'], [0.05, '1:20'], [0.04, '1:25'], [0.025, '1:40'], [0.02, '1:50']];
-  const scales = kMax => SCALE_STD.filter(s => s[0] <= Math.min(kMax, OPTS.kMax || Infinity) + 1e-9);   // OPTS.kMax — предел при подборе (fitSheet)
+  const scales = kMax => SCALE_STD.filter(s => s[0] <= Math.min(kMax, OPTS.kMax || Infinity) + 1e-9 &&
+    (!OPTS.cutFmt || !s[1].includes(',')));
   const scaleText = k => (SCALE_STD.find(s => Math.abs(s[0] - k) < 1e-9) || [k, String(k)])[1];
   const r3 = x => Math.round(x * 1000) / 1000;
   const fmtNum = (x, dig) => { if (x === undefined || x === null || isNaN(x)) return ''; const k = Math.pow(10, dig === undefined ? 2 : dig); return String(Math.round(x * k) / k).replace('.', ','); };
@@ -587,7 +588,7 @@
     if (!o.noExt2 && Math.abs(yd - y2) > 0.5) [x2, y2] = extStart(this, x2, y2, 0, yd > y2 ? 1 : -1, Math.abs(yd - y2));
     this._lastAnch = [o.noExt1 ? null : [x1, y1], o.noExt2 ? null : [x2, y2]].filter(Boolean);
     if (!o.fixed) yd = dimShift(this, true, yd, x1, x2, yd >= Math.max(y1, y2) ? 1 : yd <= Math.min(y1, y2) ? -1 : 0);
-    const h = o.h || 3.5, len = x2 - x1, w = twx(text, h);
+    const h = o.h || (OPTS.cutFmt ? 2.5 : 3.5), len = x2 - x1, w = twx(text, h);
     const up = yd >= Math.max(y1, y2) ? 1 : yd <= Math.min(y1, y2) ? -1 : 0;
     if (!o.noExt1 && Math.abs(yd - y1) > 0.5) { this.line(x1, y1 + (up ? up * (o.gap || 0) : 0), x1, yd + (up || (yd > y1 ? 1 : -1)) * EXT, 2); this.p[this.p.length - 1].ex = 1; }
     if (!o.noExt2 && Math.abs(yd - y2) > 0.5) { this.line(x2, y2 + (up ? up * (o.gap || 0) : 0), x2, yd + (up || (yd > y2 ? 1 : -1)) * EXT, 2); this.p[this.p.length - 1].ex = 1; }
@@ -647,7 +648,7 @@
     if (!o.noExt2 && Math.abs(xd - x2) > 0.5) [x2, y2] = extStart(this, x2, y2, xd > x2 ? 1 : -1, 0, Math.abs(xd - x2));
     this._lastAnch = [o.noExt1 ? null : [x1, y1], o.noExt2 ? null : [x2, y2]].filter(Boolean);
     if (!o.fixed) xd = dimShift(this, false, xd, y1, y2, xd >= Math.max(x1, x2) ? 1 : xd <= Math.min(x1, x2) ? -1 : 0);
-    const h = o.h || 3.5, len = y2 - y1, w = twx(text, h);
+    const h = o.h || (OPTS.cutFmt ? 2.5 : 3.5), len = y2 - y1, w = twx(text, h);
     const rt = xd >= Math.max(x1, x2) ? 1 : xd <= Math.min(x1, x2) ? -1 : 0;
     if (!o.noExt1 && Math.abs(xd - x1) > 0.5) { this.line(x1, y1, xd + (rt || (xd > x1 ? 1 : -1)) * EXT, y1, 2); this.p[this.p.length - 1].ex = 1; }
     if (!o.noExt2 && Math.abs(xd - x2) > 0.5) { this.line(x2, y2, xd + (rt || (xd > x2 ? 1 : -1)) * EXT, y2, 2); this.p[this.p.length - 1].ex = 1; }
@@ -773,15 +774,16 @@
   };
   /* обозначение позиции (ГОСТ 2.109): линия-выноска с точкой на детали (x, y), полка от (sx, sy), номера ns столбиком (dir — вверх/вниз) */
   S.posMark = function (x, y, sx, sy, ns, side, dir, pg) {
-    const w = Math.max(...ns.map(q => tw(q, 7))) + 2, ex = side === 'r' ? sx + w : sx - w;
+    const h = OPTS.cutFmt ? 5 : 7, step=9;
+    const w = Math.max(...ns.map(q => tw(q, h))) + 2, ex = side === 'r' ? sx + w : sx - w;
     const i0 = this.p.length;
     this.line(x, y, sx, sy, 2); this.p[this.p.length - 1].pl = 1;   // линия-выноска позиции: выносные линии размеров пересекать может (ГОСТ 2.109 п. 7.6 — только размерные)
     this.dot(x, y, 0.8);
-    ns.forEach((q, j) => { const yy = sy + dir * 9 * j; this.line(sx, yy, ex, yy, 2); this.text(side === 'r' ? sx + 1 : ex + 1, yy + 2, q, { h: 7, pos: true }); });
-    if (ns.length > 1) this.line(sx, sy, sx, sy + dir * 9 * (ns.length - 1), 2);
+    ns.forEach((q, j) => { const yy = sy + dir * step * j; this.line(sx, yy, ex, yy, 2); this.text(side === 'r' ? sx + 1 : ex + 1, yy + 2, q, { h, pos: true }); });
+    if (ns.length > 1) this.line(sx, sy, sx, sy + dir * step * (ns.length - 1), 2);
     // для КОМПАС — объект «Обозначение позиции» (линия-выноска с точкой, номера на полках); отрезки выше — запасной вариант
     for (let i = i0; i < this.p.length; i++) this.p[i].pg = pg;
-    this.p.push({ t: 'D', k: 'P', a: [x, y, sx, sy], ns, side, dir, h: 7, pg });
+    this.p.push({ t: 'D', k: 'P', a: [x, y, sx, sy], ns, side, dir, h, pg });
     return this;
   };
   /* выноска с полкой: от точки (x, y) к началу полки (sx, sy); texts — строки над и под полкой */
@@ -990,10 +992,19 @@
     if (cur) out.push(cur);
     return out;
   }
+  // На А3 используем полосу слева от штампа, на вертикальном — над ним.
+  S.compactNotes = function ({tech,req}) {
+    const start=this.p.length, x=this.frame.x1+5;
+    const y=this.landscape?10:this.stamp.y2+6;
+    const w=(this.landscape?this.stamp.x1:this.frame.x2)-x-5;
+    const h=this.notes(x,y,w,req,{title:'Технические требования',h:2.5});
+    this.notes(x,y+h+4,w,tech,{title:'Техническая характеристика',h:2.5});
+    this.occupy(this.bbox(start),3);
+  };
   /* технические требования: колонка шириной width, нижний край ybot; строки с номерами «1. …» */
   S.notes = function (x, ybot, width, items, o) {
     o = o || {};
-    const h = o.h || 3.5, lh = h * 1.65;
+    const h = o.h || 3.5, lh = Math.max(4.5, h * 1.65);
     const lines = [];
     items.forEach(it => {
       const m = String(it).match(/^(\s*\d+\.\s|\s*[–-]\s)?(.*)$/);
@@ -1348,7 +1359,7 @@
   const OPTS = { fmt: 'A1', noDims: false, wormFa: '3675', scaleUniform: false, views: JSON.parse(JSON.stringify(VIEWS_DEF)), VIEWS_DEF };
   /* форматы листа: выбранный в настройке (по умолчанию А1); если изображение не помещается даже в самом мелком масштабе — следующие, большие */
   const FMT_ORDER = ['A4', 'A3', 'A2', 'A1', 'A0'];
-  const fmts = () => FMT_ORDER.slice(Math.max(0, FMT_ORDER.indexOf(OPTS.fmt)));
+  const fmts = () => OPTS.cutFmt ? [OPTS.cutFmt] : FMT_ORDER.slice(Math.max(0, FMT_ORDER.indexOf(OPTS.fmt)));
   /* подбор листа на формате меньше А1: build() строит лист по OPTS.fmt / OPTS.kMax.
      Если обозначения не легли без наложений (проверка DRWLINT), лист строится на ступень мельче,
      затем — на следующем формате; берётся лист с наименьшим числом наложений (при равенстве — первый, крупнее и меньше форматом) */

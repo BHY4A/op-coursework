@@ -767,12 +767,49 @@
   }
 
   /* ---------- вкладка КОМПАС ---------- */
-  function kompasCatalog(K) {
+  // В KOMPAS Build попадает сохранённая компоновка, включая отдельные
+  // листы разрезов. Незавершённый предпросмотр существует только в редакторе.
+  function sectionLabel(d) {
+    return d.sections.map(q => q.caption).join(', ');
+  }
+  function kompasSections(K, sheets) {
+    const saved = S.T.modelCuts?.[S.P.task + '-' + S.P.v] || {};
+    if (!Object.keys(saved).length) return '';
+    const off = K.offSet(S.T), enabled = [], skipped = [];
+    for (const d of sheets.list) {
+      if (!d.sections?.length) continue;
+      const line = `<code>${esc(d.file)}</code> · ${esc(window.DRWCORE.fmtName(d.fmt))} · ${esc(sectionLabel(d))}`;
+      (off.has('s:' + d.id) ? skipped : enabled).push(line);
+    }
+    const model = K.sectionModel(S.R, S.P, S.T);
+    const available = new Set(model.parts.concat(window.MODEL_CUTS.assemblies(model)).map(p => p.id));
+    const missing = Object.keys(saved).filter(id => !available.has(id) && window.MODEL_CUTS.entries(saved[id]).length);
+    const names = { '@assembly': 'Редуктор в сборе', '@drive': 'Привод в сборе' };
+    const warnings = (sheets.cutErrors || []).map(msg => 'Разрез не добавлен. ' + esc(msg));
+    for (const d of sheets.list) if (d.sectionWarning && !off.has('s:' + d.id)) {
+      warnings.push(esc(d.file)+' — '+esc(d.sectionWarning));
+    }
+    if (missing.length) warnings.push('Для выгрузки разрезов включите исходные 3D-модели ' +
+      missing.map(id => esc(names[id] || id + '.m3d')).join(', ') + '.');
+    if (skipped.length) warnings.push('Эти листы с разрезами исключены из выгрузки. Чтобы вернуть их, отметьте листы в списке чертежей.<br>' + skipped.join('<br>'));
+    return (enabled.length ? `<div class="note"><b>Листы с разрезами в KOMPAS Build</b><br>${enabled.join('<br>')}<br>Скачайте файл заново, отметьте этап «Чертежи» и нажмите «Построить».</div>` : '') +
+      warnings.map(msg => `<div class="note warn">${msg}</div>`).join('');
+  }
+  function kompasCatalog(K, sheets) {
     if (!K || !K.catalog) return '';
     let cat = [];
     try { cat = K.catalog(S.R, S.P, S.T); } catch (e) { console.error(e); return ''; }
     const off = K.offSet(S.T);
-    return `<div class="kcat"><div class="kcat-bar"><button class="btn sm" data-kall="all">Всё</button><button class="btn sm" data-kall="req">Только чертежи по заданию</button></div>` + cat.map(g => `<fieldset class="kcat-g"><legend>${esc(g.title)}</legend>${g.items.map(it => `<label class="kcat-i"><input type="checkbox" data-koff="${esc(it.key)}" ${off.has(it.key) ? '' : 'checked'}><span>${esc(it.title)}${it.req ? ' <em class="kcat-req">по заданию</em>' : ''}${it.note ? `<small>${esc(it.note)}</small>` : ''}</span></label>`).join('')}</fieldset>`).join('') + '</div>';
+    const byKey = new Map(sheets.list.map(d => ['s:' + d.id, d]));
+    const preset = sheets.list.some(d => d.sections?.length) ? 'По заданию и с разрезами' : 'Только чертежи по заданию';
+    const item = it => {
+      const d = byKey.get(it.key);
+      const title = d?.sectionUid ? d.name.split('\n')[0] + ' — ' + d.code : it.title;
+      const cuts = d?.sections?.length ? (d.sectionUid ? 'Отдельный разрез ' : d.sections.length === 1 ? 'Разрез ' : 'Разрезы ') + sectionLabel(d) : '';
+      const note = [it.note, cuts, d?.file].filter(Boolean).join(' · ');
+      return `<label class="kcat-i"><input type="checkbox" data-koff="${esc(it.key)}" ${off.has(it.key) ? '' : 'checked'}><span>${esc(title)}${it.req ? ' <em class="kcat-req">по заданию</em>' : ''}${note ? `<small>${esc(note)}</small>` : ''}</span></label>`;
+    };
+    return `<div class="kcat"><div class="kcat-bar"><button class="btn sm" data-kall="all">Всё</button><button class="btn sm" data-kall="req">${preset}</button></div>` + cat.map(g => `<fieldset class="kcat-g"><legend>${esc(g.title)}</legend>${g.items.map(item).join('')}</fieldset>`).join('') + '</div>';
   }
   function kompasCheck(K) {
     if (!K || !K.modelCheck) return '';
@@ -959,21 +996,22 @@
   }
   function renderKompasFull(main,reopen) {
     const K = window.KOMPAS;
+    const sheets = K.sheets(S.R, S.P, S.T);
     const files = K ? K.files(S.R, S.P, S.T) : [];
     const hints = K ? K.hints(S.R, S.P, S.T) : '';
     main.innerHTML = `<article class="sheet">
       <header class="sheet-head"><div><div class="eyebrow">Курсовой проект · файлы для КОМПАС</div><h1>Файлы для КОМПАС-3D v25</h1><p class="lead">Python-макросы строят 3D-модели деталей и сборку редуктора, рабочие чертежи с основной надписью и спецификацию. Для ручного построения — таблицы размеров и DXF-контуры.</p></div>${stamp('kompas')}</header>
       <div class="sheet-body rep">
         <h2>1. Как запустить макросы</h2>
+        ${kompasSections(K, sheets)}
         <div class="note">Для построения нужен установленный <b>КОМПАС-3D v25</b>. Подойдёт бесплатная <a href="${EDU_URL}" target="_blank" rel="noopener">КОМПАС-3D Учебная версия</a> от АСКОН: её достаточно для всех макросов (детали, сборка, чертежи, спецификации).</div><ol class="steps-n"><li>Скачайте KOMPAS Build — <b>один файл .exe</b>, в который уже вшиты макросы, ваш вариант и все настройки с сайта: <button class="btn primary sm" id="kb1">${dlIcon()} Скачать ${esc(exeName())}</button> Распаковывать ничего не нужно, <b>Python ставить не нужно</b>. Файл одноразовый: поменяли вариант или настройки — скачайте заново.</li><li>Отметьте этапы и нажмите «Построить». КОМПАС-3D запустится сам — по умолчанию <b>в фоне, без окна</b>: ход, ошибки и итог по каждому этапу видны в окне KOMPAS Build. Если КОМПАС уже был открыт, на время построения он скроется и вернётся, а запущенный построителем — закроется в конце. Снимите отметку «КОМПАС в фоне», чтобы смотреть, как строится модель.</li><li>Файлы <code>.m3d</code>, <code>.a3d</code>, <code>.cdw</code>, <code>.spw</code> сохраняются в папку с тем же именем, что у exe, рядом с ним (если в пути есть кириллица — в <code>C:\\KP\\</code>); путь виден в окне построителя. Там же архив для отправки <code>для_отправки.zip</code> и журнал <code>log.txt</code> (кнопка «Журнал» в окне).</li></ol><div class="note">Если Windows покажет «Windows защитила ваш компьютер», нажмите «Подробнее» → «Выполнить в любом случае»: программа не подписана платным сертификатом. Некоторые антивирусы так же настороженно относятся к любым программам, собранным из Python; исходный код — <code>runner/kp_builder.py</code> в репозитории утилиты.</div><details class="adv"><summary>Без KOMPAS Build — через свой Python</summary><div class="in"><ol class="steps-n"><li>Нажмите «Скачать всё (.zip)» внизу страницы и распакуйте архив в папку без кириллицы в пути, например <code>C:\\KP\\</code>. Результаты — в папке <code>out</code> рядом с макросами.</li><li>Установите обычный Python 3 с <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a>. В первом окне установщика отметьте <b>Add python.exe to PATH</b>. Встроенный в КОМПАС Python не нужен: макросы управляют КОМПАСом снаружи, через его COM-интерфейс.</li><li>Один раз запустите <code>01_install_pywin32.bat</code>: он ставит пакет <code>pywin32</code>, через который Python связывается с КОМПАС. Нужен интернет.</li><li>Запустите <code>02_run_all.bat</code>. Можно запускать и отдельные макросы: <code>py 10_parts.py</code> и т. д.</li></ol></div></details>
         <div class="note warn">Макросы используют API КОМПАС (KompasAPI5/API7 через pywin32). Если какой-то шаг не выполнится, остальные продолжат работу, а в журнале будет указано, что построить вручную; размеры для ручного построения — в таблицах ниже и в DXF.</div>
         <h2>2. Состав: что строить</h2>
         <p>Снимите отметку, если элемент не нужен по заданию или методичке, — макросы его не построят, он пропадёт из сборки, архива и предпросмотра. Отметка «по заданию» — листы, которые требует задание на курсовой проект. Выбор сохраняется вместе с вариантом.</p>
-        ${kompasCatalog(K)}
+        ${kompasCatalog(K, sheets)}
         <h2>3. Проверка 3D-модели</h2>
         ${kompasCheck(K)}
         <details class="adv" id="model-view"><summary>3D-модель и разрезы</summary><div class="in"></div></details>
-        ${(K.sheets(S.R,S.P,S.T).cutErrors || []).map(msg=>`<div class="note warn">Разрез не добавлен. ${esc(msg)}</div>`).join('')}
         <h2>4. Файлы</h2>
         <div class="files"><div class="files-head"><h3>Макросы и файлы для КОМПАС-3D</h3><button class="btn primary" id="kz">${dlIcon()} Скачать всё (.zip)</button></div>
           <div class="file-row builder-row"><span><b>${esc(exeName())}</b><small>KOMPAS Build со всеми макросами, вариантом и настройками внутри: запускается сам, без папки с файлами. Python, pywin32 и Pillow уже внутри, КОМПАС работает в фоне (≈18 МБ, Windows 10/11 x64). Нужен КОМПАС-3D v25 — подойдёт бесплатная <a href="${EDU_URL}" target="_blank" rel="noopener">Учебная версия</a></small></span><button class="btn sm" id="kb" aria-label="Скачать ${esc(exeName())}" title="Скачать">${dlIcon()}</button></div>
@@ -993,12 +1031,12 @@
           const fmtEx = `<div class="ex-multi" style="--n:5">${SF.map(f => `<div class="ex${f === sf ? ' on' : ''}"><div class="ex-h"><span class="ex-l">${f.replace('A', 'А')}</span>${f === sf ? '<span class="ex-now">сейчас</span>' : ''}</div><div class="ex-b">${sheetPv(f)}<div class="ex-f">${FSZ[f][0]}×${FSZ[f][1]} мм</div></div></div>`).join('')}</div>`;
           const fmtSeg = `<div class="seg" role="radiogroup" aria-label="Формат листов чертежей" id="sheetfmt">${SF.map(f => `<button type="button" role="radio" aria-checked="${f === sf}" data-val="${f}">${f.replace('A', 'А')}</button>`).join('')}</div>`;
           return `<div class="opts dw-opts">
-            <div class="opt has-seg"><div class="opt-t"><b>Формат остальных чертежей</b><span>Общий вид привода, его эскиз и сборочный чертёж редуктора всегда на А1. Для них выбирается наибольший подходящий масштаб с целым знаменателем. Настройка ниже действует на остальные чертежи. Спецификации оформляются на А4.</span></div><div class="opt-c">${fmtSeg}</div><div class="opt-ex">${fmtEx}</div></div>
+            <div class="opt has-seg"><div class="opt-t"><b>Формат остальных чертежей</b><span>Общий вид привода и сборочный чертёж редуктора по умолчанию на А1. Формат листа с разрезом можно выбрать в редакторе «3D-модель и разрезы». Эскиз остаётся на А1, спецификации на А4.</span></div><div class="opt-c">${fmtSeg}</div><div class="opt-ex">${fmtEx}</div></div>
             ${opt('Без размеров', 'Размеры и посадки проставите сами в КОМПАС; позиции, шероховатость и техтребования останутся.', ksw('nodims', S.T.noDims, 'Без размеров'))}
             ${opt('Обозначения — объектами КОМПАС', 'Размеры, позиции, шероховатость и надписи можно выделять и править. Выключено — всё отрезками и текстом.', ksw('kdims', S.T.kompasDims !== 'lines', 'Обозначения объектами КОМПАС'))}
-            ${S.P.task === 1 ? `<div class="opt opt-views"><div class="opt-t"><b>Привод и редуктор · А1</b><span>Привод показан спереди и сверху. Для редуктора строится главный разрез и по выбору вид сверху. Формат этих двух листов не зависит от настройки остальных чертежей.</span></div>
+            ${S.P.task === 1 ? `<div class="opt opt-views"><div class="opt-t"><b>Виды привода и редуктора</b><span>Привод показан спереди и сверху. Для редуктора строится главный разрез и по выбору вид сверху.</span></div>
               <div class="vgroups"><div class="vgroup"><span class="vgroup-t">Редуктор</span><div class="vchips">${vch('sb', 'second', SBN[0], sb.second)}</div></div></div></div>` : `
-            <div class="opt opt-views"><div class="opt-t"><b>Привод и редуктор · А1</b><span>По умолчанию на каждом листе два изображения. Дополнительные виды можно включить вручную. При этом может уменьшиться масштаб.</span></div>
+            <div class="opt opt-views"><div class="opt-t"><b>Виды привода и редуктора</b><span>По умолчанию на каждом листе два изображения. Дополнительные виды можно включить вручную. При этом может уменьшиться масштаб.</span></div>
               <div class="vgroups">
                 <div class="vgroup"><span class="vgroup-t">Общий вид привода</span><div class="vchips">${vch('vo', 'top', 'сверху', vo.top)}${vch('vo', 'left', 'слева', vo.left)}${vch('vo', 'right', 'справа', vo.right)}${vch('vo', 'bottom', 'снизу', vo.bottom)}${vch('vo', 'back', 'сзади', vo.back)}</div></div>
                 <div class="vgroup"><span class="vgroup-t">Сборочный чертёж редуктора</span><div class="vchips">${vch('sb', 'second', SBN[0], sb.second)}${vch('sb', 'extra', SBN[1], sb.extra)}</div><small>Позиции деталей, видных только на выключенном виде, пропадут.</small></div>
@@ -1019,7 +1057,9 @@
       if (editor) { if (initial) editor.select(initial,uid); return; }
       const key = S.P.task + '-' + S.P.v, settings = S.T.modelCuts || {};
       const model = K.sectionModel(S.R,S.P,S.T);
-      const available=K.sheets(S.R,S.P,S.T).list.filter(d=>!K.offSet(S.T).has('s:'+d.id));
+      // Даже когда выбраны только обязательные чертежи, разрез можно
+      // сохранить на любом исходном листе. Включаем именно его при сохранении.
+      const available=sheets.list;
       editor=window.MODEL_VIEW.bind(preview.querySelector('.in'),model,settings[key] || {}, (part,list,cut)=>{
         const cuts = Object.assign({}, settings[key]);
         if (list.length) cuts[part.id]=list; else delete cuts[part.id];
@@ -1052,8 +1092,15 @@
     $$('#sheetfmt button', main).forEach(b => b.onclick = () => { if (b.getAttribute('aria-checked') === 'true') return; S.T.sheetFmt = b.dataset.val; saveT(); renderKompas(main, window.scrollY); });
     $$('#wormfa button', main).forEach(b => b.onclick = () => { if (b.getAttribute('aria-checked') === 'true') return; S.T.wormFa = b.dataset.val; saveT(); renderKompas(main, window.scrollY); });
     $$('[data-kall]', main).forEach(b => b.onclick = () => {
-      const mode = b.dataset.kall; S.T.koff = {};
-      if (mode === 'req') { try { K.catalog(S.R, S.P, S.T).forEach(g => g.items.forEach(it => { if (g.title === 'Чертежи' && !it.req) S.T.koff[it.key] = 1; })); } catch (e) { console.error(e); } }
+      const mode = b.dataset.kall, previous = K.offSet(S.T);
+      S.T.koff = {};
+      if (mode === 'req') {
+        const cuts = new Set(K.sheets(S.R,S.P,S.T).list.filter(d => d.sections?.length).map(d => 's:' + d.id));
+        for (const group of K.catalog(S.R,S.P,S.T)) for (const it of group.items) {
+          if (!it.key.startsWith('s:')) continue;
+          if (cuts.has(it.key) ? previous.has(it.key) : !it.req) S.T.koff[it.key] = 1;
+        }
+      }
       saveT(); renderKompas(main, window.scrollY);
     });
     $$('[data-kf]', main).forEach(b => b.onclick = () => { const f = files[+b.dataset.kf]; downloadBlob(f.path.split('/').pop(), new Blob([f.gen()], { type: 'text/plain;charset=utf-8' })); });

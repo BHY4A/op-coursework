@@ -50,10 +50,11 @@
         </div>
       </div>
       <div class="mv-controls">
-        <label>Размещение <select class="mv-target"><option value="here">На исходном чертеже</option><option value="album">Отдельный лист А3</option></select></label>
+        <label>Размещение <select class="mv-target"><option value="here">На исходном чертеже</option><option value="album">Отдельный лист</option></select></label>
         <label>Масштаб разреза <select class="mv-scale"><option value="">Авто</option><option value="max">Наибольший</option></select></label>
         <label>Формат листа <select class="mv-format"></select></label>
         <button class="btn sm mv-del" type="button">Удалить разрез</button>
+        <button class="btn sm mv-separate" type="button" hidden></button>
         <button class="btn sm primary mv-build" type="button">Показать результат</button>
         <button class="btn sm primary mv-save" type="button" hidden>Сохранить</button>
       </div>
@@ -64,6 +65,7 @@
     const range=el('[type=range]'), number=el('[type=number]'), clip=el('.mv-clip input');
     const build=el('.mv-build'), save=el('.mv-save'), del=el('.mv-del'), status=el('.mv-status');
     const scale=el('.mv-scale'), format=el('.mv-format'), tabs=el('.mv-list');
+    const separate=el('.mv-separate');
     const before=el('.mv-before'), after=el('.mv-after'), limit=el('.mv-limit');
     for (const [,s] of cuts.scales) scale.add(new Option(s,s));
     const sheets = options.sheets || [];
@@ -85,7 +87,9 @@
     let part, b, d, view, axis, at, result, ref, generation=0, dragging=false;
     let page, crop, detail, zoomed=false;
     let active, list, uid, main, previewList, side=1;
+    let draftFormats, placement, pending=false;
     function message(text,error=false) {
+      separate.hidden=true;
       status.textContent=text;
       status.classList.toggle('mv-error',error);
     }
@@ -148,6 +152,7 @@
     }
     function restore() {
       generation++;
+      pending=false;
       if (result) { result=null; display(d || ref); }
       save.hidden=true;
       build.disabled=false;
@@ -156,17 +161,22 @@
       el('.mv-tip').textContent='Перетащите оранжевую линию на чертеже. Зелёным отмечена часть, которая останется.';
     }
     const condition = q => 'XYZ'[q.axis]+(cuts.sideOf(q)>0?' ≤ ':' ≥ ')+fmt(q.at)+' мм';
-    const current = () => ({uid,axis,at,side,view:Number(views.value),scale:scale.value,
-      ...(d && dest.value==='here'?{target:d.id,letter:active?.letter,format:format.value}:{})});
+    const current = () => ({uid,axis,at,side,view:d?Number(views.value):-1,scale:scale.value,format:format.value,
+      ...(d && dest.value==='here'?{target:d.id,letter:active?.letter}:{})});
     function formats() {
-      const inline=d && dest.value==='here';
-      format.parentElement.hidden=!inline || part.assembly;
+      const base=d && dest.value==='here' ? cuts.source(main) : null;
+      const auto=base?.fmt || (part.assembly?'A1':'A3');
+      const available=cuts.formats(base,part);
+      if (base) {
+        const order=root.DRWCORE.FMT_ORDER;
+        available.push(base.fmt);
+        available.sort((a,b)=>order.indexOf(a)-order.indexOf(b));
+      }
       format.replaceChildren();
-      if (!inline || part.assembly) return;
-      const base=cuts.source(main);
-      format.add(new Option('Авто от '+root.DRWCORE.fmtName(base.fmt),''));
-      for (const f of [base.fmt,...cuts.formats(base,part)]) format.add(new Option(root.DRWCORE.fmtName(f),f));
-      format.value=list.find(q=>q.target)?.format || '';
+      const label=root.DRWCORE.fmtName(auto);
+      format.add(new Option(base?'Авто от '+label:'Авто ('+label+')',''));
+      for (const f of available) format.add(new Option(root.DRWCORE.fmtName(f),f));
+      format.value=draftFormats[dest.value] ?? draftFormats.recent;
       if (format.selectedIndex<0) format.selectedIndex=0;
     }
     function update(value,typing=false) {
@@ -182,7 +192,8 @@
       if (!typing) number.value=at;
       render.plane(clip.checked ? current() : null);
       mark();
-      if (!d) message('На отдельном листе будут исходная проекция и разрез.');
+      if (dest.value==='album') message('На отдельном листе будут исходная проекция и разрез.');
+      else if (list.some(q=>q.uid!==uid && q.target)) message('Формат листа общий для всех разрезов на этом чертеже.');
       else message(active?'Изменяется только выбранный разрез.':'');
     }
     function position(saved) {
@@ -207,7 +218,7 @@
       axis=+axes.value;
       if (d) view=d.sh.cutViews[+views.value];
       else {
-        ref=cuts.reference(part,axis);
+        ref=cuts.reference(part,axis,format.value || undefined);
         view=ref.sh.cutViews[0];
         display(ref);
       }
@@ -277,15 +288,21 @@
       }
       del.hidden=!choice;
       scale.value=choice?.scale || '';
-      dest.options[1].textContent='Отдельный лист '+(part.assembly?'А1':'А3');
       dest.options[0].disabled=!d;
-      dest.value=d && (!choice || choice.target) ? 'here':'album';
+      placement=d && (!choice || choice.target) ? 'here':'album';
+      dest.value=placement;
+      // Формат исходного чертежа общий. У каждого отдельного листа свой
+      // формат, который не должен переходить на соседнюю вкладку.
+      const shared=list.find(q=>q.target && q.format) || list.find(q=>q.target);
+      draftFormats={recent:''};
+      if (shared) draftFormats.here=shared.format || '';
+      if (choice && !choice.target) draftFormats.album=choice.format || '';
       views.replaceChildren();
       if (d) {
         d.sh.cutViews.forEach((v,i)=>{
           if (v.part===part.id) views.add(new Option((v.label || (i===0?'Главная':'Вид '+(i+1)))+' · '+'XYZ'[v.u]+'XYZ'[v.v],i));
         });
-        views.add(new Option('Другая плоскость · '+(part.assembly?'А1':'А3'),-1));
+        views.add(new Option('Другая плоскость',-1));
         if (choice && cuts.viewOf(part,choice,d)) views.value=choice.view || 0;
         else if (choice && !choice.target) { views.value=-1; d=null; dest.options[0].disabled=true; }
         if (d) display(d);
@@ -317,29 +334,38 @@
     paper.onpointermove=e=>{if(dragging && paper.hasPointerCapture(e.pointerId)) point(e);};
     paper.onlostpointercapture=()=>{dragging=false;};
     parts.onchange=()=>select();
-    views.onchange=()=>{
+    function refresh(change) {
+      const rebuild=!!result || pending;
+      change();
+      if (rebuild && !build.disabled) build.click();
+    }
+    views.onchange=()=>refresh(()=>{
       restore();
       const others=list.filter(q=>q.uid!==uid && q.target);
       d=+views.value<0 ? null:cuts.source(main);
       if (d && others.length) d=cuts.compose(part,others,d).sheet || d;
       dest.options[0].disabled=!d;
-      dest.value=d?'here':'album';
+      dest.value=d?placement:'album';
       if (d) display(d);
       formats();
       clip.checked=true;
       projection();
-    };
-    axes.onchange=()=>{clip.checked=true; changeAxis();};
+    });
+    axes.onchange=()=>refresh(()=>{clip.checked=true; changeAxis();});
     function keep(dir) {
-      const rebuild=!!result;
       side=dir===screenDirection(1)?1:-1;
       clip.checked=true;
-      update(at);
-      if (rebuild && !build.disabled) build.click();
+      refresh(()=>update(at));
     }
     before.onclick=()=>keep(-1);
     after.onclick=()=>keep(1);
-    dest.onchange=()=>{formats();update(at);};
+    dest.onchange=()=>refresh(()=>{placement=dest.value;formats();update(at);});
+    separate.onclick=()=>{
+      draftFormats.album=format.value;
+      dest.value='album';
+      dest.onchange();
+      if (!build.disabled) build.click();
+    };
     clip.onchange=()=>render.plane(clip.checked?current():null);
     range.oninput=()=>{clip.checked=true;update(+range.value);};
     number.oninput=()=>{clip.checked=true;update(number.valueAsNumber,true);};
@@ -352,6 +378,7 @@
     build.onclick=()=>{
       if (result) { restore(); mark(); message(''); return; }
       const token=++generation;
+      pending=true;
       build.disabled=true;
       message('Строю разрез и проверяю место на листе…');
       requestAnimationFrame(()=>setTimeout(()=>{
@@ -363,7 +390,14 @@
           if (choice.target) {
             const inline=previewList.filter(e=>e.target).map(e=>({...e,format:choice.format}));
             const group=cuts.compose(part,inline,main);
-            if (!group.sheet) { message(group.error,true); return; }
+            if (!group.sheet) {
+              message(group.error,true);
+              if (choice.format) {
+                separate.textContent='Показать отдельно на '+root.DRWCORE.fmtName(choice.format);
+                separate.hidden=false;
+              }
+              return;
+            }
             q={...group.results.find(r=>r.uid===uid),sheet:group.sheet};
             previewList=previewList.map(e=>e.target?{...e,format:choice.format,
               letter:group.results.find(r=>r.uid===e.uid).letter}:e);
@@ -377,20 +411,27 @@
           display(q.sheet);
           paper.classList.add('mv-ready');
           el('.mv-tip').textContent='Разрез '+q.letter+'–'+q.letter+' · масштаб '+q.scale+' · '+root.DRWCORE.fmtName(q.sheet.fmt)+' · '+(choice.target?'исходный чертёж':'новый лист');
-          message('Проверьте положение стрелок и разреза перед сохранением.');
           build.textContent='Изменить линию';
           save.textContent=active?'Сохранить изменения':choice.target?'Сохранить на чертеже':'Добавить в альбом';
+          const warning=q.sheet.sectionWarning;
+          message((warning?warning+' ':'')+'Чтобы разрез попал в KOMPAS Build, нажмите «'+save.textContent+'».',!!warning);
+          if (warning) {
+            separate.textContent='Показать отдельно на '+root.DRWCORE.fmtName(choice.format);
+            separate.hidden=false;
+          }
           save.hidden=false;
         } catch (e) { console.error(e); message('Не удалось построить разрез. Выберите другую плоскость.',true); }
-        finally {build.disabled=false;}
+        finally {pending=false;build.disabled=false;}
       },0));
     };
-    scale.onchange=format.onchange=()=>{
-      const rebuild=!!result;
-      restore();
-      if (rebuild) build.click();
-      else update(at);
-    };
+    scale.onchange=()=>refresh(()=>update(at));
+    format.onchange=()=>refresh(()=>{
+      // При первом переходе на другой способ размещения сохраняем явный
+      // выбор пользователя, если там ещё нет собственного формата.
+      draftFormats[dest.value]=draftFormats.recent=format.value;
+      if (d) update(at);
+      else changeAxis(at);
+    });
     save.onclick=()=>{if(result) apply(part,previewList,result);};
     del.onclick=()=>{if(active) apply(part,list.filter(q=>q.uid!==uid),null);};
     const events=new AbortController();

@@ -336,7 +336,7 @@
     o = o || {};
     // заведомо не помещается — без перестановки обозначений (она дорогая и габарит почти не меняет)
     { const b = primsBox(sh, prims), f = sh.frame; if (b.x2 - b.x1 > (f.x2 - f.x1) * 1.08 || b.y2 - b.y1 > (f.y2 - f.y1) * 1.08) return null; }
-    if (prims && prims._sh && prims._sh.repair && !prims._sh._repaired) { prims._sh.repair(); prims._sh._repaired = true; }
+    if (prims && prims._sh && prims._sh.repair && !prims._sh._repaired) { prims._sh.repair(undefined,!C.opts.cutFmt); prims._sh._repaired = true; }
     const bq = prims.filter(q => primBox(sh, q)), boxes = bq.map(q => primBox(sh, q));
     let gx1 = Infinity, gy1 = Infinity, gx2 = -Infinity, gy2 = -Infinity;
     boxes.forEach(b => { gx1 = Math.min(gx1, b.x1); gy1 = Math.min(gy1, b.y1); gx2 = Math.max(gx2, b.x2); gy2 = Math.max(gy2, b.y2); });
@@ -377,7 +377,7 @@
     // раскладка видов по габаритам их примитивов; rep — сначала переставить обозначения видов (дорого)
     const lay = rep => {
       const V = views.map(v => {
-        if (rep && v.p && v.p._sh && v.p._sh.repair && !v.p._sh._repaired) { v.p._sh.repair(); v.p._sh._repaired = true; }
+        if (rep && v.p && v.p._sh && v.p._sh.repair && !v.p._sh._repaired) { v.p._sh.repair(undefined,!C.opts.cutFmt); v.p._sh._repaired = true; }
         const bx = v.p.map(q => primBox(sh, q)).filter(Boolean);
         const gb = v.p.filter(q => (q.t === 'L' || q.t === 'C' || q.t === 'A') && q.g === undefined).map(q => primBox(sh, q));
         const un = a => a.reduce((m, b) => ({ x1: Math.min(m.x1, b.x1), y1: Math.min(m.y1, b.y1), x2: Math.max(m.x2, b.x2), y2: Math.max(m.y2, b.y2) }), { x1: Infinity, y1: Infinity, x2: -Infinity, y2: -Infinity });
@@ -992,16 +992,17 @@
   const massText = m => m >= 10 ? nf(m, 0) : m >= 1 ? nf(m, 1) : nf(m, 2);
 
   /* все листы рабочих чертежей проекта */
-  function detailSheets(R, P, T) {
+  function detailSheets(R, P, T, only) {
     const M = root.KOMPAS.model(R, P, T || {});
     const out = [];
     for (const dd of M.drawings) {
+      if (only && dd.part!==only) continue;
       const pd = M.parts.find(p => p.id === dd.part); if (!pd) continue;
       const info = partInfo(R, M, pd);
       const fmt = C.opts.fmt;
       let res;
       try {
-        if (pd.kind === 'shaft') res = C.fitSheet(() => shaftSheet(pd, info));
+        if (pd.kind === 'shaft') res = only ? shaftSheet(pd, info) : C.fitSheet(() => shaftSheet(pd, info));
         else {
           C.opts.fmt = (T || {}).sheetFmt || 'A3';
           res = wheelSheet(pd, info);

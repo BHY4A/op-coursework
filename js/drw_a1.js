@@ -102,12 +102,13 @@
   }
   function front(S,R,g,list,k,compact) {
     const sh = S.sh, b = sh.geoBox(), fix = {fixed:true};
-    const wide = k<1 && !compact;
+    const wide = k<1 && (!compact || !!C.opts.cutFmt);
+    const small=C.opts.cutFmt==='A3';
     const [input,mid,out] = S.inPlane;
     const x0 = b.x1, x1 = b.x2, x2 = mid.o[0], x3 = out.o[0];
     const y0 = b.y1, yf = g.yFeet * k, ys = g.ys * k;
     const yT = Math.max(sh.bbox().y2 + 5, b.y2 + 14) - (k === 1 ? 3 : 0);
-    const yB = Math.max(y0 - 4, yf - 26);
+    const yB = C.opts.cutFmt ? y0-14 : Math.max(y0 - 4, yf - 26);
     // Валы и колёса разводим по обе стороны разреза; для деталей
     // правой стенки оставляем отдельный ряд у торца.
     const groups = { t: [], b: [], r: [] };
@@ -126,16 +127,24 @@
     for (const [sd,arr] of Object.entries(groups)) {
       const at = sd==='r' ? 1 : 0;
       arr.sort((u,v)=>u.pt[at]-v.pt[at]);
-      const row = arr.map(it=>it.pt[at]), gap = sd==='r'?14:17;
+      const gap=sd==='r'?14:small?11:C.opts.cutFmt?15.5:17;
+      const row = arr.map(it=>it.pt[at]);
       for(let i=1;i<row.length;i++) row[i] = Math.max(row[i],row[i-1]+gap);
       const shift = row.reduce((sum,x,i)=>sum+x-arr[i].pt[at],0) / (row.length||1);
       rows[sd] = row.map(v=>v-shift);
     }
     // Нижние полки у короткого вала ставим в свободное поле рядом с концом,
     // не на продолжении его кромок.
+    // У позиции КОМПАС отступ от перегиба выноски до цифр равен 2 мм.
+    // В тесном ряду соседние полки могут смотреть навстречу друг другу.
+    function shelf(sx,side,ns) {
+      const w=Math.max(...ns.map(n=>C.tw(n,5)))+1;
+      return side==='r' ? [sx+2,sx+2+w] : [sx-2-w,sx-2];
+    }
     for(const sd of ['r','t','b']) groups[sd].forEach((it,i)=>{
       const [x,y] = it.pt, base = rows[sd][i], pos = String(it.pos).split('/');
-      const choices = [], isTip = it.kind==='shaft' && y < yf;
+      const choices = [], fallback=[], isTip = it.kind==='shaft' && y < yf;
+      const existing=small ? sh.p.filter(q=>q.t==='D' && q.k==='P') : [];
       const labels = isTip ? sh.p.filter(q => q.t === 'T' && q.pos) : [];
       function at(sx,sy,dir) {
         // У выходного конца выноска может попасть на одну строку с
@@ -146,14 +155,31 @@
             Math.abs(q.a[1] - sy - 2) < 1 && q.a[0] < sx - w).map(q => q.a[0] + q.w));
           if (sx - w - edge < 5 && sx - w >= edge - 1) sx = edge + 5 + w;
         }
-        choices.push(()=>sh.posMark(x,y,sx,sy,pos,dir,1,'r1_'+it.pos));
+        const draw=()=>sh.posMark(x,y,sx,sy,pos,dir,1,'r1_'+it.pos);
+        if (small) {
+          const [lo,hi]=shelf(sx,dir,pos);
+          for (const q of existing) {
+            if (Math.abs(q.a[3]-sy)>=8) continue;
+            const [l,h]=shelf(q.a[2],q.side,q.ns);
+            if (Math.min(h,hi)-Math.max(lo,l)>-0.2) { fallback.push(draw); return; }
+          }
+        }
+        choices.push(draw);
+      }
+      if (C.opts.cutFmt && sd!=='r') {
+        const row=sd==='t' ? yT:yB;
+        for(const d of [0,-5,5,-11,11,-18,18,-24,24]) {
+          const sx=base+d;
+          const half=C.tw(pos[0],5)/2+1;
+          if (sx>=x0-12 && sx<=x1+8) at(sx+(sx<x?half:-half),row,sx<x?'l':'r');
+        }
       }
       if (wide && sd==='r') {
         const n = groups.r.length, slot = yB+10 + i*(yT-yB-45)/Math.max(1,n-1);
-        for (const d of [0,6,-6,12,-12,18,-18,28,-28]) at(x1+143,slot+d,'r');
+        for (const d of [0,6,-6,12,-12,18,-18,28,-28]) at(x1+(C.opts.cutFmt?26:143),slot+d,'r');
       }
-      if (wide && x<x0+70) {
-        for (const d of [15,-15,28,-28,40,-40,52,-52]) at(x0-66,y+d,'l');
+      if (wide && x<x0+(C.opts.cutFmt?40:70)) {
+        for (const d of [15,-15,28,-28,40,-40,52,-52]) at(x0-(C.opts.cutFmt?37:66),y+d,'l');
       }
       if (it.kind === 'seal' && x < 0) for (const d of [-27,-18,-10,12,24]) at(x+d,yB,'l');
       // Не ставим полку манжеты в строку с длиной выходного конца.
@@ -170,7 +196,7 @@
         }
       }
       if (x > x3-30) for(const dy of [7,-7,14,-14,23,-23,34,-34]) at(x1+15,y+dy,'r');
-      sh.attempt(choices);
+      sh.attempt(choices.length?choices:fallback);
     });
     const xr = sh.bbox().x2 + 12, yTop = sh.bbox().y2 + (k === 1 ? 9 : 11);
     const capY = x => Math.max(...sh.p.filter(q=>q.t==='L' && q.s===1 && q.g===undefined &&
@@ -190,10 +216,11 @@
       const [x,y]=it.pt, right=it.kind==='pin', pos=String(it.pos).split('/');
       const opts=[];
       if (!right && list.some(q=>q.kind==='pin' && Math.abs(q.pt[0]-x)<32)) {
-        for(const d of [48,65,84,37]) opts.push(()=>sh.posMark(x,y,x-d,b.y1+18,pos,'l',1,'top1_'+it.pos));
+        const sy=b.y1+(C.opts.cutFmt==='A3' && pos.length===1 ? 30:18);
+        for(const d of [48,65,84,37]) opts.push(()=>sh.posMark(x,y,x-d,sy,pos,'l',1,'top1_'+it.pos));
       }
       for(const d of [0,10,-10,20,-20,32,-32]) {
-        const sx=right?x-24:x+21+d, sy=right?y-14+d:b.y1+18;
+        const sx=right?x-24:x+21+d, sy=right?y-(C.opts.cutFmt==='A3'?10:14)+d:b.y1+18;
         opts.push(()=>sh.posMark(x,y,sx,sy,pos,right?'l':'r',1,'top1_'+it.pos));
       }
       sh.attempt(opts);
@@ -220,8 +247,10 @@
       '4. Частота вращения на выходе ' + nf(perf.n,1) + ' мин⁻¹.',
       '5. Момент на выходе ' + nf(perf.T,1) + ' Н·м.'
     ];
-    for (const k of [0.5, 0.25, 0.2]) {
-      const sh = new C.Sheet('A1',true), V = views(k);
+    const fmt=C.opts.cutFmt || 'A1';
+    const scales=C.opts.cutFmt ? C.scales(0.5).map(([k])=>k) : [0.5, 0.25, 0.2];
+    for (const k of scales) {
+      const sh = new C.Sheet(fmt,true), V = views(k);
       const fr = V.res.front.sh, tp = V.res.top.sh;
       faceLeft(fr,V.items.front); faceLeft(tp,V.items.top);
       const a = fr.geoBox(), b = tp.geoBox(), fix={fixed:true};
@@ -244,13 +273,13 @@
       const tight = width(a)>680;
       const motorY = axis + motor.d30*k/2;
       assign(fr,part('motor'),a.x1+35,motorY+14,/^Электродвигатель/,'l');
-      assign(fr,part('coupling'),f+26,a.y2-13,/^Муфта/);
+      assign(fr,part('coupling'),f+26,C.opts.cutFmt && k<0.2?a.y2+6:a.y2-13,/^Муфта/);
       assign(fr,part('red'),mr-14,a.y2-13,/^Редуктор/);
       // Оставляем место под полку и цифру справа от гайки ближайшей лапы.
       const nutEdge = -(F.motHoles[0].fx - F.motorBolt.washerD / 2) * k;
       assign(fr,part('frame'),Math.max(f-50,nutEdge+12),y0-16,/^Рама/,'l');
       const star = part('sprocket');
-      if (star) assign(fr,star,star.pt[0]+22,star.pt[1]-7,/^Звёздочка/);
+      if (star) assign(fr,star,star.pt[0]+22,C.opts.cutFmt ? a.y1-13:star.pt[1]-7,/^Звёздочка/);
       const dx = a.x1-11;
       fr.dimV(ml,0,ml,y0,ml-11,nf(F.hc),fix);
       fr.dimV(ml,y0,a.x1,axis,tight?ml-22:dx,nf(V.axZ+F.hc,1),fix);
@@ -267,8 +296,16 @@
       for(let i=1;i<xs.length-1;i++) tp.dimH(xs[i-1],yL,xs[i],yL,44-yPlan,nf((xs[i]-xs[i-1])/k,1),fix);
       tp.dimH(ml,b.y1,xOut,0,25-yPlan,nf((xOut-ml)/k,1),fix);
       const r = F.dF*k/Math.sqrt(8);
-      tp.leader(xs[1]+r,yL+r,xs[1]+25,yL+26,'⌀'+F.dF,F.floor.length+' отв.',{side:'r'});
+      const leader=dx=>tp.leader(xs[1]+Math.sign(dx)*r,yL+r,xs[1]+dx,yL+26,
+        '⌀'+F.dF,F.floor.length+' отв.',{side:dx>0?'r':'l'});
+      if (C.opts.cutFmt) tp.attempt([25,16,6,-6,-16,-25].map(dx=>()=>leader(dx)));
+      else leader(25);
       assign(tp,{pt:[xL,yL]},xL+24,b.y1+7,/^Болт фундаментный/);
+      if (C.opts.cutFmt) {
+        const placed=drivePair(fr,tp,{tech,req},(page,offsets)=>onPlace?.(page,V,k,offsets),false);
+        if (!placed) continue;
+        return {sh:placed,scale:C.scaleText(k),fmt,landscape:placed.landscape};
+      }
       paste(sh,fr,x,yFront);
       paste(sh,tp,x,yPlan);
       onPlace?.(sh,V,k,[{dx:x,dy:yFront},{dx:x,dy:yPlan}]);
@@ -282,7 +319,7 @@
   // Общий вид и эскиз приводов с цепной передачей. Привязка по x общая.
   // Штамп иногда помещается под рамой рядом с барабаном даже тогда,
   // когда прямоугольник, охватывающий весь вид, пересекает штамп.
-  function drivePair(fr, tp, notes, onPlace) {
+  function drivePair(fr, tp, notes, onPlace, compactBand=true) {
     const a=fr.bbox(), b=tp.bbox();
     const x1=Math.min(a.x1,b.x1), x2=Math.max(a.x2,b.x2);
     if (x2-x1>808 || height(a)+height(b)>819) return null;
@@ -314,15 +351,16 @@
     let sep=tp.geoBox().y2-fr.geoBox().y1+14;
     for(let i=l;i<=r;i++) if(A.low[i]!=null && B.high[i]!=null) sep=Math.max(sep,B.high[i]-A.low[i]+6);
     for(const land of [true,false]){
-      const sh=new C.Sheet('A1',land),f=sh.frame, rev=sh.reserved();
+      const sh=new C.Sheet(C.opts.cutFmt || 'A1',land),f=sh.frame, rev=sh.reserved();
       const minX=f.x1+4-l, maxX=f.x2-4-r;
       if(minX>maxX || A.box.y2-B.box.y1+sep > f.y2-f.y1-8) continue;
       // Текст либо в двух колонках рядом со штампом, либо над ним.
-      for(const band of [true,false]){
-        const info=new C.Sheet('A1',land);
+      for(const band of (C.opts.cutFmt?[false]:[true,false])){
+        const info=new C.Sheet(sh.fmt,land);
         const h=band && land ? 5 : 3.5;
         const note=(x,y,w,items,title)=>info.notes(x,y,w,items,{title,h});
-        if(band){
+        if(sh.fmt==='A3' && compactBand) info.compactNotes(notes);
+        else if(band){
           const x=land?240:162;
           note(31,15,x-43,notes.tech,'Техническая характеристика');
           note(x,15,sh.stamp.x1-x-10,notes.req,'Технические требования');

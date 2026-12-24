@@ -976,7 +976,7 @@
     const req = ['1. *Размеры для справок.', `2. Смещение осей валов электродвигателя и редуктора не более ${R.cp && R.cp.c ? nf(R.cp.c.dr, 1) : '0,3'} мм, перекос — не более ${R.cp && R.cp.c ? R.cp.c.da : '1°'}.`,
       ...(R.chn ? [`3. Звёздочки цепной передачи установить в одной плоскости; отклонение — не более 0,2 мм на 100 мм межосевого расстояния. Стрела провисания цепи ${nf(0.02 * R.chn.a, 0)} мм.`] : []),
       `${R.chn ? 4 : 3}. Ограждения муфты${R.chn ? ' и цепной передачи' : ''} условно не показаны.`, `${R.chn ? 5 : 4}. Раму крепить к полу фундаментными болтами М${F.dF === 18 ? 16 : 20}.`];
-    const fmt = 'A1';
+    const fmt = C.opts.cutFmt || 'A1';
     const VO = (meta.id === 'obshiy_vid' && C.opts.views && C.opts.views.vo) || { top: true };
     const pair = VO.top !== false && !['left','right','bottom','back'].some(key => VO[key]);
     // Для барабана главный вид смотрит вдоль выходного вала. Так обе
@@ -1021,7 +1021,7 @@
         if (list.length) root.DRWASM.positions(V.res[vw].sh, list);
       });
       if (build.post) build.post(V, k);
-      if (pair) {
+      if (pair && (!C.opts.cutFmt || fmt==='A3' && R.task===6)) {
         const sh = root.DRWA1.drivePair(fr,tp,{tech,req},meta.id==='obshiy_vid'
           ? (sheet,placed)=>driveCuts(sheet,V,k,placed,build.layout) : null);
         if (!sh) continue;
@@ -1107,7 +1107,9 @@
         tp.dimH(xs[0] * k, TY(yB) * k, xs[xs.length - 1] * k, TY(yB) * k, Math.min(b.y1, (TY(yB) - F.bc / 2) * k) - 12, nf(xs[xs.length - 1] - xs[0]));
         tp.dimV(xs[xs.length - 1] * k, TY(F.yL) * k, xs[xs.length - 1] * k, TY(F.yR) * k, b.x2 + 12, nf(F.yR - F.yL));
         const h = fl[0];
-        tp.attempt([[-14, 14], [-14, -14], [14, -14]].map(([dx, dy]) => () => tp.leader(h.fx * k + Math.sign(dx) * F.dF / 2 * k * 0.7, TY(h.fy) * k + Math.sign(dy) * F.dF / 2 * k * 0.7, h.fx * k + dx, TY(h.fy) * k + dy, `⌀${F.dF}`, `${F.floor.length} отв.`, { side: dx > 0 ? 'r' : 'l' })));
+        const offsets=[[-14, 14], [-14, -14], [14, -14]];
+        if (C.opts.cutFmt) offsets.push([14,14],[9,9],[-9,9],[9,-9],[-9,-9]);
+        tp.attempt(offsets.map(([dx, dy]) => () => tp.leader(h.fx * k + Math.sign(dx) * F.dF / 2 * k * 0.7, TY(h.fy) * k + Math.sign(dy) * F.dF / 2 * k * 0.7, h.fx * k + dx, TY(h.fy) * k + dy, `⌀${F.dF}`, `${F.floor.length} отв.`, { side: dx > 0 ? 'r' : 'l' })));
       }
       // вид слева/справа — габарит по ширине, только если его нет на виде сверху (размер не повторяется, ГОСТ 2.307)
       if (!tp) ['left', 'right'].forEach(vw => { if (!V.res[vw]) return; const sd = V.res[vw].sh, b = sd.geoBox(); sd.dimH(b.x1, b.y1, b.x2, b.y1, b.y1 - 14, nf((b.x2 - b.x1) / k) + '*'); });
