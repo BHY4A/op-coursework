@@ -88,11 +88,9 @@
       // ось колеса проходит через вершину конуса шестерни; колесо ставится центром ступицы (по профилю рабочего чертежа) на ступень вала II
       const d1r = gC.d1deg * Math.PI / 180, zI = 0;
       const xII = sI[0].l - gC.Re * Math.cos(d1r);
-      const xcHub = (() => {
-        try { const W = root.DRAWINGS.wheelProfile({ de: gC.de2, dae: gC.dae2, b: gC.b, Re: gC.Re, delta: gC.d2deg, mte: gC.mte, dbore: dims.d2p, dst: wC.dst, lst: wC.lst, key: keyDim(keyOf(R, 'wheelC')) }, 'bevel'); return (W.x0 + W.x1) / 2; }
-        catch (e) { return gC.Rm * Math.cos(gC.d2deg * Math.PI / 180); }
-      })();
-      const zC = zI - xcHub;
+      // Колесо над осью входного вала. Его локальная +X направлена к вершине
+      // конуса (вниз), а +Y совпадает с направлением шпоночного паза вала II.
+      const zC = zI + L.xcHub, axisC = [0, 0, -1, 0, 1, 0];
       const xpII = midOf(sII, s => /коническ/.test(s.name)), xgII = midOf(sII, s => s.gear), xwIII = midOf(sIII, s => /ступиц/.test(s.name));
       const pk = box(gT.aw + gT.da2 / 2 + gC.de2 / 2 + 60, Math.max(gT.da2, gC.de2) + 40, sumL(sII) + 30, [], 'y');
       const pI = add('val_shesternya', 'Вал-шестерня коническая', 'shaft', { segs: sI }), pII = add('val_II', 'Вал-шестерня цилиндрическая', 'shaft', { segs: sII }), pIII = add('val_III', 'Вал тихоходный', 'shaft', { segs: sIII });
@@ -100,7 +98,7 @@
       const pT = add('koleso_cil', 'Колесо зубчатое', 'wheel', wheelGeom({ da: gT.da2, df: gT.df2, d: gT.d2, b: gT.b2, z: gT.z2, m: gT.m, dbore: dims.d3ppp, dst: wT.dst, lst: wT.lst, e: wT.e, d0: wT.d0, key: keyDim(kT) }), 'Сталь 40 ГОСТ 1050-2013');
       // тихоходный вал — по другую сторону от промежуточного, чем вал-шестерня (иначе оси I и III пересекаются)
       asm.push({ file: pk.file, pos: [xII - gT.aw / 2, 0, zC - xpII + sumL(sII) / 2], axes: AX_X });
-      asm.push({ file: pI.file, pos: [0, 0, zI], axes: AX_X }, { file: pII.file, pos: [xII, 0, zC - xpII], axes: AX_Z }, { file: pC.file, pos: [xII, 0, zC], axes: AX_Z });
+      asm.push({ file: pI.file, pos: [0, 0, zI], axes: AX_X }, { file: pII.file, pos: [xII, 0, zC - xpII], axes: AX_Z }, { file: pC.file, pos: [xII, 0, zC], axes: axisC });
       asm.push({ file: pIII.file, pos: [xII - gT.aw, 0, zC - xpII + xgII - xwIII], axes: AX_Z }, { file: pT.file, pos: [xII - gT.aw, 0, zC - xpII + xgII], axes: AX_Z });
       [pI, pII, pIII].forEach((p, i) => dShaft(p, [sI, sII, sIII][i]));
       dWheel(pT, gearTable(gT.m, gT.z2, gT.d2));
@@ -490,7 +488,11 @@
     // шестерни должен попадать в середину впадины колеса.
     for (const pd of M.parts) {
       if (pd.kind === 'wheel') pd.geom.phase = (pd.id === 'koleso_cil' ? -Math.PI/2 : Math.PI) + Math.PI/pd.geom.z;
+      // Зуб верхнего конического зацепления и ответная впадина со стороны +Z
+      // в локальных координатах обеих деталей, без поворота шпоночных пазов.
+      if (R.task === 1 && pd.kind === 'bevel') pd.geom.phase = Math.PI/2 + Math.PI/pd.geom.z;
       for (const s of pd.geom.segs || []) {
+        if (R.task === 1 && s.gear?.kind === 'bevel') s.gear.phase = Math.PI/2;
         if (s.gear?.kind === 'spur') s.gear.phase = R.task === 1 ? Math.PI/2 : 0;
       }
       if (R.task === 1 && pd.id === 'val_III') {

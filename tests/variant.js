@@ -149,6 +149,30 @@ try {
   if (P.task === 1) {
     const geo = ctx.M3D.housing3d(R, P, T).geo;
     if (geo.S.cavs.length !== 1) fail('корпус задания 1 должен иметь общую коробчатую полость');
+    const [input, intermediate, output] = geo.S.inPlane;
+    const cone = geo.S.wheelsIn.find(w => w.kind === 'bevel');
+    const wheel = geo.S.wheelsIn.find(w => w.kind === 'wheel');
+    const level = input.o[1], sketch = ctx.DRWSKETCH.layout(R).stages;
+    if (!(cone.bb.y1 > level && cone.ax[1] === -1 && wheel.bb.y2 < level &&
+          sketch[0].bodies[1].c[2] > 0 && sketch[1].bodies.every(b => b.c[2] < 0))) {
+      fail('задание 1: коническое колесо должно быть над осью входа, цилиндрическая пара — под ней');
+    }
+    // Участки валов округляются до 0,1 мм. Сверяем опоры по внутренним
+    // торцам, поскольку ширина подшипников на валах II и III различна.
+    const near = (a, b) => Math.abs(a - b) <= 0.11;
+    const center = b => (b.lo + b.hi) / 2;
+    for (const shaft of [intermediate, output]) {
+      if (!near(shaft.inner[0].hi, geo.S.cav.y1) || !near(shaft.inner[1].lo, geo.S.cav.y2)) {
+        fail('задание 1: опоры валов II и III должны стоять в основании и крышке корпуса');
+      }
+    }
+    const span = s => center(s.inner[1]) - center(s.inner[0]);
+    if (!near(span(intermediate) - 2 * R.L.ap2, R.B2.l) || !near(span(output), R.B3.l) ||
+        !near(center(output.inner[1]) - wheel.pos[1], R.L.a3) ||
+        !near(wheel.pos[1] - center(output.inner[0]), R.L.b3)) {
+      fail('задание 1: расстояния до опор на сборке не совпадают с расчётом валов');
+    }
+    if (!geo.plugAt) fail('задание 1: нет места под сливную пробку');
     const h = geo.hatch, bosses = geo.S.bosses.filter(b => b.c === 1 && b.face > b.wallIn);
     if (h) {
       for (const b of bosses) {

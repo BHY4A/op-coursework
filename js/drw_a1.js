@@ -146,6 +146,8 @@
         for (const d of [15,-15,28,-28,40,-40,52,-52]) at(x0-66,y+d,'l');
       }
       if (it.kind === 'seal' && x < 0) for (const d of [-27,-18,-10,12,24]) at(x+d,yB,'l');
+      // Не ставим полку манжеты в строку с длиной выходного конца.
+      if (compact && it.kind === 'seal' && x > x3) for (const d of [22,30,40]) at(x+d,y0-7,'r');
       if (it.kind === 'seal' && x > 0) for (const d of [24,36,49,60,-32,-48]) at(x+d,yB,d>0?'r':'l');
       if (it.kind === 'key' && x > x3) for (const d of [23,37,48,58,68]) at(x+d,yT,'r');
       if(isTip) for(const d of [14,22,32,-32,-46]) at(x+d, y0-9,'r');
@@ -160,7 +162,7 @@
       if (x > x3-30) for(const dy of [7,-7,14,-14,23,-23,34,-34]) at(x1+15,y+dy,'r');
       sh.attempt(choices);
     });
-    const xr = sh.bbox().x2 + 12, yTop = sh.bbox().y2 + 11;
+    const xr = sh.bbox().x2 + 12, yTop = sh.bbox().y2 + (k === 1 ? 9 : 11);
     const capY = x => Math.max(...sh.p.filter(q=>q.t==='L' && q.s===1 && q.g===undefined &&
       Math.abs(q.a[1]-q.a[3])<0.01 && (q.a[0]-x)*(q.a[2]-x)<0).map(q=>q.a[1]));
     sh.dimH(x0,input.segs.at(-1).r*k,x2,capY(x2),yTop,nf((x2-x0)/k,1),fix);

@@ -234,5 +234,12 @@
     return { zv1, zv2, ea, Ze, KH, sH, over, YF1, YF2, KF, sF, lim };
   }
 
-  root.GEAR = { allowGear, cylStage, cylForces, cylCheck, conical, conForces, conCheck, khb, kfb, yf, precisionCyl };
+  // Координаты вдоль оси от общей вершины конусов. В среднем сечении
+  // зубьев приложена нагрузка, по середине диска центрируется ступица.
+  function bevelRim(Re, b, delta, mte) {
+    const hf = 1.2 * mte, sR = 2.5 * mte + 3;
+    const pitch = (Re - b / 2) * Math.cos(delta);
+    return { hf, sR, pitch, hub: pitch + (hf + sR) * Math.sin(delta) };
+  }
+  root.GEAR = { allowGear, cylStage, cylForces, cylCheck, conical, conForces, conCheck, bevelRim, khb, kfb, yf, precisionCyl };
 })(typeof window !== 'undefined' ? window : globalThis);

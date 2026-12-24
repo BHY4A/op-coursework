@@ -234,7 +234,10 @@
       const W = 7 + fr.cells.slice(1).reduce((a, c) => a + tw(c, 3.5) + 3, 0);
       const opts = [];
       // ряд рамок над всеми обозначениями; если оттуда линия-выноска что-то пересекает — рамка ниже, ближе к поверхности
-      const fys = [0, 9, 18, 27, 36].map(dy => yband + dy);
+      // На валу II задания 1 допуск торца у правой опоры соседствует с биением
+      // ступицы. Для рамки КОМПАС высотой 10 мм оставляем ещё 2 мм между рядами.
+      const upperRow = info.task === 1 && fr.face === 'L' && segs.some(q => q.gear?.kind === 'spur');
+      const fys = (upperRow ? [12, 0, 24, 36] : [0, 9, 18, 27, 36]).map(dy => yband + dy);
       for (let fy = Y(fr.fr || s.r) + 6; fy < yband - 2; fy += 4) fys.push(fy);
       for (const fy of fys) {
         if (fr.face) {
@@ -589,12 +592,13 @@
     const cb = chamf(g.dbore), ch = 1.6;
     if (kind === 'bevel') {
       const dl = g.delta * D2R, ux = Math.cos(dl), uy = Math.sin(dl), nx = -uy, ny = ux;
-      const Re = g.Re, b = g.b, ha = g.mte, hf = 1.2 * g.mte, sR = 2.5 * g.mte + 3;
+      const Re = g.Re, b = g.b, ha = g.mte;
+      const { hf, sR, hub: xc } = root.GEAR.bevelRim(Re, b, dl, ha);
       const Pe = [Re * ux, Re * uy], Pi = [(Re - b) * ux, (Re - b) * uy], q = (Re - b) / Re;
       const Te = [Pe[0] + ha * nx, Pe[1] + ha * ny], Ti = [Pi[0] + ha * q * nx, Pi[1] + ha * q * ny];
       const Be = [Pe[0] - (hf + sR) * nx, Pe[1] - (hf + sR) * ny], Bi = [Pi[0] - (hf + sR) * nx, Pi[1] - (hf + sR) * ny];
       // зубчатый венец: ось X — от вершины конуса; диск — от точки Bi до Be по X
-      const xF = Bi[0], xB = Be[0], xc = (xF + xB) / 2;
+      const xF = Bi[0], xB = Be[0];
       let h0 = xc - hl, h1 = xc + hl;
       if (h0 > xF) h0 = xF; if (h1 < xB) h1 = xB;
       const yLow = Math.min(Bi[1], Be[1]);

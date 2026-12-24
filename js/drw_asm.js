@@ -973,7 +973,15 @@
     }
     if (L && L.kind === 'dip' && o.lantern !== false && !front(L.top, 15)) {
       const P = solidRev(L.top, L.up, [[0, L.boss, 15], [L.boss, L.boss + 3, 10], [L.boss + 3, L.boss + 15, 5], [L.boss + 15, L.boss + 22, 11]]);
-      if (P) { const a = P(0, -3), b = P(-L.len, -3), c = P(-L.len, 3), d = P(0, 3); sh.line(a[0], a[1], b[0], b[1], 1).line(b[0], b[1], c[0], c[1], 1).line(c[0], c[1], d[0], d[1], 1); items.push({ kind: 'dipstick', pt: P(L.boss + 18, 0) }); }
+      if (P) {
+        // На продольном разрезе вертикального редуктора щуп за плоскостью
+        // разреза закрыт колёсами. Наружная головка остаётся видимой.
+        if (!o.vertical || Math.abs(dot(L.top, N) - o.cut) <= 3) {
+          const a = P(0, -3), b = P(-L.len, -3), c = P(-L.len, 3), d = P(0, 3);
+          sh.line(a[0], a[1], b[0], b[1], 1).line(b[0], b[1], c[0], c[1], 1).line(c[0], c[1], d[0], d[1], 1);
+        }
+        items.push({ kind: 'dipstick', pt: P(L.boss + 18, 0) });
+      }
       else items.push({ kind: 'dipstick', pt: [X(L.top) + 8 * k, Y(L.top)] });
     }
     mark(sh, lampStart, 'dipstick');
@@ -1415,7 +1423,7 @@
       const Nm = cr(V.main.u, V.main.v);
       const S = mainSec(k1, S => {
         const cutM = A.shafts.length ? dot(A.shafts[0].pos, Nm) : 0;
-        accessories(S.sh, k1, F0, V.main.u, V.main.v, S.items, { cut: cutM });
+        accessories(S.sh, k1, F0, V.main.u, V.main.v, S.items, { cut: cutM, vertical: R.task === 1 });
         if (!geo) extraFasteners(S.sh, k1, MF, V.main.u, V.main.v, S.items, { cut: cutM, draw: R.task === 3 });
         // посадки — до позиций: у выносок позиций вариантов больше, они обходят размеры
         sectionDims(S, R, R.task, k1, 'fits');

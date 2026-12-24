@@ -522,17 +522,33 @@
     const cI = Math.round(2.5 * a1) - 2 * ap1;                           // пролёт между точками реакций
     const lI = Math.max(cI, 60);
     const cC1 = b1.T / 2 + H.del + s11.h + 10 + lcp / 2 + ap1;           // консоль до середины полумуфты от точки реакции B
-    // промежуточный вал: A — шестерня z1(цил) — коническое колесо — D
-    const a2 = b2.T / 2 + y + gT.b1 / 2 - ap2, b2s = gT.b1 / 2 + y + wC.lst / 2, c2 = wC.lst / 2 + y + b2.T / 2 - ap2, lII = a2 + b2s + c2;
-    // тихоходный: A — колесо — C (симметрично)
-    const a3 = b3.B / 2 + y + wT.lst / 2, lIII = 2 * a3;
-    const L = { y, y1, y1b, a1, lI, cC1, a2, b2: b2s, c2, lII, a3, b3: a3, lIII, lcp, l3, ap1, ap2 };
+    // Ось I — нулевой уровень. Коническое колесо сверху, цилиндрическая
+    // пара снизу. Межступенчатый бурт оставляет зазор до оси ввода даже
+    // при более длинной ступице цилиндрического колеса.
+    const { pitch, hub: xcHub } = G.bevelRim(gC.Re, gC.b, gC.d2deg * D2R, gC.mte);
+    const halfT = Math.max(gT.b1, wT.lst) / 2;
+    // Разъём проходит под фланцем входного стакана. Ниже фланца
+    // оставляем место для сливной пробки и крепежа над опорной лапой.
+    const splitDepth = Math.ceil(b1.D / 2 + 2.1 * H.dks + 6 + 1);
+    const baseRoom = Math.max(2 * H.dpr, (H.p || 18) - H.del + 3 * H.d3);
+    const minDrop = Math.max(halfT + y, splitDepth + H.s + baseRoom - halfT - y);
+    const between = Math.max(y, Math.ceil(xcHub + minDrop - (wC.lst + gT.b1) / 2));
+    const drop = wC.lst / 2 + between + gT.b1 / 2 - xcHub;
+    // Внутренние торцы верхних опор II и III лежат в плоскости крышки,
+    // нижних — в плоскости основания. Расстояния считаем от оси зацепления.
+    const above = drop + xcHub + wC.lst / 2 + y, below = halfT + y;
+    // Вал II снизу вверх. Нагрузка приложена в среднем сечении зубьев.
+    const a2 = below + b2.T / 2 - ap2, b2s = drop + pitch;
+    const c2 = above - b2s + b2.T / 2 - ap2, lII = a2 + b2s + c2;
+    // Вал III от глухой верхней опоры A к выходному концу под звёздочку.
+    const a3 = above + b3.B / 2, b3s = below + b3.B / 2, lIII = a3 + b3s;
+    const L = { y, y1, y1b, a1, lI, cC1, a2, b2: b2s, c2, lII, a3, b3: b3s, lIII, lcp, l3, ap1, ap2, xcHub, drop };
     rep.p(`По эскизной компоновке (рисунок {fig:layout}) определены расчётные расстояния (с учётом смещения точек приложения реакций конических подшипников <i>a</i><sub>p</sub> = <i>T</i>/2 + (<i>d</i> + <i>D</i>)<i>e</i>/6 относительно торцов): консольная коническая шестерня вынесена от опоры A на <i>a</i><sub>1</sub> = ${fnum(a1)} мм, расстояние между опорами быстроходного вала принимается <i>c</i><sub>1</sub> ≈ 2,5<i>a</i><sub>1</sub> = ${fnum(lI)} мм для достаточной жёсткости консольного узла.`);
     rep.fig('layout', 'Эскизная компоновка коническо-цилиндрического редуктора', null, { kind: 'layout' });
     rep.table('Расстояния, снятые с эскизной компоновки, мм', ['Обозначение', 'Описание', 'Значение'], [
       ['a₁', 'от середины венца конической шестерни до опоры A', fnum(a1)], ['c₁', 'между опорами A и B быстроходного вала', fnum(lI)],
-      ['a₂', 'от опоры A промежуточного вала до цилиндрической шестерни', fnum(a2)], ['b₂', 'между шестерней и коническим колесом', fnum(b2s)], ['c₂', 'от конического колеса до опоры D', fnum(c2)],
-      ['a₃', 'от опоры A тихоходного вала до колеса', fnum(a3)], ['b₃', 'от колеса до опоры C', fnum(a3)]]);
+      ['a₂', 'от нижней опоры A промежуточного вала до цилиндрической шестерни', fnum(a2)], ['b₂', 'между средними сечениями венцов двух ступеней', fnum(b2s)], ['c₂', 'от среднего сечения конического венца до верхней опоры B', fnum(c2)],
+      ['a₃', 'от верхней опоры A тихоходного вала до колеса', fnum(a3)], ['b₃', 'от колеса до нижней опоры B', fnum(b3s)]]);
     Object.assign(R, { H, L, b1, b2, b3, wC, wT });
     R.dims = { dB1, s11, d12, d13, d14, d15, d2, d2p, d2pp, dB3, s3, d3pp, d3ppp, dbur3, lcp, l3 };
     // 1.10 проверка валов
@@ -540,8 +556,8 @@
     rep.h('1.10', 'Проверка прочности валов');
     const sb = M.steelSb('45', 90).sb;
     rep.h('1.10.1', 'Быстроходный вал', 3);
-    const loadsI = [{ id: 'C', x: -a1, Fx: -fC.Ft, Fy: fC.Fr1, Cy: -fC.Fa1 * gC.dm1 / 2 }];
-    const termsI = [{ pl: 'x', F: 'F_{t1}', Fm: fC.Ft, x: -a1, a: 'a_{1}', b: '(a_{1}+c_{1})' }, { pl: 'y', F: 'F_{r1}', Fm: fC.Fr1, dir: -1, x: -a1, a: 'a_{1}', b: '(a_{1}+c_{1})' }, { pl: 'y', C: 'F_{a1}\\cdot 0{,}5\\cdot d_{m1}', Cv: -fC.Fa1 * gC.dm1 / 2 }];
+    const loadsI = [{ id: 'C', x: -a1, Fx: -fC.Ft, Fy: -fC.Fr1, Cy: -fC.Fa1 * gC.dm1 / 2 }];
+    const termsI = [{ pl: 'x', F: 'F_{t1}', Fm: fC.Ft, x: -a1, a: 'a_{1}', b: '(a_{1}+c_{1})' }, { pl: 'y', F: 'F_{r1}', Fm: fC.Fr1, x: -a1, a: 'a_{1}', b: '(a_{1}+c_{1})' }, { pl: 'y', C: 'F_{a1}\\cdot 0{,}5\\cdot d_{m1}', Cv: -fC.Fa1 * gC.dm1 / 2 }];
     if (O.Fm1) { const Fm = TC.FmGost(T1B, false); loadsI.push({ id: 'D', x: lI + cC1, Fx: -Fm }); termsI.push({ pl: 'x', F: 'F_{м}', Fm, x: lI + cC1, a: '(c_{1}+l_{м})', b: 'l_{м}' }); }
     const sh1 = shaftBlock(rep, { l: lI, lsym: 'c_{1}', T: T1B, sb, O, fig: 'shaft1', figTitle: 'Расчётная схема и эпюры моментов быстроходного вала',
       intro: `Расчётная схема — балка на опорах A и B (<i>c</i><sub>1</sub> = ${fnum(lI)} мм) с консольной конической шестерней (<i>a</i><sub>1</sub> = ${fnum(a1)} мм). Нагрузки: <i>F</i><sub>t1</sub> = ${fnum(fC.Ft)} Н, <i>F</i><sub>r1</sub> = ${fnum(fC.Fr1)} Н, <i>F</i><sub>a1</sub> = ${fnum(fC.Fa1)} Н (пара сил <i>F</i><sub>a1</sub>·0,5<i>d</i><sub>m1</sub>), крутящий момент <i>T</i><sub>1Б</sub> = ${fnum(T1B)} Н·м.`,
@@ -550,18 +566,18 @@
     rep.h('1.10.2', 'Промежуточный вал', 3);
     const sh2 = shaftBlock(rep, { l: lII, lsym: 'l_{общ}', T: T1T, sb, O, fig: 'shaft2', figTitle: 'Расчётная схема и эпюры моментов промежуточного вала',
       intro: `Расчётные расстояния: <i>a</i><sub>2</sub> = ${fnum(a2)} мм, <i>b</i><sub>2</sub> = ${fnum(b2s)} мм, <i>c</i><sub>2</sub> = ${fnum(c2)} мм, <i>l</i><sub>общ</sub> = ${fnum(lII)} мм. Нагрузки от конического колеса: <i>F</i><sub>t12</sub> = ${fnum(fC.Ft)} Н, <i>F</i><sub>r12</sub> = <i>F</i><sub>a1</sub> = ${fnum(fC.Fa1)} Н, <i>F</i><sub>a12</sub> = <i>F</i><sub>r1</sub> = ${fnum(fC.Fr1)} Н; от цилиндрической шестерни: <i>F</i><sub>t2</sub> = ${fnum(fT.Ft)} Н, <i>F</i><sub>r2</sub> = ${fnum(fT.Fr)} Н.`,
-      loads: [{ id: 'B', x: a2, Fx: -fT.Ft, Fy: fT.Fr }, { id: 'C', x: a2 + b2s, Fx: -fC.Ft, Fy: -fC.Fa1, Cy: fC.Fr1 * gC.dm2 / 2 }],
+      loads: [{ id: 'C', x: a2, Fx: -fT.Ft, Fy: fT.Fr }, { id: 'D', x: a2 + b2s, Fx: -fC.Ft, Fy: -fC.Fa1, Cy: -fC.Fr1 * gC.dm2 / 2 }],
       terms: [{ pl: 'x', F: 'F_{t2}', Fm: fT.Ft, x: a2, a: 'a_{2}', b: '(b_{2}+c_{2})' }, { pl: 'x', F: 'F_{t12}', Fm: fC.Ft, x: a2 + b2s, a: '(a_{2}+b_{2})', b: 'c_{2}' },
-        { pl: 'y', F: 'F_{r2}', Fm: fT.Fr, dir: -1, x: a2, a: 'a_{2}', b: '(b_{2}+c_{2})' }, { pl: 'y', F: 'F_{r12}', Fm: fC.Fa1, x: a2 + b2s, a: '(a_{2}+b_{2})', b: 'c_{2}' }, { pl: 'y', C: 'F_{a12}\\cdot 0{,}5\\cdot d_{m2}', Cv: fC.Fr1 * gC.dm2 / 2 }],
-      secs: [{ id: 'C', x: a2 + b2s, title: 'Сечение C — под коническим колесом (шпоночный паз)', d: d2p, T: T1T, Tsym: 'T_{1Т}', kind: 'key', key: M.key(d2p) }, { id: 'B', x: a2, title: 'Сечение B — под цилиндрической шестерней', d: gT.df1, T: T1T, Tsym: 'T_{1Т}', kind: 'press' }] });
+        { pl: 'y', F: 'F_{r2}', Fm: fT.Fr, dir: -1, x: a2, a: 'a_{2}', b: '(b_{2}+c_{2})' }, { pl: 'y', F: 'F_{r12}', Fm: fC.Fa1, x: a2 + b2s, a: '(a_{2}+b_{2})', b: 'c_{2}' }, { pl: 'y', C: 'F_{a12}\\cdot 0{,}5\\cdot d_{m2}', Cv: -fC.Fr1 * gC.dm2 / 2 }],
+      secs: [{ id: 'D', x: a2 + b2s, title: 'Сечение D — под коническим колесом (шпоночный паз)', d: d2p, T: T1T, Tsym: 'T_{1Т}', kind: 'key', key: M.key(d2p) }, { id: 'C', x: a2, title: 'Сечение C — под цилиндрической шестерней', d: gT.df1, T: T1T, Tsym: 'T_{1Т}', kind: 'press' }] });
     rep.h('1.10.3', 'Тихоходный вал', 3);
     const sh3 = shaftBlock(rep, { l: lIII, lsym: 'l_{общ}', T: T2T, sb: M.steelSb('45', dbur3).sb, O, fig: 'shaft3', figTitle: 'Расчётная схема и эпюры моментов тихоходного вала',
-      intro: `Вал — двухопорная балка (опоры A и C) с цилиндрическим колесом посередине: <i>a</i><sub>3</sub> = <i>b</i><sub>3</sub> = ${fnum(a3)} мм. Нагрузки: <i>F</i><sub>t22</sub> = ${fnum(fT.Ft)} Н, <i>F</i><sub>r22</sub> = ${fnum(fT.Fr)} Н, крутящий момент <i>T</i><sub>2Т</sub> = ${fnum(T2T)} Н·м.`,
-      loads: [{ id: 'B', x: a3, Fx: -fT.Ft, Fy: -fT.Fr }],
+      intro: `Цилиндрическое колесо установлено между верхней опорой A и нижней опорой B. Плечи до середины колеса составляют <i>a</i><sub>3</sub> = ${fnum(a3)} мм и <i>b</i><sub>3</sub> = ${fnum(b3s)} мм. Пролёт между опорами равен ${fnum(lIII)} мм. Нагрузки: <i>F</i><sub>t22</sub> = ${fnum(fT.Ft)} Н, <i>F</i><sub>r22</sub> = ${fnum(fT.Fr)} Н, крутящий момент <i>T</i><sub>2Т</sub> = ${fnum(T2T)} Н·м.`,
+      loads: [{ id: 'C', x: a3, Fx: -fT.Ft, Fy: -fT.Fr }],
       terms: [{ pl: 'x', F: 'F_{t22}', Fm: fT.Ft, x: a3, a: 'a_{3}', b: 'b_{3}' }, { pl: 'y', F: 'F_{r22}', Fm: fT.Fr, x: a3, a: 'a_{3}', b: 'b_{3}' }],
-      secs: [{ id: 'B', x: a3, title: 'Сечение B — под цилиндрическим колесом (шпоночный паз)', d: d3ppp, T: T2T, Tsym: 'T_{2Т}', kind: 'key', key: M.key(d3ppp) }] });
+      secs: [{ id: 'C', x: a3, title: 'Сечение C — под цилиндрическим колесом (шпоночный паз)', d: d3ppp, T: T2T, Tsym: 'T_{2Т}', kind: 'key', key: M.key(d3ppp) }] });
     Object.assign(R, { B1: sh1.B, B2: sh2.B, B3: sh3.B, ch1: sh1.ch, ch2: sh2.ch, ch3: sh3.ch });
-    R.beams = { shaft1: { B: sh1.B, names: { C: 'шестерня' }, T: T1B, Tx: [-a1, lI] }, shaft2: { B: sh2.B, names: { B: 'шестерня', C: 'колесо' }, T: T1T, Tx: [a2, a2 + b2s] }, shaft3: { B: sh3.B, names: { B: 'колесо' }, T: T2T, Tx: [a3, lIII] } };
+    R.beams = { shaft1: { B: sh1.B, names: { C: 'шестерня' }, T: T1B, Tx: [-a1, lI] }, shaft2: { B: sh2.B, names: { C: 'шестерня', D: 'колесо' }, T: T1T, Tx: [a2, a2 + b2s] }, shaft3: { B: sh3.B, names: { C: 'колесо' }, T: T2T, Tx: [a3, lIII] } };
     // 1.11 шпонки
     rep = sec('s111', 'check', 'Шпоночные соединения');
     rep.h('1.11', 'Подбор и проверочный расчёт шпоночных соединений');
@@ -585,9 +601,9 @@
             return [{ d: dn, l: ln, name: 'проточка за шестернёй' }, { d: d15, l: Math.max(2, lA - ln), name: 'участок вала' }];
           })(), { d: d14, l: b1.T, name: 'подшипник A' }, { d: d15, l: Math.max(10, lI + 2 * ap1 - b1.T), name: 'распорный участок' },
           { d: d14, l: b1.T, name: 'подшипник B' }, { d: d13, l: 4, name: 'под шайбу' }, { d: d12, l: 10, name: `резьба М${d12}×1,5`, thread: true }, { d: s11.d, l: sl1, name: 'под манжету' }, { d: dB1, l: lcp, name: 'выходной конец (муфта)', key: 'coupling1' }],
-        II: [{ d: d2, l: b2.T, name: 'подшипник A' }, { d: d2pp, l: Math.max(5, y), name: 'бурт' }, { d: gT.da1, l: gT.b1, name: 'цилиндрическая шестерня', gear: { kind: 'spur', da: gT.da1, df: gT.df1, d: gT.d1, m: gT.m, z: gT.z1 } },
-          { d: d2pp, l: y, name: 'бурт' }, { d: d2p, l: wC.lst, name: 'под ступицу конического колеса', key: 'wheelC' }, { d: d2, l: y + b2.T, name: 'втулка + подшипник D' }],
-        III: [{ d: d3pp, l: b3.B, name: 'подшипник A' }, { d: dbur3, l: y, name: 'бурт' }, { d: d3ppp, l: wT.lst, name: 'под ступицу колеса', key: 'wheelT' }, { d: d3pp, l: y + b3.B, name: 'втулка + подшипник C' },
+        II: [{ d: d2, l: b2.T, name: 'подшипник A' }, { d: d2pp, l: below - gT.b1 / 2, name: 'бурт' }, { d: gT.da1, l: gT.b1, name: 'цилиндрическая шестерня', gear: { kind: 'spur', da: gT.da1, df: gT.df1, d: gT.d1, m: gT.m, z: gT.z1 } },
+          { d: d2pp, l: between, name: 'бурт' }, { d: d2p, l: wC.lst, name: 'под ступицу конического колеса', key: 'wheelC' }, { d: d2, l: y + b2.T, name: 'втулка + подшипник B' }],
+        III: [{ d: d3pp, l: b3.B, name: 'подшипник A' }, { d: dbur3, l: above - wT.lst / 2, name: 'бурт' }, { d: d3ppp, l: wT.lst, name: 'под ступицу колеса', key: 'wheelT' }, { d: d3pp, l: below - wT.lst / 2 + b3.B, name: 'втулка + подшипник B' },
           { d: s3.d, l: sl3, name: 'под манжету' }, { d: dB3, l: l3, name: 'выходной конец (звёздочка)', key: 'sprocket' }]
       };
       TC.attachKeys(R);

@@ -36,7 +36,7 @@ module.exports = function checkGeometry(ctx, source, fail) {
         if (gear?.kind === 'worm') teeth(mid, gear.d / 2, gear.z, Math.PI / 2);
         if (gear?.kind === 'bevel') {
           const r = (gear.d - gear.b * Math.sin(gear.delta * Math.PI / 180)) / 2;
-          teeth(mid, r, gear.z, -Math.PI / 2);
+          teeth(mid, r, gear.z, Math.PI / 2);
         }
         x += s.l;
       }
@@ -54,7 +54,7 @@ module.exports = function checkGeometry(ctx, source, fail) {
       if (part.kind === 'bevel' && g.prof) {
         const sin = Math.sin(g.delta * Math.PI / 180);
         const mid = (g.prof[5][0] + g.prof[6][0]) / 2 - g.mte * sin;
-        teeth(mid, (g.de - g.b * sin) / 2, g.z, -Math.PI / 2 + Math.PI / g.z);
+        teeth(mid, (g.de - g.b * sin) / 2, g.z, Math.PI / 2 + Math.PI / g.z);
       }
       if (part.kind === 'wormwheel') teeth(0, g.d / 2, g.z, -Math.PI / 2 + Math.PI / g.z);
       if (part.kind === 'sprocket') teeth(0, g.dd / 2, g.z, Math.PI / g.z);

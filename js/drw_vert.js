@@ -193,11 +193,20 @@
     }
     // база — плоскость разъёма; перпендикулярность расточек к ней
     sh.datum(bx1 * k + 10, g.ys * k, part === 'base' ? 90 : 270, 'А', { len: 10 });
-    vb.forEach(b => sh.attempt([[14, 10], [14, -14], [-34, 10]].map(([dx, dy]) => () => sh.tol((b.ax + b.D) * k + dx, b.face * k + dy, ['perp', '0,03', 'А'], { from: dx > 0 ? 'l' : 'r', to: [(b.ax + b.D) * k, b.face * k] }))));
+    // У крышки справа проходит выносная линия габарита. Сначала пробуем
+    // вынести допуск влево, со стрелкой к левой кромке той же расточки.
+    const tolPlaces = [[14, 10], [14, -14], [-34, 10]];
+    if (part === 'cover') tolPlaces.unshift([-38, 10, -1]);
+    vb.forEach(b => sh.attempt(tolPlaces.map(([dx, dy, side = 1]) => () => {
+      const x = (b.ax + side * b.D) * k, y = b.face * k;
+      sh.tol(x + dx, y + dy, ['perp', '0,03', 'А'], { from: dx > 0 ? 'l' : 'r', to: [x, y] });
+    })));
     sh.attempt([[-30, 12], [-30, -18]].map(([dx, dy]) => () => sh.tol(bx1 * k + dx, g.ys * k + dy, ['flat', '0,05'], { from: 'r', to: [bx1 * k + 4, g.ys * k] })));
     { // шероховатость плоскости разъёма — знак на линии разъёма (ГОСТ 2.309)
       const yj = g.ys * k, segs = sh.p.filter(q => q.t === 'L' && q.g === undefined && q.s === 1 && Math.abs(q.a[1] - yj) < 0.05 && Math.abs(q.a[3] - yj) < 0.05 && Math.abs(q.a[2] - q.a[0]) > 14);
-      const xs = segs.flatMap(q => [0.3, 0.6].map(f => q.a[0] + (q.a[2] - q.a[0]) * f));
+      // Под крышкой середина разъёма занята межосевым размером.
+      const fractions = part === 'cover' ? [0.15, 0.3, 0.6] : [0.3, 0.6];
+      const xs = segs.flatMap(q => fractions.map(f => q.a[0] + (q.a[2] - q.a[0]) * f));
       if (!xs.length) xs.push(bx1 * k + 22);
       sh.attempt(xs.map(x => () => part === 'base' ? sh.rough(x, yj, 'Ra 1,6') : sh.roughLeader(x, yj, x + 8, yj - 12, 'Ra 1,6')));
     }
@@ -265,7 +274,13 @@
     if (g.pinC.length) { const h = g.pinC[0]; sh.attempt([[14, -12], [-14, -12], [14, 12]].map(([dx, dy]) => () => sh.leader(X(h[0]) + Math.sign(dx) * 2.8 * k, Zs(h[1]) + Math.sign(dy) * 2.8 * k, X(h[0]) + dx, Zs(h[1]) + dy, '⌀8H7', `${g.pinC.length} отв.`, { side: dx > 0 ? 'r' : 'l' }))); }
     { // плоскость разъёма в плане — знак на полке линии-выноски со стрелкой на контуре фланца
       const yT = Math.max(Zs(f.z1), Zs(f.z2)), yB = Math.min(Zs(f.z1), Zs(f.z2));
-      sh.attempt([0.3, 0.55, 0.75, 0.2].flatMap(fx => [[fx, 1], [fx, -1]]).map(([fx, sg]) => () => { const x = X(f.x1 + (f.x2 - f.x1) * fx), y = sg > 0 ? yT : yB; sh.roughLeader(x, y, x + 8, y + sg * 12, 'Ra 1,6'); }));
+      // Над крышкой идёт цепочка размеров отверстий. Оставляем под нижним
+      // фланцем место для полки и надписи, которую КОМПАС ставит над ней.
+      const offsets = part === 'cover' ? [-18, 12] : [12, -12];
+      sh.attempt([0.3, 0.55, 0.75, 0.2].flatMap(fx => offsets.map(dy => () => {
+        const x = X(f.x1 + (f.x2 - f.x1) * fx), y = dy > 0 ? yT : yB;
+        sh.roughLeader(x, y, x + 8, y + dy, 'Ra 1,6');
+      })));
     }
     return { sh };
   }

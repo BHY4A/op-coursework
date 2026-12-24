@@ -889,8 +889,17 @@
       const solid = q => inOpsW(sB, q) || inOpsW(sC, q);
       const lvl = oilLevel(A, [0, 1, 0]), tops = [];
       const fr = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9];
-      S.cavs.forEach((cv, j) => fr.forEach(fu => fr.forEach(fv => tops.push([cv.x1 + (cv.x2 - cv.x1) * fu, yTop + 60, (2 * fv - 1) * cavZ[j]]))));
-      tops.sort((a, b) => (a[2] < 0) - (b[2] < 0) || Math.abs(a[2]) - Math.abs(b[2]));
+      S.cavs.forEach((cv, j) => {
+        const xs = fr.map(f => cv.x1 + (cv.x2 - cv.x1) * f);
+        const edge = 15 + 5 - del; // радиус бобышки и 5 мм до наружной кромки
+        xs.push(cv.x1 + edge, cv.x2 - edge);
+        xs.forEach(x => fr.forEach(f => tops.push([x, yTop + 60, (2 * f - 1) * cavZ[j]])));
+      });
+      // По возможности головку щупа не совмещаем на главном виде
+      // с верхними опорами валов и крышкой люка.
+      const behind = ([x]) => upB.some(b => Math.abs(x - b.ax) < b.bossR + 16) ||
+        (hatch != null && x > hatch.x1 - 28 && x < hatch.x2 + 28);
+      tops.sort((a, b) => (a[2] < 0) - (b[2] < 0) || Number(behind(a)) - Number(behind(b)) || Math.abs(a[2]) - Math.abs(b[2]));
       const avoid = HW.covList.map(cv => ({ p: cv.pos, r: cv.g.Df / 2 })).concat(hatch ? [{ p: [(hatch.x1 + hatch.x2) / 2, hatch.y, (hatch.z1 + hatch.z2) / 2], r: Math.hypot(hatch.x2 - hatch.x1, hatch.z2 - hatch.z1) / 2 + 14 }] : []);
       const D = findDipstick(solid, tops, [0, 1, 0], lvl === null ? yBot + del + 30 : lvl, partHitFn(A), avoid);
       if (D) { dip = dipstickBuild(D); dip.parts.forEach(p => { if (!HW.parts.some(q => q.id === p.id)) HW.parts.push(p); }); dip.items.forEach(it => HW.extra.push(it)); coverOps.push(dip.boss, dip.hole); }

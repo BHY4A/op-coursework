@@ -70,12 +70,10 @@
       const IIIsteps = rounded(sh.III).reverse();
       const II0 = shaft(rounded(sh.II), R.b2, [0, 0, 0], 2), III0 = shaft(IIIsteps, R.b3, [0, 0, 0], 2);
       const xpII = midOf(II0, s => /коническ/.test(s.name)), xgII = midOf(II0, s => s.gear), xwIII = midOf(III0, s => /ступиц/.test(s.name));
-      let xcHub = gC.Rm * Math.cos(d2r);
-      try { const W = root.DRAWINGS.wheelProfile({ de: gC.de2, dae: gC.dae2, b: gC.b, Re: gC.Re, delta: gC.d2deg, mte: gC.mte, dbore: (R.dims || {}).d2p || 40, dst: (R.wC || {}).dst || 60, lst: (R.wC || {}).lst || 40, key: null }, 'bevel'); xcHub = (W.x0 + W.x1) / 2; } catch (e) { /* по Rm */ }
-      const zC = -xcHub;
+      const zC = R.L.xcHub;
       const II = shaft(rounded(sh.II), R.b2, [xII, 0, zC - xpII], 2), III = shaft(IIIsteps, R.b3, [xII - gT.aw, 0, zC - xpII + xgII - xwIII], 2);
       const p1 = I.S[0], p2 = II.S.find(s => s.gear), h3 = III.S.find(s => /ступиц/.test(s.name));
-      const zL = -gC.Re * Math.cos(d2r), zS = -(gC.Re - gC.b) * Math.cos(d2r);
+      const zL = gC.Re * Math.cos(d2r), zS = (gC.Re - gC.b) * Math.cos(d2r);
       const bevel = { ax: 2, c: [xII, 0, (zL + zS) / 2], h: Math.abs(zS - zL) / 2 + 4, r: gC.dae2 / 2 };
       out.shafts = [I, II, III];
       out.stages = [{ shafts: [0, 1], bodies: [body(I, p1.x0, p1.x1, gC.dae1 / 2), bevel] }, { shafts: [1, 2], bodies: [body(II, p2.x0, p2.x1, gT.da1 / 2), body(III, (h3.x0 + h3.x1) / 2 - Math.max(gT.b2, h3.l) / 2, (h3.x0 + h3.x1) / 2 + Math.max(gT.b2, h3.l) / 2, gT.da2 / 2)] }];
