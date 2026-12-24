@@ -49,25 +49,7 @@
     pads('frame_red_','Подкладка редуктора',F.padsR,F.redHoles,F.dRed);
     pads('frame_motor_','Подкладка двигателя',F.padsM,F.motHoles,F.dMot);
     if (F.footBolt) {
-      const {d,s,k,m,washerD,tw,grip,L:len} = F.footBolt, top = grip - hc;
-      const hex = Array.from({length:6}, (_,i) =>
-        [s/Math.sqrt(3)*Math.cos(i*Math.PI/3), s/Math.sqrt(3)*Math.sin(i*Math.PI/3)]);
-      const bolt = [
-        {n:'Стержень',base:'XOY',a:-len,b:0,loops:[{c:[0,0,d/2]}]},
-        {n:'Шестигранная головка',base:'XOY',a:0,b:k,loops:[{p:hex}]}
-      ];
-      const ring = (name, contour, h, hole) => [
-        {n:name,base:'XOY',a:0,b:h,loops:[contour]},
-        {n:'Отверстие',base:'XOY',cut:true,a:-1,b:h+1,loops:[{c:[0,0,hole/2]}]}
-      ];
-      const washer = ring('Шайба',{c:[0,0,washerD/2]},tw,d+1);
-      const nut = ring('Гайка',{p:hex},m,d);
-      for (const {fx,fy} of F.redHoles) {
-        add('frame_screw',`Болт М${d}×${len}`,bolt,[fx,fy,top+tw],unit,'#aebac2');
-        for (const z of [top,-hc-tw])
-          add('frame_washer','Шайба '+d,washer,[fx,fy,z],unit,'#bdc9d0');
-        add('frame_nut','Гайка М'+d,nut,[fx,fy,-hc-tw-m],unit,'#aebac2');
-      }
+      root.DRIVE_INPUT3D.mountFeet(add, hc, F.redHoles, F.footBolt, 'frame_', 'screw');
       return;
     }
     const d = Math.min(F.dRed-3,F.R.H.d1 || 16), k = 0.65*d;

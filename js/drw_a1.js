@@ -29,8 +29,9 @@
   // После подбора числа зубьев меняются частота и момент при той же
   // мощности. В характеристику редуктора не входит цепная передача.
   function actual(R, drive = true) {
-    const reducer = R.task === 1 ? R.gC.uf * R.gT.uf : R.task === 3 ? R.g.uf : R.gB.uf * R.gT.uf;
-    const shaft = R.task === 1 ? '2T' : R.task === 3 ? (drive ? 'III' : 'II') : (drive ? 'IV' : 'III');
+    if (R.task === 1) return { u: R.gC.uf * R.gT.uf, n: R.nOut, T: drive ? R.K.Tv : R.K.T2T };
+    const reducer = R.task === 3 ? R.g.uf : R.gB.uf * R.gT.uf;
+    const shaft = R.task === 3 ? (drive ? 'III' : 'II') : (drive ? 'IV' : 'III');
     const u = drive && R.chn ? reducer * R.chn.uf : reducer, n = R.motor.n / u;
     return { u, n, T: R.K['T' + shaft] * R.K['n' + shaft] / n };
   }
@@ -78,7 +79,7 @@
       const mixed = k !== k2;
       // На листе только главный разрез и вид сверху. Сохраняем общую ось
       // проекций при одинаковых масштабах. Правую колонку отводим под текст.
-      const total = height(a) + (b ? height(b) + 6 : 0);
+      const total = height(a) + (b ? height(b) + (mixed ? 4 : 6) : 0);
       if (width(a)>800 || total > (mixed ? 578 : 562)) continue;
       const margin = Math.min(42, Math.max(8, (588-total)/3));
       const mainY = 594-margin-a.y2, yBottom = mainY+a.y1;
@@ -105,14 +106,14 @@
     const [input,mid,out] = S.inPlane;
     const x0 = b.x1, x1 = b.x2, x2 = mid.o[0], x3 = out.o[0];
     const y0 = b.y1, yf = g.yFeet * k, ys = g.ys * k;
-    const yT = Math.max(sh.bbox().y2 + 5, b.y2 + 14);
+    const yT = Math.max(sh.bbox().y2 + 5, b.y2 + 14) - (k === 1 ? 3 : 0);
     const yB = Math.max(y0 - 4, yf - 26);
     // Валы и колёса разводим по обе стороны разреза; для деталей
     // правой стенки оставляем отдельный ряд у торца.
     const groups = { t: [], b: [], r: [] };
     for (const it of list) {
       const [x,y] = it.pt;
-      const right = ['boltSet','dipstick','plug'].includes(it.kind) ||
+      const right = ['boltSet','plug'].includes(it.kind) ||
         (wide && x > x3 && ['seal','housing','wheel','bearing','key'].includes(it.kind));
       const bottom = ['coverT','coverB','seal','housing'].includes(it.kind)
         || (it.kind === 'shaft' && !it.s.horiz)
@@ -135,7 +136,16 @@
     for(const sd of ['r','t','b']) groups[sd].forEach((it,i)=>{
       const [x,y] = it.pt, base = rows[sd][i], pos = String(it.pos).split('/');
       const choices = [], isTip = it.kind==='shaft' && y < yf;
+      const labels = isTip ? sh.p.filter(q => q.t === 'T' && q.pos) : [];
       function at(sx,sy,dir) {
+        // У выходного конца выноска может попасть на одну строку с
+        // позициями нижней опоры. У полки КОМПАС есть запас по ширине.
+        if (isTip && dir === 'l') {
+          const w = Math.max(...pos.map(n => C.tw(n, 7))) + 2;
+          const edge = Math.max(...labels.filter(q =>
+            Math.abs(q.a[1] - sy - 2) < 1 && q.a[0] < sx - w).map(q => q.a[0] + q.w));
+          if (sx - w - edge < 5 && sx - w >= edge - 1) sx = edge + 5 + w;
+        }
         choices.push(()=>sh.posMark(x,y,sx,sy,pos,dir,1,'r1_'+it.pos));
       }
       if (wide && sd==='r') {
@@ -167,7 +177,8 @@
       Math.abs(q.a[1]-q.a[3])<0.01 && (q.a[0]-x)*(q.a[2]-x)<0).map(q=>q.a[1]));
     sh.dimH(x0,input.segs.at(-1).r*k,x2,capY(x2),yTop,nf((x2-x0)/k,1),fix);
     sh.dimH(x2,capY(x2),x3,capY(x3),yTop,root.DRWASM.awText(R,R.gT.aw),fix);
-    sh.dimH(x0,0,x1,yf,Math.min(y0-13,sh.bbox().y1-10),nf((x1-x0)/k)+'*',fix);
+    const overallY = k === 1 ? Math.min(y0-10,sh.bbox().y1-8) : Math.min(y0-13,sh.bbox().y1-10);
+    sh.dimH(x0,0,x1,yf,overallY,nf((x1-x0)/k)+'*',fix);
     sh.dimV(x0,0,-g.xW2*k,yf,x0-12,nf(-g.yFeet,1),fix);
     sh.dimV(x0,0,x3,y0,x0-23,nf(-y0/k,1),fix);
     sh.dimV(x1,yf,x1,ys,xr,nf(g.ys-g.yFeet,1),fix);
@@ -215,7 +226,7 @@
       faceLeft(fr,V.items.front); faceLeft(tp,V.items.top);
       const a = fr.geoBox(), b = tp.geoBox(), fix={fixed:true};
       const h = height(a)+height(b);
-      if (h > 521 || width(a)>720) continue;
+      if (h > 521 || width(a)>735) continue;
       const x = Math.min(55, Math.max(35.8, 705-width(a))) - a.x1;
       const ml = -F.fx1*k, mr = -F.fx0*k, axis = V.axZ*k, y0 = -F.hc*k;
       const col = x + mr + (width(a)>680 ? 3 : 15), w = (width(a)>680 ? 835 : 832)-col;
@@ -235,7 +246,9 @@
       assign(fr,part('motor'),a.x1+35,motorY+14,/^Электродвигатель/,'l');
       assign(fr,part('coupling'),f+26,a.y2-13,/^Муфта/);
       assign(fr,part('red'),mr-14,a.y2-13,/^Редуктор/);
-      assign(fr,part('frame'),f-50,y0-16,/^Рама/,'l');
+      // Оставляем место под полку и цифру справа от гайки ближайшей лапы.
+      const nutEdge = -(F.motHoles[0].fx - F.motorBolt.washerD / 2) * k;
+      assign(fr,part('frame'),Math.max(f-50,nutEdge+12),y0-16,/^Рама/,'l');
       const star = part('sprocket');
       if (star) assign(fr,star,star.pt[0]+22,star.pt[1]-7,/^Звёздочка/);
       const dx = a.x1-11;

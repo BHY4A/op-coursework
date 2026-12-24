@@ -117,7 +117,7 @@
       mark(opts.lid && {kind:'screwSet', d:opts.lid.d, L:opts.lid.L});
     }
     line(footL - 8, 0, shaftEnd + (drive ? 0 : 7), 0, 3);
-    // Щуп и отдушина видны сверху и на приводе, и на редукторе.
+    // Отдушина видна сверху и на приводе, и на редукторе.
     // Сливная пробка находится под торцевым фланцем.
     const u = [drive ? 1 : -1, 0, 0], v = [0, 0, 1];
     root.DRWASM.accessories(sh, k, g, u, v, items, { lid: false, plug: false });
@@ -145,6 +145,7 @@
     const tube = g.S.inPlane.filter(s => s.tube).map(s => clip(part === 'base' ? { x1: Math.max(s.tube.x1 + (s.cartridge === 'hi' ? 0 : 10), g.flR.x1), x2: Math.min(s.tube.x2 - (s.cartridge === 'hi' ? 10 : 0), g.flR.x2), y1: s.tube.y1, y2: s.tube.y2 } : s.tube)).concat(part === 'base' ? [] : g.S.inPlane.filter(s => s.tubeFl).map(s => clip(s.tubeFl))).filter(ok);
     const fl = [clip({ x1: g.flR.x1, x2: g.flR.x2, y1: g.ys - g.tf, y2: g.ys + g.tf })].filter(ok);
     const feet = part === 'base' ? [{ x1: g.xW1 - g.footX, x2: g.xW2 + g.footX, y1: g.yFeet, y2: g.foot.b }] : [];
+    if (part === 'base') walls.push({ x1: g.xW1, x2: g.xW2, y1: g.foot.b, y2: g.yBot });
     return { walls, bosses, tube, fl, feet, cav: g.S.cavs.map(clip).filter(ok), lo, hi };
   }
 

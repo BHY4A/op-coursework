@@ -162,13 +162,18 @@
     rep.eq({ lhs: 'K_{H\\beta}', raw: n(KHb, 3), d: 'Коэффициент неравномерности нагрузки для консольно расположенной шестерни (столбец I табл. 3.5 [Ч], линейная интерполяция).', ref: ['ch', 'табл. 3.5'] });
     const de1r = 1e4 * Math.cbrt(o.T * KHb / ((1 - Kbe) * Kbe * o.u * Math.pow(o.sH * 1e6, 2)));
     rep.eq({ lhs: 'd_{e1}', f: '10^{4}\\cdot \\sqrt[3]{\\dfrac{T_{1б}\\cdot K_{H\\beta}}{(1-K_{be})\\cdot K_{be}\\cdot u_{б}\\cdot [\\sigma_{HP}]_{I}^{2}}}', s: `10^{4}\\cdot \\sqrt[3]{\\dfrac{${n(o.T)}\\cdot ${n(KHb, 3)}}{(1-${nx(Kbe)})\\cdot ${nx(Kbe)}\\cdot ${n(o.u)}\\cdot(${n(o.sH)}\\cdot 10^{6})^{2}}}`, v: de1r * 1000, u: 'мм', cmp: '\\ge', d: 'Внешний делительный диаметр шестерни из условия контактной прочности (результат в метрах переведён в миллиметры).' });
-    let de1 = up(de1r * 1000, D.STD.shaft), z1 = O.zb1 || 20, tries = 0, g;
+    const first = up(de1r * 1000, D.STD.shaft), z1 = O.zb1 || 20;
+    let de1 = first, g;
     while (true) {
       g = conGeom(de1, z1, o, Kbe, KHb);
-      if (g.over <= 5 || tries > 8) break;
-      de1 = D.STD.shaft[D.STD.shaft.indexOf(de1) + 1]; tries++;
+      const { sF, lim } = conBending(g, o, aux);
+      if (g.over <= 0 && sF <= lim.sF) break;
+      const next = D.STD.shaft.find(d => d > de1);
+      if (!next) break; // Итоговые проверки в п. 1.6 покажут превышение.
+      de1 = next;
     }
-    rep.p(`Принимаем ${tries ? 'стандартное значение, при котором выполняется проверка контактной прочности' : 'ближайшее большее стандартное значение'}: <i>d</i><sub>e1</sub> = ${fnum(de1, 0)} мм.`);
+    if (de1 > first) rep.p(`При диаметре ${fnum(first, 0)} мм не выполнено одно из условий прочности зубьев по п. 1.6.1. Увеличиваем диаметр по стандартному ряду при том же числе зубьев и повторяем проверку контактной и изгибной выносливости.`);
+    rep.p(`Принимаем стандартный диаметр <i>d</i><sub>e1</sub> = ${fnum(de1, 0)} мм.`);
     rep.p(`Число зубьев шестерни принимаем <i>z</i><sub>1</sub> = ${z1} (рекомендуемый интервал 18…25 из условия отсутствия подрезания [[met|п. 1.4.1]]).`);
     rep.eq({ lhs: 'z_{2}', f: 'u_{б}\\cdot z_{1}', s: `${n(o.u)}\\cdot ${z1}`, v: o.u * z1, raw: `${n(o.u * z1)}\\ \\Rightarrow\\ ${g.z2}`, d: 'Число зубьев колеса.' });
     rep.eq({ lhs: 'u_{б}^{ф}', f: '\\dfrac{z_{2}}{z_{1}}', s: `\\dfrac{${g.z2}}{${z1}}`, v: g.uf, d: 'Фактическое передаточное число быстроходной ступени.' });
@@ -198,11 +203,25 @@
     const sigH = 1.76 * 274e3 * Ze * Math.sqrt(KHb * KHv * Ft * Math.sqrt(uf * uf + 1) / (0.85 * b * uf * dm1 * 1e-6)) / 1e6;
     return { de1, z1, z2, uf, mte, d1deg: d1 / D2R, d2deg: d2 / D2R, Re, b, Rm, mtm, dm1, dm2, de2, dae1, dae2, dfe1, dfe2, over: (sigH / o.sH - 1) * 100 };
   }
-  function conForces(rep, g, o) {
+  function conOperatingPoint(g, o) {
     const v = PI * g.dm1 * o.n1 / 60000, deg = v <= 5 ? 8 : 7;
+    return { v, deg, Ft: 2 * o.T * 1e3 / g.dm1 };
+  }
+  // Одни и те же коэффициенты и лимитирующий элемент при подборе и проверке.
+  function conBending(g, o, aux) {
+    const { v, deg, Ft } = conOperatingPoint(g, o);
+    const zv1 = g.z1 / Math.cos(g.d1deg * D2R), zv2 = g.z2 / Math.cos(g.d2deg * D2R);
+    const YF1 = yf(zv1), YF2 = yf(zv2), r1 = o.sF1 / YF1, r2 = o.sF2 / YF2;
+    const lim = r1 <= r2 ? { i: 1, YF: YF1, sF: o.sF1, name: 'шестерни' } : { i: 2, YF: YF2, sF: o.sF2, name: 'колеса' };
+    const KFb = kfb(aux, 'IV', o.hard), KFv = kfv(deg, v, o.hard), KF = KFb * KFv;
+    const sF = lim.YF * KF * Ft / (0.85 * g.b * g.mtm);
+    return { zv1, zv2, YF1, YF2, r1, r2, lim, KFb, KFv, KF, sF };
+  }
+  function conForces(rep, g, o) {
+    const { v, deg, Ft } = conOperatingPoint(g, o);
     rep.eq({ lhs: 'v_{m1}', f: '\\dfrac{\\pi\\cdot d_{m1}\\cdot n_{1Б}}{60\\cdot 1000}', s: `\\dfrac{\\pi\\cdot ${n(g.dm1)}\\cdot ${n(o.n1)}}{60000}`, v, u: 'м/с', d: 'Окружная скорость на среднем делительном диаметре шестерни.' });
     rep.p(`При <i>v</i><sub>m1</sub> = ${fnum(v)} м/с ${v <= 5 ? '≤' : '>'} 5 м/с принимаем ${deg}-ю степень точности по ГОСТ 1758-81 [[met|п. 1.5.1]].`);
-    const Ft = 2 * o.T * 1e3 / g.dm1, sd1 = Math.sin(g.d1deg * D2R), cd1 = Math.cos(g.d1deg * D2R);
+    const sd1 = Math.sin(g.d1deg * D2R), cd1 = Math.cos(g.d1deg * D2R);
     rep.eq({ lhs: 'F_{t1}', f: '\\dfrac{2\\cdot T_{1б}\\cdot 10^{3}}{d_{m1}}', s: `\\dfrac{2\\cdot ${n(o.T)}\\cdot 10^{3}}{${n(g.dm1)}}`, v: Ft, u: 'Н', d: 'Окружная сила на среднем диаметре шестерни.' });
     const Fa1 = Ft * TG20 * sd1, Fr1 = Ft * TG20 * cd1;
     rep.eq({ lhs: 'F_{a1}=F_{r2}', f: 'F_{t1}\\cdot \\operatorname{tg}\\alpha\\cdot \\sin\\delta_{1}', s: `${n(Ft)}\\cdot \\operatorname{tg}20^{\\circ}\\cdot \\sin ${F.deg(g.d1deg)}`, v: Fa1, u: 'Н', d: 'Осевая сила на шестерне равна радиальной силе на колесе; направлена от вершины конуса к основанию.' });
@@ -210,7 +229,7 @@
     return { v, deg, Ft, Fa1, Fr1 };
   }
   function conCheck(rep, g, o, f) {
-    const zv1 = g.z1 / Math.cos(g.d1deg * D2R), zv2 = g.z2 / Math.cos(g.d2deg * D2R);
+    const { zv1, zv2, YF1, YF2, r1, r2, lim, KFb, KFv, KF, sF } = conBending(g, o, g.aux);
     rep.eq({ lhs: 'z_{v1}', f: '\\dfrac{z_{1}}{\\cos\\delta_{1}}', s: `\\dfrac{${g.z1}}{\\cos ${F.deg(g.d1deg)}}`, v: zv1, d: 'Эквивалентное число зубьев шестерни.' });
     rep.eq({ lhs: 'z_{v2}', f: '\\dfrac{z_{2}}{\\cos\\delta_{2}}', s: `\\dfrac{${g.z2}}{\\cos ${F.deg(g.d2deg)}}`, v: zv2, d: 'Эквивалентное число зубьев колеса.' });
     const ea = 1.88 - 3.2 * (1 / zv1 + 1 / zv2), Ze = Math.sqrt((4 - ea) / 3);
@@ -221,14 +240,10 @@
     const sH = 1.76 * 274e3 * Ze * Math.sqrt(KH * f.Ft * Math.sqrt(g.uf ** 2 + 1) / (0.85 * g.b * g.uf * g.dm1 * 1e-6)) / 1e6;
     rep.eq({ lhs: '\\sigma_{H}', f: 'Z_{H}\\cdot Z_{M}\\cdot Z_{\\varepsilon}\\cdot \\sqrt{\\dfrac{K_{H}\\cdot F_{t1}\\cdot \\sqrt{u_{б}^{2}+1}}{0{,}85\\cdot b\\cdot u_{б}\\cdot d_{m1}\\cdot 10^{-6}}}', s: `1{,}76\\cdot 274\\cdot 10^{3}\\cdot ${n(Ze, 3)}\\cdot \\sqrt{\\dfrac{${n(KH, 3)}\\cdot ${n(f.Ft)}\\cdot \\sqrt{${sq(g.uf)}^{2}+1}}{0{,}85\\cdot ${g.b}\\cdot ${n(g.uf)}\\cdot ${n(g.dm1)}\\cdot 10^{-6}}}`, v: sH * 1e6, u: 'Па', d: 'Расчётное контактное напряжение в конической передаче (ZH = 1,76; ZM = 274·10³ Па^½).' });
     const over = (sH / o.sH - 1) * 100;
-    rep.check(`\\sigma_{H}=${n(sH)}\\ \\text{МПа}\\ ${sH <= o.sH ? '\\le' : '>'}\\ [\\sigma_{HP}]_{I}=${n(o.sH)}\\ \\text{МПа}`, over <= 5, sH <= o.sH ? `Недогрузка ${fnum(-over, 3)} %.` : `Перегрузка ${fnum(over, 3)} %.`);
-    const YF1 = yf(zv1), YF2 = yf(zv2), r1 = o.sF1 / YF1, r2 = o.sF2 / YF2;
+    rep.check(`\\sigma_{H}=${n(sH)}\\ \\text{МПа}\\ ${sH <= o.sH ? '\\le' : '>'}\\ [\\sigma_{HP}]_{I}=${n(o.sH)}\\ \\text{МПа}`, over <= 0, sH <= o.sH ? `Недогрузка ${fnum(-over, 3)} %.` : `Перегрузка ${fnum(over, 3)} %.`);
     rep.p(`Коэффициенты формы зуба по эквивалентным числам зубьев [[ch|с. 37]]: <i>Y</i><sub>F1</sub> = ${fnum(YF1, 3)}, <i>Y</i><sub>F2</sub> = ${fnum(YF2, 3)}; отношения σ<sub>FP</sub>/<i>Y</i><sub>F</sub>: шестерня — ${fnum(r1)} МПа, колесо — ${fnum(r2)} МПа.`);
-    const lim = r1 <= r2 ? { i: 1, YF: YF1, sF: o.sF1, name: 'шестерни' } : { i: 2, YF: YF2, sF: o.sF2, name: 'колеса' };
     rep.p(`Проверочный расчёт на изгиб выполняется для зубьев ${lim.name}.`);
-    const KFb = kfb(g.aux, 'IV', o.hard), KFv = kfv(f.deg, f.v, o.hard), KF = KFb * KFv;
     rep.eq({ lhs: 'K_{F}', f: 'K_{F\\beta}\\cdot K_{Fv}', s: `${n(KFb, 3)}\\cdot ${nx(KFv)}`, v: KF, sig: 3, d: 'KFβ — консольная шестерня на роликовых подшипниках (столбец IV табл. 3.7 [Ч]), KFv — по табл. 3.8 [Ч].', ref: ['ch', 'табл. 3.7, 3.8'] });
-    const sF = lim.YF * KF * f.Ft / (0.85 * g.b * g.mtm * 1e-6) / 1e6;
     rep.eq({ lhs: '\\sigma_{F}', f: `\\dfrac{Y_{F${lim.i}}\\cdot K_{F}\\cdot F_{t1}}{0{,}85\\cdot b\\cdot m_{tm}\\cdot 10^{-6}}`, s: `\\dfrac{${n(lim.YF, 3)}\\cdot ${n(KF, 3)}\\cdot ${n(f.Ft)}}{0{,}85\\cdot ${g.b}\\cdot ${n(g.mtm)}\\cdot 10^{-6}}`, v: sF * 1e6, u: 'Па', d: 'Расчётное напряжение изгиба зубьев лимитирующего элемента.' });
     rep.check(`\\sigma_{F}=${n(sF)}\\ \\text{МПа}\\ ${sF <= lim.sF ? '\\le' : '>'}\\ \\sigma_{FP${lim.i}}=${n(lim.sF)}\\ \\text{МПа}`, sF <= lim.sF, sF > lim.sF ? 'Изгибная прочность не обеспечена — требуется увеличить модуль.' : 'Изгибная прочность обеспечена.');
     return { zv1, zv2, ea, Ze, KH, sH, over, YF1, YF2, KF, sF, lim };

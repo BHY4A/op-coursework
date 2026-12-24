@@ -15,7 +15,7 @@
   }
   function codeOf(P, T) { return (T.code || ('ОП КП ' + p2(P.task) + '-' + p2(P.v))).trim(); }
   const keyDim = k => k ? { b: k.b, h: k.h, t1: k.t1, t2: k.t2, l: k.l, two: !!k.two } : null;
-  const segsOut = segs => segs.map(s => ({ d: r1(s.d), l: r1(s.l), name: s.name, key: keyDim(s.keyDim), gear: s.gear ? Object.assign({}, s.gear) : null }));
+  const segsOut = (segs, exact = false) => segs.map(s => ({ d: exact ? s.d : r1(s.d), l: exact ? s.l : r1(s.l), name: s.name, key: keyDim(s.keyDim), gear: s.gear ? Object.assign({}, s.gear) : null }));
   const sumL = segs => segs.reduce((a, s) => a + s.l, 0);
   const midOf = (segs, test) => { let x = 0; for (const s of segs) { if (test(s)) return x + s.l / 2; x += s.l; } return x / 2; };
   const keyOf = (R, joint) => (R.keys || []).find(k => k.joint === joint);
@@ -31,7 +31,12 @@
     const sh = R.shafts;
     const notesShaft = (segs) => {
       const fits = [];
-      segs.forEach(s => { if (/подшипник/.test(s.name)) fits.push(`⌀${s.d}k6 — ${s.name}`); else if (/ступиц/.test(s.name)) fits.push(`⌀${s.d}k6 — ${s.name}`); else if (/выходной/.test(s.name)) fits.push(`⌀${s.d}m6 — ${s.name}`); else if (/манжет/.test(s.name)) fits.push(`⌀${s.d}h11, Ra 0,32 — ${s.name}`); });
+      segs.forEach(s => {
+        if (/подшипник/.test(s.name)) fits.push(`⌀${s.d}k6 — ${s.name}`);
+        else if (/ступиц/.test(s.name)) fits.push(`⌀${s.d}${R.task === 1 ? 'p6' : 'k6'} — ${s.name}`);
+        else if (/выходной/.test(s.name)) fits.push(`⌀${s.d}${R.task === 1 ? 'k6' : 'm6'} — ${s.name}`);
+        else if (/манжет/.test(s.name)) fits.push(`⌀${s.d}h11, Ra 0,32 — ${s.name}`);
+      });
       return ['1. 240…280 HB.', '2. Неуказанные радиусы скруглений 1 мм.', '3. Неуказанные предельные отклонения размеров: отверстий +t2, валов −t2, остальных ±t2/2.', '4. Поля допусков посадочных поверхностей:'].concat(fits.slice(0, 6).map(f => '   ' + f));
     };
     const gearTable = (m, z, d, extra) => [['Модуль', 'm', fnum(m, 0)], ['Число зубьев', 'z', String(z)], ['Тип зуба', '—', 'прямой'], ['Исходный контур', '—', 'ГОСТ 13755-2015'], ['Коэффициент смещения', 'x', '0'], ['Степень точности', '—', '8-B ГОСТ 1643-81'], ['Делительный диаметр', 'd', fnum(d, 4)]].concat(extra || []);
@@ -82,7 +87,10 @@
       }
     } else {
       const gC = R.gC, gT = R.gT, wC = R.wC, wT = R.wT, L = R.L, dims = R.dims;
-      const sI = segsOut(sh.I), sII = segsOut(sh.II), sIII = segsOut(sh.III).reverse();
+      // Ширина конических подшипников имеет сотые доли миллиметра.
+      // До вывода размеров на лист оставляем исходные длины ступеней.
+      const sI = segsOut(sh.I, true), sII = segsOut(sh.II, true), sIII = segsOut(sh.III, true).reverse();
+      sIII[0].endHole = R.sprocket.endHole;
       const kC = keyOf(R, 'wheelC'), kT = keyOf(R, 'wheelT');
       // коническая пара: вершины делительных конусов совпадают. Шестерня — первая ступень вала I (x = 0…l, внешний торец при x = l):
       // ось колеса проходит через вершину конуса шестерни; колесо ставится центром ступицы (по профилю рабочего чертежа) на ступень вала II
@@ -141,21 +149,22 @@
       const n = cart ? 1 : 2; if (seal) { nT++; nB += n - 1; } else nB += n;
       nSl += sg.filter(q => /втулк/.test(q.name)).length;
     }
-    let F0 = null; try { F0 = root.M3D && root.M3D.housing3d(R, P, T || {}).fasteners; } catch (e) { F0 = null; }
-    const mslName = F0 && F0.lanternAt && F0.lanternAt.kind === 'dip' ? 'Маслоуказатель жезловый' : 'Маслоуказатель фонарный';
+    let housing = null;
+    try { housing = root.M3D && root.M3D.housing3d(R, P, T || {}); } catch (e) { housing = null; }
+    const spacers = R.task === 1
+      ? sleeves(housing).concat(R.inputRings || []).map(it => ({ fmt:'БЧ', name:it.name, qty:1 }))
+      : nSl ? [{ fmt:'А4', name:'Втулка распорная', qty:nSl }] : [];
     const extraParts = [{ fmt: (opt.formats || {}).kryshka_korpusa || 'А2', name: 'Крышка корпуса', qty: 1 }, { fmt: 'А4', name: 'Крышка подшипника глухая', qty: nB }, { fmt: 'А4', name: 'Крышка подшипника сквозная', qty: nT }]
-      .concat(nSl ? [{ fmt: 'А4', name: 'Втулка распорная', qty: nSl }] : [], [{ fmt: 'А4', name: 'Крышка смотрового люка', qty: 1 }, { fmt: 'А4', name: mslName, qty: 1 }, { fmt: 'А4', name: 'Ручка-отдушина', qty: 1 }, { fmt: 'А4', name: 'Набор прокладок регулировочных', qty: nB + nT }]);
+      .concat(spacers, [{ fmt: 'А4', name: 'Крышка смотрового люка', qty: 1 }, { fmt: 'А4', name: 'Ручка-отдушина', qty: 1 }, { fmt: 'А4', name: 'Набор прокладок регулировочных', qty: nB + nT }]);
     // крепёж — по 3D-модели корпуса (число и длина болтов, винтов, штифтов); если модель не построена — по старым нормам
     function fastItems() {
-      let F = null;
-      try { F = root.M3D && root.M3D.housing3d(R, P, T || {}).fasteners; } catch (e) { F = null; }
+      const F = housing?.fasteners;
       if (!F) return [{ name: `Болт М${H.d2 || 12}×${(H.d2 || 12) * 8} ГОСТ 7798-70`, qty: 4 * Math.max(2, nShafts) }, { name: `Болт М${H.d3 || 8}×${(H.d3 || 8) * 4} ГОСТ 7798-70`, qty: 6 }, { name: `Винт М${H.dks || 8}×${(H.dks || 8) * 3} ГОСТ 7808-70`, qty: 4 * (nB + nT) }, { name: 'Штифт 8×30 ГОСТ 3129-70', qty: 2 }, { name: `Пробка М${H.dpr || 16}×1,5`, qty: 1 }];
       const L = [], add = (name, qty) => { if (!qty) return; const o = L.find(x => x.name === name); if (o) o.qty += qty; else L.push({ name, qty }); };
       const BB = [].concat(F.b2 || [], F.b3 || []);
       BB.forEach(b => add(`Болт М${b.d}×${b.L} ГОСТ 7798-70`, b.n));
       if (F.screws.n) add(`Винт М${F.screws.d}×${F.screws.L} ГОСТ 7808-70`, F.screws.n);
       if (F.lid) add(`Винт М${F.lid.d}×${F.lid.L} ГОСТ 7808-70`, F.lid.n);
-      if (F.lantern) add(`Винт М${F.lantern.d}×${F.lantern.L} ГОСТ 7808-70`, F.lantern.n);
       BB.forEach(b => add(`Гайка М${b.d} ГОСТ 5915-70`, b.n));
       add(`Пробка М${F.plug || H.dpr || 16}×1,5`, 1);
       BB.forEach(b => add(`Шайба ${b.d} 65Г ГОСТ 6402-70`, b.n));
@@ -176,15 +185,19 @@
     const f = root.DRWFRAME.frameLayout(R, P, T);
     const coupling = R.task === 1 ? root.DRWDETAILS1.couplingGeom(R)
       : root.DRWDRIVE.inputCoupling({F:f,A:root.DRWASM.asmData(R,P,T)});
+    const mountingKit = (bolt, qty, note) => [
+      {name:`Болт М${bolt.d}×${bolt.L}`, qty, note},
+      {name:'Гайка М' + bolt.d, qty, note},
+      {name:'Шайба ' + bolt.d, qty:2*qty, note}
+    ];
     const mounting = [
       {name:'Болт фундаментный М' + (f.dF === 18 ? 16 : 20), qty:f.floor.length},
-      ...(f.footBolt ? [
-        {name:`Болт М${f.footBolt.d}×${f.footBolt.L}`, qty:f.redHoles.length, note:'Редуктор'},
-        {name:'Гайка М' + f.footBolt.d, qty:f.redHoles.length, note:'Редуктор'},
-        {name:'Шайба ' + f.footBolt.d, qty:2*f.redHoles.length, note:'Редуктор'}
-      ] : [{name:'Болт М' + Math.min(f.dRed-3,H.d1 || 16), qty:f.redHoles.length, note:'Редуктор'}]),
-      {name:'Болт М' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'},
-      {name:'Шайба ' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'},
+      ...(f.footBolt ? mountingKit(f.footBolt, f.redHoles.length, 'Редуктор')
+        : [{name:'Болт М' + Math.min(f.dRed-3,H.d1 || 16), qty:f.redHoles.length, note:'Редуктор'}]),
+      ...(f.motorBolt ? mountingKit(f.motorBolt, f.motHoles.length, 'Двигатель') : [
+        {name:'Болт М' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'},
+        {name:'Шайба ' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'}
+      ]),
       keyItem(keyOf(R,'coupling1')),
       keyItem({b:f.m.b1,h:f.m.h1,l:Math.min(f.m.l1,coupling.l)-10})
     ];
@@ -242,7 +255,7 @@
         d.line(a, r, a, r - s.key.t1);
         d.line(b, r, b, r - s.key.t1);
       }
-      d.text(x + 1, -r - 6, 2.5, `D${s.d} L${s.l}`);
+      d.text(x + 1, -r - 6, 2.5, `D${+s.d.toFixed(2)} L${+s.l.toFixed(2)}`);
       prev = r; x += s.l;
     });
     d.line(x, -prev, x, prev); d.line(-5, 0, x + 5, 0, 'AXIS');
@@ -485,6 +498,8 @@
     const pv = d.sh.previewFrame(Object.assign({ code: d.code, name: d.name, material: d.material, mass: d.mass, scale: d.scale }, stampInfo(T)));
     return root.DRWCORE.toSVG(d.sh, Object.assign({ preview: pv }, o || {}));
   }
+  // Для всех трёх валов берём размеры втулки с осевого разреза в мм.
+  const sleeves = h => (h?.geo?.S?.items || []).filter(it => it.kind === 'sleeve');
   /* модель для макросов: корпус — основание и крышка по геометрии сборочного чертежа, плюс подшипники и крышки подшипников */
   function model3d(R, P, T, spec) {
     const M = model(R, P, T);
@@ -498,10 +513,6 @@
       for (const s of pd.geom.segs || []) {
         if (R.task === 1 && s.gear?.kind === 'bevel') s.gear.phase = Math.PI/2;
         if (s.gear?.kind === 'spur') s.gear.phase = R.task === 1 ? Math.PI/2 : 0;
-      }
-      if (R.task === 1 && pd.id === 'val_III') {
-        const z = root.DRWDETAILS1.sprocketGeom(R);
-        pd.geom.segs[0].endHole = {d:z.bolt, depth:z.Lbolt-z.tw};
       }
     }
     if (!root.M3D) return M;
@@ -520,6 +531,18 @@
     }
     h.parts.forEach(p => M.parts.push(Object.assign({ code: p.std ? '' : codeIn(p.name), density: 7.85 }, p)));
     h.extra.forEach(it => M.asm.items.push(it));
+    if (R.task === 1) for (const { name, shaft, s, a, b, d, D } of sleeves(h)) {
+      const id = 'vtulka_' + shaft, file = id + '.m3d', L = b - a;
+      // Как и у корпуса, направление выдавливания задаётся в осях
+      // редуктора. Втулка I горизонтальна, втулки II и III вертикальны.
+      const base = s.horiz ? 'YOZ' : 'XOZ';
+      const ops = [
+        { n:'Втулка', base, a:0, b:L, loops:[{ c:[0,0,D/2] }], cut:false },
+        { n:'Отверстие под вал', base, a:-1, b:L+1, loops:[{ c:[0,0,d/2] }], cut:true }
+      ];
+      M.parts.push({ id, file, name, code:codeIn(name), kind:'ops', geom:{ops}, material:'Сталь 45 ГОСТ 1050-2013', density:7.85 });
+      M.asm.items.push({ file, axes:AX_X, pos:s.pos.map((v,i) => v + a * s.ax[i]) });
+    }
     return M;
   }
   /* ожидаемый габарит детали в её системе координат [xmin, ymin, zmin, xmax, ymax, zmax] — для проверки в журнале КОМПАС */

@@ -251,7 +251,7 @@
   }
   function conclusion(doc, ctx, st) {
     const R = ctx.S.R, P = ctx.S.P, task = ctx.D.TASKS[P.task];
-    const nOut = P.task === 1 ? R.motor.n / (R.gC.uf * R.gT.uf) : R.nOut;
+    const nOut = R.nOut;
     const uDrive = R.motor.n / nOut;
     doc.html(st.text(`В курсовом проекте спроектирован ${lc(task.title)} с заданными мощностью ${ctx.F.fnum(P.Pout, 0)} кВт и частотой вращения выходного вала ${ctx.F.fnum(P.nout, 0)} мин<sup>−1</sup>. Фактическое передаточное число привода составляет ${ctx.F.fnum(uDrive)}, частота вращения выходного вала — ${ctx.F.fnum(nOut)} мин<sup>−1</sup>. Основные результаты:`), { keepNext: true });
     (R.summary || []).forEach(([k, v], i, a) => doc.html('– ' + lc(k) + ' — ' + symHtml(v) + (i === a.length - 1 ? '.' : ';')));

@@ -48,6 +48,8 @@
     });
     const f = g.flR, flange = {lo:[f.x1, f.z1, g.ys-g.tf], hi:[f.x2, f.z2, g.ys+g.tf]};
     const walls = [{lo:[g.xW1, -g.zB, g.yBot], hi:[g.xW2, g.zB, g.yTop]}];
+    for (const z of [-g.zB, g.zB-g.del])
+      walls.push({lo:[g.xW1, z, g.foot.b], hi:[g.xW2, z+g.del, g.yBot]});
     const t = g.S.inPlane[0].tube;
     if (t) walls.push({tube:true, lo:[t.x1, t.y1, t.y1], hi:[t.x2, t.y2, t.y2]});
     const feet = g.foot.loops.map(({p}) =>

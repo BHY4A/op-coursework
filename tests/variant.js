@@ -84,6 +84,7 @@ try {
     const count = id => drive.items.filter(it=>it.file === id + '.m3d').length;
     if (P.task === 1) {
       require('./task1_mount')(ctx, R, P, T, frame, S.list, drive, byFile, fail);
+      require('./task1_motor')(ctx, R, P, T, frame, S.list, drive, byFile, fail);
       // Проецируем точки под головками винтов из privod.a3d прямо на лист ВО.
       // Под головкой должна быть кромка крышки, шире самой головки.
       const sheet = S.list.find(d => d.id === 'obshiy_vid').sh;
@@ -108,6 +109,10 @@ try {
         !files.find(f=>f.path==='20_assembly.py').gen().includes("DATA.get('drive')")) fail('Макросы привода не включены');
   }
   const source = K.model3d(R, P, T);
+  if (P.task === 1) {
+    require('./task1_input')(ctx, R, P, T, fail, source);
+    require('./task1_output')(ctx, R, P, T, S.list, exported, fail);
+  }
   require('./model_geometry')(ctx, source, fail);
   const rotate = v => P.task === 1 ? [-v[0], v[1], -v[2]] : [v[0], v[2], -v[1]];
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
@@ -163,10 +168,16 @@ try {
     }
   }
   const guideSpecs = K.specs(R, P, T);
+  // Проверяем также отверстия и приливы в операциях корпуса.
+  const gauges = /maslouk|маслоуказател|жезловый щуп/i;
+  if ([exported.parts, guideSpecs, R.sections].some(data => gauges.test(JSON.stringify(data)))) {
+    fail('Лишний указатель уровня масла в сборке, спецификации или записке');
+  }
   const driveSpec = guideSpecs.find(s => s.file === 'spec_privod.cdw');
   if (!driveSpec) throw new Error('Нет спецификации привода spec_privod.cdw');
   if (P.task === 1) {
     const geo = ctx.M3D.housing3d(R, P, T).geo;
+    require('./task1_calc')(ctx, R, P, geo, S.list, fail);
     if (geo.S.cavs.length !== 1) fail('корпус задания 1 должен иметь общую коробчатую полость');
     const [input, intermediate, output] = geo.S.inPlane;
     const cone = geo.S.wheelsIn.find(w => w.kind === 'bevel');
@@ -176,9 +187,8 @@ try {
           sketch[0].bodies[1].c[2] > 0 && sketch[1].bodies.every(b => b.c[2] < 0))) {
       fail('задание 1: коническое колесо должно быть над осью входа, цилиндрическая пара — под ней');
     }
-    // Участки валов округляются до 0,1 мм. Сверяем опоры по внутренним
-    // торцам, поскольку ширина подшипников на валах II и III различна.
-    const near = (a, b) => Math.abs(a - b) <= 0.11;
+    // Посадки валов II и III проверяем до округления размеров на листе.
+    const near = (a, b) => Math.abs(a - b) <= 1e-6;
     const center = b => (b.lo + b.hi) / 2;
     for (const shaft of [intermediate, output]) {
       if (!near(shaft.inner[0].hi, geo.S.cav.y1) || !near(shaft.inner[1].lo, geo.S.cav.y2)) {

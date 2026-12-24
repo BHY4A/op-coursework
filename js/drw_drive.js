@@ -353,11 +353,11 @@
       }
     };
   }
-  function hexTop(v, x, y, d, nut) {
-    const s = 1.55 * d, r = s / Math.sqrt(3);
-    v.circle(x, y, d * 1.06);
+  function hexTop(v, x, y, d, bolt) {
+    const s = bolt ? bolt.s : 1.55 * d, r = s / Math.sqrt(3);
+    v.circle(x, y, bolt ? bolt.washerD / 2 : d * 1.06);
     v.poly(Array.from({ length: 6 }, (_, j) => [x + r * Math.cos(j * Math.PI / 3), y + r * Math.sin(j * Math.PI / 3)]));
-    v.circle(x, y, nut ? d / 2 : 0.46 * s, 2);
+    v.circle(x, y, 0.46 * s, 2);
     v.line(x - d * 1.4, y, x + d * 1.4, y, 3).line(x, y - d * 1.4, x, y + d * 1.4, 3);
   }
   // Проекция шестигранной головки. Локальная ось y направлена от опоры.
@@ -365,6 +365,19 @@
     const p = (a, b) => [x + ny * a + nx * b, y - nx * a + ny * b], c = Math.min(1.6, h / 4);
     v.poly([p(-s / 2, 0), p(-s / 2, h - c), p(-s / 2 + c, h), p(s / 2 - c, h), p(s / 2, h - c), p(s / 2, 0)]);
     for (const sign of [-1, 1]) v.line(...p(sign * s / 4, 0), ...p(sign * s / 4, h), 2);
+  }
+
+  // Лапа сверху и плита снизу стянуты одним болтом.
+  function footSide(v, x, foot, under, bolt) {
+    const {d, s, k, m, tw, washerD, L: len} = bolt;
+    const tip = foot + tw - len, w = 2 * s / Math.sqrt(3);
+    box(v, x - washerD / 2, foot, x + washerD / 2, foot + tw);
+    hexSide(v, x, foot + tw, w, k);
+    box(v, x - washerD / 2, under - tw, x + washerD / 2, under);
+    hexSide(v, x, under - tw, w, m, 0, -1);
+    box(v, x - d / 2, tip, x + d / 2, under - tw - m);
+    for (const dx of [-d / 2, d / 2]) v.line(x + dx, under, x + dx, foot, 4);
+    v.line(x, tip - 4, x, foot + tw + k + 4, 3);
   }
 
   const motorRadius = m => Math.min(m.d30 * 0.4, m.b10 / 2 - 1.2 * m.d10, m.h * 0.78);
@@ -424,16 +437,19 @@
       }
       for (const q of F.motHoles) {
         const sign = Math.sign(q.fy - F.axY), edge = Y + sign * m.b11 / 2, w = Math.min(23, F.padsM[0].x2 - F.padsM[0].x1 - 15);
-        const pad = F.padsM.find(p => q.fx >= p.x1 && q.fx <= p.x2), stop = Y + sign * r;
+        const pad = F.padsM.find(p => q.fx >= p.x1 && q.fx <= p.x2);
+        // У фланца щита край подкладки или лапы скрывается раньше, чем у станины.
+        const stop = xx => Y + sign * (F.motorBolt && ((xx >= a-9 && xx <= a) ||
+          (xx >= b && xx <= b+8)) ? 1.04 * r : r);
         if (pad) {
           const outer = sign > 0 ? pad.y2 : pad.y1;
           const from = v.sh.p.length;
-          v.poly([[pad.x1, stop], [pad.x1, outer], [pad.x2, outer], [pad.x2, stop]], 1, false);
+          v.poly([[pad.x1, stop(pad.x1)], [pad.x1, outer], [pad.x2, outer], [pad.x2, stop(pad.x2)]], 1, false);
           mark(v.sh, from, 'frame');
         }
-        v.poly([[q.fx - w, stop], [q.fx - w, edge - sign * 4], [q.fx - w + 4, edge],
-          [q.fx + w - 4, edge], [q.fx + w, edge - sign * 4], [q.fx + w, stop]], 1, false);
-        hexTop(v, q.fx, q.fy, d);
+        v.poly([[q.fx - w, stop(q.fx - w)], [q.fx - w, edge - sign * 4], [q.fx - w + 4, edge],
+          [q.fx + w - 4, edge], [q.fx + w, edge - sign * 4], [q.fx + w, stop(q.fx + w)]], 1, false);
+        hexTop(v, q.fx, q.fy, F.motorBolt?.d ?? d, F.motorBolt);
       }
     } else {
       box(v, left + 12, Y + r, right - 12, floor);
@@ -441,12 +457,15 @@
       v.poly([[left, cap], [left, deck - 4], [left + 4, deck], [right - 4, deck], [right, deck - 4], [right, cap]]);
       for (const q of [left + 10, right - 10]) v.circle(q, cap - 7, 2.5);
       // Лапы, ребра опор и головки болтов на подкладках.
-      const leg = foot + 0.12 * m.h;
+      const leg = foot + (F.motorBolt?.footHeight ?? 0.12 * m.h);
       for (const xx of boltRows) {
         box(v, xx - 23, foot, xx + 23, leg);
         for (const sign of [-1, 1]) v.line(xx + sign * 21, leg, xx + sign * 14, Y - r);
-        box(v, xx - d, leg, xx + d, leg + 2);
-        hexSide(v, xx, leg + 2, 1.6 * d, d * 0.65);
+        if (F.motorBolt) footSide(v, xx, leg, -F.hc, F.motorBolt);
+        else {
+          box(v, xx - d, leg, xx + d, leg + 2);
+          hexSide(v, xx, leg + 2, 1.6 * d, d * 0.65);
+        }
       }
     }
     const cy = plan ? Y : (cap + floor) / 2;
@@ -507,23 +526,12 @@
       hexSide(v, x, lo - t, s, m, 0, -1);
       box(v, x - d / 2, hi - len, x + d / 2, lo - t - m);
     }
-    for (const [x, z] of g.feetH) {
-      if (z > 0) continue;
-      const {d, s, k, m, tw, washerD, L: len} = F.footBolt;
-      const under = -F.hc - L.zOff, tip = foot + tw - len, w = 2 * s / Math.sqrt(3);
-      box(v, x - washerD / 2, foot, x + washerD / 2, foot + tw);
-      hexSide(v, x, foot + tw, w, k);
-      box(v, x - washerD / 2, under - tw, x + washerD / 2, under);
-      hexSide(v, x, under - tw, w, m, 0, -1);
-      box(v, x - d / 2, tip, x + d / 2, under - tw - m);
-      for (const dx of [-d / 2, d / 2]) v.line(x + dx, under, x + dx, foot, 4);
-      v.line(x, tip - 4, x, foot + tw + k + 4, 3);
-    }
+    for (const [x, z] of g.feetH) if (z <= 0) footSide(v, x, foot, -F.hc - L.zOff, F.footBolt);
     // У каждой опоры свой прилив. Крышка опирается на его торец,
     // а головки винтов — на наружную плоскость крышки.
     // На тесной компоновке смотровой люк находится за опорами.
     const h = g.hatch, mask = new Raster(0.1);
-    const behind = clippedLines(v, mask), lid = h && h.z1 > 0 ? behind : v;
+    const lid = h && h.z1 > 0 ? clippedLines(v, mask) : v;
     for (const b of g.S.bosses) {
       if (b.c !== 1 || b.face <= top) continue;
       box(v, b.ax - b.bossR, top, b.ax + b.bossR, b.face);
@@ -550,27 +558,19 @@
       hexSide(cover ? v : lid, x, seat, screw.s, screw.k);
       if (cover) mask.rect(x - screw.s / 2, seat, x + screw.s / 2, seat + screw.k);
     });
-    // Видимые ступени ручки и щупа берём из тех же выдавливаний, что и в сборке.
-    const profile = (view, id, seat) => {
-      for (const op of H3.parts.find(p => p.id === id).geom.ops) {
-        if (op.cut || op.b <= seat + 0.01) continue;
-        const [x, , r] = op.loops[0].c;
-        box(view, x - r, op.a, x + r, op.b);
-      }
-    };
     if (g.vent) {
       const xs = g.vent.box.map(p => p[0]), ys = g.vent.box.map(p => p[1]);
       const left = Math.min(...xs), right = Math.max(...xs), base = Math.min(...ys);
       const [x, y] = g.vent.at;
       box(lid, left, top, right, base);
       box(lid, left, base, right, y);
-      profile(lid, 'ruchka_otdushina', y);
+      // Профиль ручки-отдушины по той же геометрии, что и в сборке.
+      for (const op of H3.parts.find(p => p.id === 'ruchka_otdushina').geom.ops) {
+        if (op.cut || op.b <= y + 0.01) continue;
+        const [cx, , r] = op.loops[0].c;
+        box(lid, cx - r, op.a, cx + r, op.b);
+      }
       lid.line(x, top - 7, x, y + g.vent.H + 7, 3);
-    }
-    if (g.lanternAt?.kind === 'dip') {
-      const {top: [x, y, z], boss} = g.lanternAt, dip = z > 0 ? behind : v;
-      box(dip, x - 15, top, x + 15, y + boss);
-      profile(dip, 'maslouk', y + boss);
     }
     if (g.plugAt?.d[0]) {
       const {face: [x, y], s, k, d} = g.plugAt;
@@ -610,15 +610,8 @@
     const edge = u >= 1 ? 0 : u >= 0.805 ? F.m.d30 / 2 : u > 0.74 ? mr * 0.89 : mr;
     p.poly([[F.fx1, -edge], [F.fx1, -F.Wf / 2], [F.fx0, -F.Wf / 2],
       [F.fx0, F.Wf / 2], [F.fx1, F.Wf / 2], [F.fx1, edge]], 1, false);
-    for (const pad of F.padsR.slice(0, 1).concat(F.padsM)) {
-      box(f, pad.x1, 0, pad.x2, pad.t);
-      if (pad === F.padsR[0]) continue; // Сквозной крепёж уже показан вместе с лапой.
-      const d = F.dMot / 2;
-      for (const q of F.motHoles.filter(q => q.fy < 0 && q.fx > pad.x1 && q.fx < pad.x2)) {
-        for (const s of [-1, 1]) f.line(q.fx + s * d, -F.hc, q.fx + s * d, pad.t, 4);
-        f.line(q.fx, -F.hc - 5, q.fx, pad.t + 8, 3);
-      }
-    }
+    // Сквозной крепёж показан вместе с соответствующей лапой.
+    for (const pad of F.padsR.slice(0, 1).concat(F.padsM)) box(f, pad.x1, 0, pad.x2, pad.t);
     // Подкладки частично перекрыты лапами и фланцем редуктора.
     const g = H3.geo;
     for (const pad of F.padsR) {
@@ -639,7 +632,7 @@
     const frameEnd = mark(fr, redFront, 'frame');
     mark(tp, redTop, 'frame');
     // Звёздочка посажена на выходной конец, выполнен проход в плите.
-    const x = out.pos[0], y = out.pos[1] + L.zOff - 2, yc = y + sp.centerFromBottom;
+    const x = out.pos[0], y = out.pos[1] + L.zOff - sp.projection, yc = y + sp.centerFromBottom;
     const yb = yc - sp.b / 2, yt = yc + sp.b / 2, radius = sp.D / 2, hub = sp.Dst / 2;
     for (const s of [-1, 1]) {
       const r = x + s * hub;
@@ -648,7 +641,7 @@
       mark(fr, boreStart, 'frame');
       f.line(r, -F.hc, r, y + sp.l, 4).line(r, -F.hc, r, yt);
       f.line(r, yb, r, y + 2).line(r, y + 2, r - s * 2, y);
-      f.line(x + s * sp.d / 2, y + 2, x + s * sp.d / 2, y + sp.l, 4);
+      f.line(x + s * sp.d / 2, y + sp.projection, x + s * sp.d / 2, y + sp.l, 4);
       for (const u of [0.69, 0.93]) f.line(x + s * radius * u, yb, x + s * radius * u, yt);
     }
     f.line(x - hub + 2, y, x + hub - 2, y);

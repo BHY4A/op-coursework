@@ -328,45 +328,12 @@
         plug = dp; plugAt.dp = dp;
       }
     }
-    // фонарный маслоуказатель — на стенке основания на уровне масла
-    let lan = null;
-    {
-      const solidB = baseOps.filter(o => !/отверстия под|срез по разъёму/.test(o.n));
-      const lvl = oilLevel(A, PL.n), n0 = lvl === null ? zBot + del + 30 : lvl, cands = [];
-      for (const dn of [0, 4, -4, 8, -8, 12, -12]) {
-        const n = n0 + dn; if (n + LAN.D / 2 + 4 > us - tf || n - LAN.D / 2 < zBot + del) continue;
-        S.cavs.forEach(cv => {
-          [0.5, 0.3, 0.7, 0.15, 0.85].forEach(f => {
-            const v = cv.y1 + (cv.y2 - cv.y1) * f, u = cv.x1 + (cv.x2 - cv.x1) * f;
-            cands.push({ c: W(cv.x1 + 2, v, n), d: PL.u.map(x => -x) }, { c: W(cv.x2 - 2, v, n), d: PL.u.slice() }, { c: W(u, cv.y1 + 2, n), d: PL.v.map(x => -x) }, { c: W(u, cv.y2 - 2, n), d: PL.v.slice() });
-          });
-        });
-      }
-      const avoid = covList.map(cv => ({ p: cv.pos, r: cv.g.Df / 2 })).concat(plugAt ? [{ p: plugAt.face, r: 15 }] : []);
-      const L = findLantern(q => inOpsW(solidB, q), cands, PL.n.slice(), avoid);
-      if (L) { lan = lanternBuild(L); lan.parts.forEach(p => { if (!parts.some(q => q.id === p.id)) parts.push(p); }); lan.items.forEach(it => extra.push(it)); }
-    }
-    // фонарный не поместился — жезловый в крышке корпуса
-    let dip = null;
-    if (!lan) {
-      const sB = baseOps.filter(o => !/отверстия под/.test(o.n)), sC = coverOps.filter(o => !/отверстия под|смотровой люк/.test(o.n));
-      const solid = q => inOpsW(sB, q) || inOpsW(sC, q);
-      const lvl = oilLevel(A, PL.n), tops = [];
-      const fr = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9];
-      S.cavs.forEach(cv => {
-        const us_ = fr.map(f => cv.x1 + (cv.x2 - cv.x1) * f).concat([cv.x1 + 8, cv.x2 - 8]), vs_ = fr.map(f => cv.y1 + (cv.y2 - cv.y1) * f).concat([cv.y1 + 8, cv.y2 - 8]);
-        us_.forEach(u => vs_.forEach(v => tops.push(W(u, v, zTop + 60))));
-      });
-      const hc = W((hatch.x1 + hatch.x2) / 2, (hatch.y1 + hatch.y2) / 2, zTop), hr = Math.hypot(hatch.x2 - hatch.x1, hatch.y2 - hatch.y1) / 2 + 14;
-      const D = findDipstick(solid, tops, PL.n.slice(), lvl === null ? zBot + del + 30 : lvl, partHitFn(A), [{ p: hc, r: hr }].concat(covList.map(cv => ({ p: cv.pos, r: cv.g.Df / 2 }))));
-      if (D) { dip = dipstickBuild(D); dip.parts.forEach(p => { if (!parts.some(q => q.id === p.id)) parts.push(p); }); dip.items.forEach(it => extra.push(it)); coverOps.push(dip.boss, dip.hole); }
-    }
     const insertBefore = (arr, add) => { const k = arr.findIndex(o => o.n === 'срез по разъёму'); arr.splice(k, 0, ...add); return arr; };
-    insertBefore(baseOps, (lan ? [lan.pad].concat(lan.cuts) : []).concat(lowerSeats, holeOps, plugOps, boltHoleOps));
+    insertBefore(baseOps, lowerSeats.concat(holeOps, plugOps, boltHoleOps));
     insertBefore(coverOps, upperSeats.concat(holeOps, boltHoleOps));
     const lid = hatchLid({ base, can, nw, W, nDir: PL.n, rect: hatch, top: zTop + 5 });
     coverOps.push(lid.holeOp); lid.parts.forEach(p => { if (!parts.some(q => q.id === p.id)) parts.push(p); }); lid.items.forEach(it => extra.push(it));
-    const fasteners = { b2: f2, b3: f3, pins: { d: 8, L: pinL, n: G.pins.length }, screws: { d: dks, L: scrL, n: nScr }, plug, plugAt, lid: { d: lid.d, L: lid.L, n: lid.n }, lantern: lan ? lan.fast : null, lanternAt: lan ? lan.at : (dip ? dip.at : null), vent: lid.vent };
+    const fasteners = { b2: f2, b3: f3, pins: { d: 8, L: pinL, n: G.pins.length }, screws: { d: dks, L: scrL, n: nScr }, plug, plugAt, lid: { d: lid.d, L: lid.L, n: lid.n }, vent: lid.vent };
     const feet = { up: PL.n.slice(), bottom: zBot, d: ft.d1, holes: [] };
     [ft.hx1 - ft.K1 / 2, ft.hx2 + ft.K1 / 2].forEach(u => [fb.y1 + ft.K1 / 2 + 6, fb.y2 - ft.K1 / 2 - 6].forEach(v => feet.holes.push(W(u, v, zBot))));
     return { baseOps, coverOps, parts, extra, fasteners, feet, lvl: { us: dot(W(0, 0, us), PL.n), zFoot: dot(W(0, 0, zFoot), PL.n), zBot: dot(W(0, 0, zBot), PL.n) } };
@@ -387,14 +354,15 @@
     const bearingPart = b => { const id = 'podsh_' + String(b.id).replace(/[^0-9A-Za-z]/g, ''); if (!bPart[id]) { bPart[id] = { id, name: 'Подшипник ' + b.id, kind: 'bearing', geom: { d: b.d, D: b.D, B: b.T || b.B, roller: b.kind === 'taper' }, file: id + '.m3d', material: 'ШХ15 ГОСТ 801-78', std: true }; parts.push(bPart[id]); } return bPart[id].file; };
     const dks = H.dks || 8;
     const covList = [];
-    const cover = (pos, out, Dd, sealSeg, ext) => {
+    const cover = (pos, out, Dd, sealSeg, ext, seatD) => {
       const ls = r2(8 + (ext || 0));
-      const g = { D: r2(Dd), Df: r2(Dd + 4.4 * dks + 8), tf: Math.max(8, Math.round(1.1 * dks)), ls, dSeal: sealSeg ? r2(2 * sealSeg.r + 2) : 0, dks, n: Dd > 100 ? 6 : 4 };
+      const g = { D: r2(Dd), Df: r2(Dd + 4.4 * dks + 8), tf: Math.max(8, Math.round(1.1 * dks)), ls, dSeal: seatD || (sealSeg ? r2(2 * sealSeg.r + 2) : 0), dks, n: Dd > 100 ? 6 : 4 };
       const id = `kr_${sealSeg ? 's' : 'g'}_${Math.round(Dd)}${sealSeg ? '_' + Math.round(g.dSeal) : ''}${ls !== 8 ? '_l' + Math.round(ls) : ''}`;
       if (!parts.some(p => p.id === id)) parts.push({ id, name: sealSeg ? 'Крышка подшипника сквозная' : 'Крышка подшипника глухая', kind: 'cover', geom: g, file: id + '.m3d', material: 'СЧ15 ГОСТ 1412-85', density: 7.1 });
       const item = { file: id + '.m3d', pos: pos.map(r2), axes: axesFor(out) };
       extra.push(item);
       covList.push({ pos, out, g, item });
+      return g;
     };
     // винты крышек и резьбовые отверстия под них (вырезы в корпусе)
     const screws = (solid, obst) => {
@@ -540,116 +508,6 @@
     const a1 = pl.face[ai] + pl.d[ai] * 1, a2 = pl.inner[ai] - pl.d[ai] * 1.5;
     return { n: 'отверстие под пробку', base, a: r2(Math.min(a1, a2)), b: r2(Math.max(a1, a2)), loops: [{ c: [r2(pl.face[cc[0]]), r2(pl.face[cc[1]]), r2(dp / 2)] }], cut: true }; };
 
-  /* фонарный маслоуказатель (Чернавский, рис. 10.36: d = 32, D = 60, D1 = 49, l = 12, винты М6, отверстия ⌀4):
-     ставится на наружную плоскую стенку основания на уровне масла. Место подбирается по модели: за прокладкой
-     (приливом) — сплошная стенка, снаружи ничего нет, рядом нет крышек подшипников и пробки.
-     cands — точки внутри полости с направлением d наружу; up — мировое «вверх». */
-  const LAN = { d: 32, D: 60, D1: 49, l: 12, fl: 5, pad: 4, ds: 6 };
-  function findLantern(solid, cands, up, avoid) {
-    const Rp = LAN.D / 2 + 3, Hh = LAN.pad + LAN.l + 2;
-    for (const { c, d } of cands) {
-      const at = t => [0, 1, 2].map(i => c[i] + d[i] * t);
-      if (solid(c)) continue;
-      let t1 = null, t2 = null;
-      for (let t = 0; t <= 60; t += 0.5) { const sd = solid(at(t)); if (t1 === null && sd) t1 = t; else if (t1 !== null && !sd) { t2 = t; break; } }
-      const DB = root.LANDBG, R_ = r => { if (DB) DB.push({ c, d, t1, t2, r }); };
-      if (t1 === null || t2 === null || t1 > 20 || t2 - t1 > 25 || t2 - t1 < 6) { R_('wall'); continue; }
-      const e2 = crossV(d, up);
-      const pt = (t, r, a) => at(t).map((v, k) => v + r * (Math.cos(a) * up[k] + Math.sin(a) * e2[k]));
-      // наружная поверхность под прокладкой: выход из металла по кольцам Rp и Rp/2 — прилив выравнивает выпуклость (прилив червяка) до 25 мм
-      let tMin = Infinity, tMax = -Infinity, bad = false;
-      for (const r of [Rp, Rp * 0.7, Rp / 2]) for (let i = 0; i < 16 && !bad; i++) {
-        const a = i * Math.PI / 8;
-        let ti = null; for (let t = 0; t <= t1 + 20; t += 0.5) if (solid(pt(t, r, a))) { ti = t; break; }
-        if (ti === null) { bad = true; break; }
-        let te = null; for (let t = ti; t <= ti + 45; t += 0.5) if (!solid(pt(t, r, a))) { te = t; break; }
-        if (te === null || te - ti < 5) { bad = true; break; } tMin = Math.min(tMin, te); tMax = Math.max(tMax, te);
-      }
-      tMax = Math.max(tMax, t2); tMin = Math.min(tMin, t2);
-      if (bad || tMax - tMin > 25 || tMin - t1 < 6) { R_('flat ' + (bad ? 'bad' : (tMax - tMin) + '/' + (tMin - t1))); continue; }
-      // металл под резьбовыми отверстиями винтов М6 (окружность D1)
-      let wallS = Infinity;
-      for (const ang of [45, 135, 225, 315]) { const a = ang * Math.PI / 180; let ti = null; for (let t = 0; t <= tMax; t += 0.5) if (solid(pt(t, LAN.D1 / 2, a))) { ti = t; break; } wallS = Math.min(wallS, ti === null ? 0 : tMax - ti); }
-      if (LAN.pad + wallS - 2 < 8) { R_('thread'); continue; }
-      const vent = s => at(t1 - 1).map((v, k) => v + s * (LAN.d / 2 - 4) * up[k]);
-      if (solid(vent(1)) || solid(vent(-1))) { R_('vent'); continue; }
-      const ring = (t, r) => { for (let i = 0; i < 16; i++) if (solid(pt(t, r, i * Math.PI / 8))) return false; return true; };
-      if (![0.5, Hh / 2, Hh].every(dt => ring(tMax + dt, Rp + 1.5) && ring(tMax + dt, Rp / 2) && !solid(at(tMax + dt)))) { R_('out'); continue; }
-      const f = at(tMax);
-      if ((avoid || []).some(a => Math.hypot(f[0] - a.p[0], f[1] - a.p[1], f[2] - a.p[2]) < a.r + Rp + 4)) { R_('avoid'); continue; }
-      return { face: f, inner: at(t1), d, up, e2, wall: tMax - t1, bulge: tMax - tMin, wallS };
-    }
-    return null;
-  }
-  /* по найденному месту: вырезы и прилив в корпусе, деталь «Маслоуказатель фонарный», винты М6 */
-  function lanternBuild(L) {
-    const cy = (name, p0, t0, t1, rr, cut) => { const ai = axisIdx(L.d), b = BASE_OF_AXIS[ai], cc = CAN[b], a1 = p0[ai] + L.d[ai] * t0, a2 = p0[ai] + L.d[ai] * t1; return { n: name, base: b, a: r2(Math.min(a1, a2)), b: r2(Math.max(a1, a2)), loops: [{ c: [r2(p0[cc[0]]), r2(p0[cc[1]]), r2(rr)] }], cut: !!cut }; };
-    const multi = (name, pts, t0, t1, rr, cut) => { const o = cy(name, pts[0], t0, t1, rr, cut); const cc = CAN[o.base]; o.loops = pts.map(p => ({ c: [r2(p[cc[0]]), r2(p[cc[1]]), r2(rr)] })); return o; };
-    const off = (p, s1, s2) => p.map((v, k) => v + s1 * L.up[k] + s2 * L.e2[k]);
-    const Rp = LAN.D / 2 + 3, F = LAN.pad, depth = Math.min(14, LAN.pad + L.wallS - 2);
-    const scr = [45, 135, 225, 315].map(a => off(L.face, LAN.D1 / 2 * Math.cos(a * Math.PI / 180), LAN.D1 / 2 * Math.sin(a * Math.PI / 180)));
-    const vents = [1, -1].map(s => off(L.face, s * (LAN.d / 2 - 4), 0));
-    const pad = cy('прилив под маслоуказатель', L.face, -(L.bulge || 0) - 1, F, Rp);
-    const cuts = [multi('отверстия маслоуказателя ⌀4', vents, -L.wall - 1, F + 1, 2, true), multi('резьбовые отверстия под винты маслоуказателя', scr, F - depth, F + 0.5, 0.42 * LAN.ds, true)];
-    const ops = [cy('фланец маслоуказателя', L.face, F, F + LAN.fl, LAN.D / 2), cy('корпус маслоуказателя', L.face, F + LAN.fl, F + LAN.l, LAN.d / 2 + 3),
-      multi('отверстия под винты', scr, F - 1, F + LAN.fl + 1, (LAN.ds + 0.6) / 2, true)];
-    const Ls = LEN.filter(v => v <= LAN.fl + depth - 1).pop() || 12, [sk, kk] = hexOf(LAN.ds);
-    const part = { id: 'maslouk', name: 'Маслоуказатель фонарный', kind: 'ops', geom: { ops }, file: 'maslouk.m3d', material: 'Ст3 ГОСТ 380-2005', density: 7.85 };
-    const screw = { id: `screw_M${LAN.ds}x${Ls}`, name: `Винт М${LAN.ds}×${Ls} ГОСТ 7808-70`, kind: 'bolt', geom: { d: LAN.ds, L: Ls, s: sk, k: kk }, file: `screw_M${LAN.ds}x${Ls}.m3d`, material: 'Сталь 35 ГОСТ 1050-2013', std: true };
-    const ax = axesFor(L.d.map(c => -c));
-    const items = [{ file: part.file, pos: [0, 0, 0], axes: [1, 0, 0, 0, 1, 0] }].concat(scr.map(p => ({ file: screw.file, pos: p.map((v, k) => r2(v + L.d[k] * (F + LAN.fl))), axes: ax })));
-    return { pad, cuts, parts: [part, screw], items, at: { face: L.face.map(r2), d: L.d, up: L.up, D: LAN.D, l: LAN.l + LAN.pad }, fast: { d: LAN.ds, L: Ls, n: 4 } };
-  }
-  /* жезловый маслоуказатель в крышке корпуса (Чернавский, рис. 10.34, б, в: головка ⌀22, резьба М16, стержень ⌀6 с рисками
-     уровней) — когда фонарный не помещается (низкое основание, лапы). Вертикально сверху через стенку крышки до уровня масла;
-     место подбирается по модели: одна стенка 6…16 мм, ниже — свободная полость без колёс и валов, выше — свободно. */
-  const DIP = { dh: 22, dt: 16, dr: 6, boss: 6, head: 22 };
-  function findDipstick(solid, tops, up, level, partHit, avoid) {
-    const rodR = DIP.dr / 2;
-    for (const p0 of tops) {
-      const at = t => [0, 1, 2].map(i => p0[i] - up[i] * t);
-      if (solid(p0)) continue;
-      let tA = null, tB = null;
-      for (let t = 0; t <= 400; t += 0.5) { const sd = solid(at(t)); if (tA === null && sd) tA = t; else if (tA !== null && !sd) { tB = t; break; } }
-      const DB = root.DIPDBG, R_ = r => { if (DB) DB.push({ p0, tA, tB, r }); };
-      if (tA === null || tB === null || tB - tA < 6 || tB - tA > 16 || tA < DIP.head + DIP.boss + 4) { R_('wall'); continue; }
-      const lv = dotV(p0, up) - level, tEnd = lv + 12;            // низ стержня — на 12 мм ниже уровня
-      if (tEnd < tB + 20) { R_('short'); continue; }
-      const e1 = Math.abs(up[0]) < 0.9 ? crossV(up, [1, 0, 0]) : crossV(up, [0, 1, 0]), n1 = Math.hypot(...e1), u1 = e1.map(x => x / n1), u2 = crossV(up, u1);
-      const ring = (t, r) => [...Array(8).keys()].map(i => { const a = i * Math.PI / 4; return at(t).map((v, k) => v + r * (Math.cos(a) * u1[k] + Math.sin(a) * u2[k])); });
-      let ok = true;
-      for (let t = tB + 0.5; t <= tEnd + 1 && ok; t += 2) { if (solid(at(t)) || ring(t, rodR + 3).some(q => solid(q) || partHit(q))) ok = false; }
-      if (!ok) { R_('rod'); continue; }
-      // бобышка и головка снаружи: свободно в радиусе бобышки
-      for (let t = tA - 0.5; t >= tA - DIP.boss - DIP.head - 2 && ok; t -= 2) if (solid(at(t)) || ring(t, 16).some(q => solid(q) || partHit(q))) ok = false;
-      if (!ok || ring(tA + 1, 15).some(q => !solid(q))) { R_(ok ? 'flat' : 'head'); continue; }
-      const f = at(tA);
-      if ((avoid || []).some(a => Math.hypot(f[0] - a.p[0], f[1] - a.p[1], f[2] - a.p[2]) < a.r + 18)) { R_('avoid'); continue; }
-      return { top: f, up, wall: tB - tA, len: tEnd - tA };
-    }
-    return null;
-  }
-  function dipstickBuild(D) {
-    const ai = axisIdx(D.up), b = BASE_OF_AXIS[ai], cc = CAN[b], s = D.up[ai];
-    const cy = (name, t0, t1, rr, cut) => { const a1 = D.top[ai] + s * t0, a2 = D.top[ai] + s * t1; return { n: name, base: b, a: r2(Math.min(a1, a2)), b: r2(Math.max(a1, a2)), loops: [{ c: [r2(D.top[cc[0]]), r2(D.top[cc[1]]), r2(rr)] }], cut: !!cut }; };
-    const B = DIP.boss;
-    const boss = cy('бобышка маслоуказателя', -1, B, 15);
-    const hole = cy('резьбовое отверстие М16 под маслоуказатель', -D.wall - 1, B + 1, 0.42 * DIP.dt, true);
-    const ops = [cy('стержень ⌀6', -D.len, -D.wall + 1, DIP.dr / 2), cy('резьбовая часть М16', -D.wall + 1, B, 0.42 * DIP.dt - 0.2), cy('бурт ⌀20', B, B + 3, 10), cy('шейка ⌀10', B + 3, B + 15, 5), cy('головка ⌀22', B + 15, B + DIP.head, DIP.dh / 2)];
-    const part = { id: 'maslouk', name: 'Маслоуказатель жезловый', kind: 'ops', geom: { ops }, file: 'maslouk.m3d', material: 'Ст3 ГОСТ 380-2005', density: 7.85 };
-    return { boss, hole, parts: [part], items: [{ file: part.file, pos: [0, 0, 0], axes: [1, 0, 0, 0, 1, 0] }], at: { kind: 'dip', top: D.top.map(r2), up: D.up, len: r2(D.len), boss: B } };
-  }
-  // детали внутри полости (колёса, валы) — точка p задевает их с запасом
-  const partHitFn = A => p => A.wheels.some(w => { const da = w.g.daM || w.g.da || w.g.dae || 100, q = [0, 1, 2].map(i => p[i] - w.pos[i]), t = dotV(q, w.ax), rr = Math.hypot(q[0] - t * w.ax[0], q[1] - t * w.ax[1], q[2] - t * w.ax[2]);
-      return (Math.abs(t) <= (w.g.b || 20) / 2 + 4 && rr <= da / 2 + 4) || (Math.abs(t) <= Math.max(w.g.b || 20, w.g.lst || 0) / 2 + 4 && rr <= (w.g.dst || 0.4 * da) / 2 + 4); })
-    || A.shafts.some(sf => { const q = [0, 1, 2].map(i => p[i] - sf.pos[i]), t = dotV(q, sf.ax), rr = Math.hypot(q[0] - t * sf.ax[0], q[1] - t * sf.ax[1], q[2] - t * sf.ax[2]);
-      return sf.segs.some(g => t >= g.x0 - 4 && t <= g.x1 + 4 && rr <= (g.gear ? (g.gear.da || g.gear.dae || 2 * g.r) / 2 : g.r) + 4); });
-  // уровень масла: нижние точки колёс + погружение ~10 мм (окно маслоуказателя ⌀32 перекрывает нижний и верхний уровни)
-  const oilLevel = (A, up) => { const b = A.wheels.map(w => { const c = Math.abs(dotV(w.ax, up)), r = (w.g.daM || w.g.da || w.g.dae || 100) / 2; return dotV(w.pos, up) - r * Math.sqrt(Math.max(0, 1 - c * c)) - (w.g.b || 20) / 2 * c; });
-    // червяк и шестерни на валах (червяк внизу — масло по виток червяка)
-    A.shafts.forEach(sf => sf.segs.forEach(g => { if (!g.gear || g.gear.kind === 'bevel') return; const c = Math.abs(dotV(sf.ax, up)), r = (g.gear.da || 2 * g.r) / 2, mid = (g.x0 + g.x1) / 2; b.push(dotV(sf.pos, up) + mid * dotV(sf.ax, up) - r * Math.sqrt(Math.max(0, 1 - c * c)) - (g.x1 - g.x0) / 2 * c); }));
-    return b.length ? Math.min(...b) + 10 : null; };
-
   /* точка внутри тела из операций (выдавливания и вырезы по порядку) — для подбора крепежа по месту */
   function inOpsW(ops, p) {
     const NR = { XOY: 2, XOZ: 1, YOZ: 0 }, CN = { XOY: [0, 1], XOZ: [0, 2], YOZ: [1, 2] };
@@ -698,7 +556,8 @@
      разъём горизонтальный, между нижними и верхними подшипниками вертикальных валов. */
   function housingV(R, P, T) {
     const AS = root.DRWASM, A = AS.asmData(R, P, T), H = R.H || {};
-    const del = H.del || 8, gap = H.gap || 10, K = H.K || 24, K1 = (H.K1 || 20) + 8, pF = H.p || 18, tf = 1.5 * del;
+    const { del, K, t: pF, s: tf } = H;
+    const K1 = Math.max(H.K2 - del, 28);
     const PL = { u: [1, 0, 0], v: [0, 1, 0], n: [0, 0, 1] };
     const S = AS.sectionView(A, R, PL, 1);
     const xy = p => ({ p: p.map(q => [r2(q[0]), r2(q[1])]) });
@@ -710,7 +569,7 @@
     // Одинаковая глубина по всей длине коробки, с зазором до наибольшего венца.
     const gearDepth = Math.ceil(Math.max(40,
       ...A.wheels.map(w => (w.g.daM || w.g.da || w.g.dae || 100) / 2),
-      ...A.shafts.flatMap(s => s.segs.map(q => q.gear && q.gear.da ? q.gear.da / 2 : q.r))) + gap);
+      ...A.shafts.flatMap(s => s.segs.map(q => q.gear && q.gear.da ? q.gear.da / 2 : q.r))) + R.L.y1);
     // Угловой проём не менее 32×30 с ободком 12 и запасом 2 по краю.
     const hatchDepth = S.bosses.filter(b => b.c === 1 && b.face > b.wallIn).map(b => {
       const dx = Math.max(0, b.ax - S.cav.x1 - 58);
@@ -751,7 +610,11 @@
     S.inPlane.filter(s => s.tubeFl).forEach(s => { ys = Math.min(ys, Math.floor(s.tubeFl.y1 - 1)); });
     S.inPlane.forEach(s => {
       const c = s.horiz ? 0 : 1, ax = s.o[1 - c], D = (s.b ? s.b.D : 2 * s.segs[0].r + 30) / 2;
-      S.bores.filter(b => b.c === c && Math.abs((c === 0 ? (b.y1 + b.y2) : (b.x1 + b.x2)) / 2 - ax) < 0.5).forEach((b, i) => ops.push(cyl('расточка ⌀' + Math.round(2 * D) + ' ' + (i + 1), c, c === 0 ? b.x1 : b.y1, c === 0 ? b.x2 : b.y2, c === 0 ? [0, ax, 0] : [ax, 0, 0], D, true)));
+      S.bores.filter(b => b.c === c && Math.abs((c === 0 ? (b.y1 + b.y2) : (b.x1 + b.x2)) / 2 - ax) < 0.5).forEach((b, i) => {
+        const r = b.r || D;
+        const name = b.r ? 'отверстие в упоре стакана' : 'расточка ⌀' + Math.round(2 * r) + ' ' + (i + 1);
+        ops.push(cyl(name, c, c === 0 ? b.x1 : b.y1, c === 0 ? b.x2 : b.y2, c === 0 ? [0, ax, 0] : [ax, 0, 0], r, true));
+      });
     });
     // Фланец и две опорные полосы доходят до обеих торцевых стенок.
     const zW = zB, flR = { x1: xW1 - K, x2: xW2 + K, z1: -(zW + K), z2: zW + K };
@@ -765,8 +628,12 @@
     const footX = offset + footBolt.washerD / 2 + 3;
     const yFeet = Math.round(Math.min(yBot, ...(lowFace.length ? lowFace.map(f => f - 20) : [yBot])));
     const strips = [[-(zB + K1), -(zB - del)], [zB - del, zB + K1]];
-    const foot = sXZ('лапы', yFeet, yBot + pF, strips.map(([z1, z2]) => rectXZ(xW1 - footX, z1, xW2 + footX, z2)));
-    ops.splice(ops.findIndex(o => o.cut), 0, foot);
+    // t относится к привалочной плите. Ниже картера боковые стенки
+    // продолжаются до плит, оставляя выходной вал и крышки свободными.
+    const ribs = sXZ('стенки под лапы', yFeet + pF - 1, yBot + 1,
+      [-zB, zB - del].map(z => rectXZ(xW1, z, xW2, z + del)));
+    const foot = sXZ('лапы', yFeet, yFeet + pF, strips.map(([z1, z2]) => rectXZ(xW1 - footX, z1, xW2 + footX, z2)));
+    ops.splice(ops.findIndex(o => o.cut), 0, ribs, foot);
     // отверстия: фланец (по контуру), штифты, лапы
     const d3 = H.d3 || 10, dh = d3 + 1, d1 = mountD + 2;
     const clear = (x, z, r) => {
@@ -791,7 +658,7 @@
     if (pinC.length) ops.push(sXZ('отверстия под штифты', ys - tf - 10, ys + tf + 10, pinC.map(([x, z]) => ({ c: [r2(x), r2(z), 4] })), true));
     const feetH = [];
     for (const x of [xW1 - offset, xW2 + offset]) for (const z of [-(zB + K1 / 2 - del / 2), zB + K1 / 2 - del / 2]) feetH.push([r2(x), r2(z)]);
-    ops.push(sXZ('отверстия в лапах', yFeet - 1, yBot + pF + 1, feetH.map(([x, z]) => ({ c: [x, z, r2(d1 / 2)] })), true));
+    ops.push(sXZ('отверстия в лапах', yFeet - 1, foot.b + 1, feetH.map(([x, z]) => ({ c: [x, z, r2(d1 / 2)] })), true));
     // В первую очередь ставим люк между крышками подшипников, оставляя
     // 12 мм на ободок и обычно 4 мм между ободком и круглым приливом.
     const upB = vb.filter(b => b.face > b.wallIn).sort((a, b) => a.ax - b.ax);
@@ -830,7 +697,27 @@
     S.covers.forEach(cv => {
       const s = cv.s, c = s.horiz ? 0 : 1, av = c === 0 ? [1, 0, 0] : [0, 1, 0], ax = s.o[1 - c], pl = cv.q || {};
       const sealSeg = (s.segs || []).find(g => g.role === 'seal' && (pl.left ? g.x1 <= pl.a + 0.5 : g.x0 >= pl.b - 0.5));
-      HW.cover(c === 0 ? [cv.face, ax, 0] : [ax, cv.face, 0], av.map(x => x * cv.dir), 2 * cv.D, sealSeg, cv.ext);
+      const seal = s.horiz && s.cartridge && sealSeg && R.inputCup ? R.dims.s11 : null;
+      const cap = HW.cover(c === 0 ? [cv.face, ax, 0] : [ax, cv.face, 0], av.map(x => x * cv.dir), 2 * cv.D, sealSeg, cv.ext, seal?.D);
+      if (!seal) return;
+      // Общая с разрезом привязка всех деталей к оси вала-шестерни.
+      // Метрическая резьба на валу и в гайке показана номинальным цилиндром.
+      const xSeal = pl.b + cap.ls + cap.tf - seal.h;
+      const cuff = { kind: 'inputSeal', name: `Манжета 1-${seal.d}×${seal.D} ГОСТ 8752-79`, x0: xSeal, l: seal.h, D: seal.D, d: seal.d };
+      for (const q of R.inputRings.concat(cuff)) {
+        const id = q.kind, file = id + '.m3d', std = q === cuff;
+        const ring = [cyl(q.name, 0, 0, q.l, [0, 0, 0], q.D / 2), cyl('Отверстие', 0, -1, q.l + 1, [0, 0, 0], q.d / 2, true)];
+        if (q.slot) {
+          const a = q.slot / 2, b = q.D / 2;
+          const slots = [-1, 1].flatMap(sign => {
+            const u = sign * (b - q.depth), v = sign * (b + 1);
+            return [{ p: [[u, -a], [v, -a], [v, a], [u, a]] }, { p: [[-a, u], [a, u], [a, v], [-a, v]] }];
+          });
+          ring.push({ n: 'Пазы под ключ', base: 'YOZ', a: -1, b: q.l + 1, loops: slots, cut: true });
+        }
+        HW.parts.push({ id, name: q.name, kind: 'ops', geom: { ops: ring }, file, std, material: std ? 'Резина' : 'Сталь 45 ГОСТ 1050-2013', density: std ? 1.2 : 7.85 });
+        HW.extra.push({ file, pos: s.pos.map((v, j) => r2(v + s.ax[j] * q.x0)), axes: axesFor(s.ax) });
+      }
     });
     const solidAllV = ops.filter(o => !/отверстия под|срез по разъёму/.test(o.n)), sc = HW.screws(q => inOpsW(solidAllV, q), holes.map(([x, z]) => ({ p: [x, ys, z], d: [0, 1, 0], r: (d3 + 1) / 2 })));
     const fl3 = HW.bolts(d3, holes.map(([x, z]) => [x, ys + tf, z]), [0, -1, 0], 2 * tf);
@@ -865,24 +752,6 @@
         plug = dp; plugAt.dp = dp;
       }
     }
-    // фонарный маслоуказатель — на передней/задней стенке основания на уровне масла
-    let lan = null;
-    {
-      const solidB = ops.filter(o => !/отверстия под/.test(o.n) && !(o.cut && /срез/.test(o.n)));
-      const lvl = oilLevel(A, [0, 1, 0]), y0 = lvl === null ? yBot + del + 30 : lvl, cands = [];
-      for (const dy of [0, 4, -4, 8, -8, 12, -12]) {
-        const y = y0 + dy; if (y + LAN.D / 2 + 4 > ys - tf) continue;
-        S.cavs.forEach((cv, j) => {
-          if (y - LAN.D / 2 < cv.y1 || y + LAN.D / 2 > cv.y2 + del) return;
-          // Наблюдатель со стороны −Z. Маслоуказатель за плоскостью разреза.
-          [0.5, 0.35, 0.65, 0.2, 0.8].forEach(f => { const z = f * cavZ[j]; cands.push({ c: [cv.x1 + 2, y, z], d: [-1, 0, 0] }, { c: [cv.x2 - 2, y, z], d: [1, 0, 0] }); });
-
-        });
-      }
-      const avoid = HW.covList.map(cv => ({ p: cv.pos, r: cv.g.Df / 2 })).concat(plugAt ? [{ p: plugAt.face, r: 15 }] : []);
-      const L = findLantern(q => q[1] < ys && inOpsW(solidB, q), cands, [0, 1, 0], avoid);
-      if (L) { lan = lanternBuild(L); lan.parts.forEach(p => { if (!HW.parts.some(q => q.id === p.id)) HW.parts.push(p); }); lan.items.forEach(it => HW.extra.push(it)); }
-    }
     // стакан вала-шестерни принадлежит крышке; если он чуть опускается ниже разъёма, в основании за фланцем осталась бы тонкая «стружка» —
     // срезаем её от края фланца разъёма до торца стакана
     S.inPlane.filter(s => s.tube).forEach(s => {
@@ -892,7 +761,7 @@
       if (t.x2 > flR.x2) tubeCuts.push(cyl('срез стакана за фланцем', 0, flR.x2, t.x2 + 10, ctr, bossR + 1, true));
       if (t.x1 < flR.x1) tubeCuts.push(cyl('срез стакана за фланцем', 0, t.x1 - 10, flR.x1, ctr, bossR + 1, true));
     });
-    const baseOps = ops.concat(sc.holeOps, plugOps, lan ? [lan.pad].concat(lan.cuts) : [], tubeCuts, [sXZ('срез по разъёму', ys, yTop + 300, [big], true)]);
+    const baseOps = ops.concat(sc.holeOps, plugOps, tubeCuts, [sXZ('срез по разъёму', ys, yTop + 300, [big], true)]);
     const coverOps = ops.filter(o => !/лапах|лапы/.test(o.n)).concat(sc.holeOps, [sXZ('срез по разъёму', yFeet - 300, ys, [big], true)]);
     let lid = null;
     if (hatch) {
@@ -900,30 +769,9 @@
       lid = hatchLid({ base: 'XOZ', can: (u, v) => [u, v], nw: n => n, W: (u, v, n) => [u, n, v], nDir: [0, 1, 0], rect: { x1: hatch.x1, y1: hatch.z1, x2: hatch.x2, y2: hatch.z2 }, top: hatch.y + 5 });
       coverOps.push(lid.holeOp); lid.parts.forEach(p => { if (!HW.parts.some(q => q.id === p.id)) HW.parts.push(p); }); lid.items.forEach(it => HW.extra.push(it));
     }
-    let dip = null;
-    if (!lan) {
-      const sB = baseOps.filter(o => !/отверстия под/.test(o.n)), sC = coverOps.filter(o => !/отверстия под|смотровой люк/.test(o.n));
-      const solid = q => inOpsW(sB, q) || inOpsW(sC, q);
-      const lvl = oilLevel(A, [0, 1, 0]), tops = [];
-      const fr = [0.5, 0.35, 0.65, 0.2, 0.8, 0.1, 0.9];
-      S.cavs.forEach((cv, j) => {
-        const xs = fr.map(f => cv.x1 + (cv.x2 - cv.x1) * f);
-        const edge = 15 + 5 - del; // радиус бобышки и 5 мм до наружной кромки
-        xs.push(cv.x1 + edge, cv.x2 - edge);
-        xs.forEach(x => fr.forEach(f => tops.push([x, yTop + 60, (2 * f - 1) * cavZ[j]])));
-      });
-      // По возможности головку щупа не совмещаем на главном виде
-      // с верхними опорами валов и крышкой люка.
-      const behind = ([x]) => upB.some(b => Math.abs(x - b.ax) < b.bossR + 16) ||
-        (hatch != null && x > hatch.x1 - 28 && x < hatch.x2 + 28);
-      tops.sort((a, b) => (a[2] < 0) - (b[2] < 0) || Number(behind(a)) - Number(behind(b)) || Math.abs(a[2]) - Math.abs(b[2]));
-      const avoid = HW.covList.map(cv => ({ p: cv.pos, r: cv.g.Df / 2 })).concat(hatch ? [{ p: [(hatch.x1 + hatch.x2) / 2, hatch.y, (hatch.z1 + hatch.z2) / 2], r: Math.hypot(hatch.x2 - hatch.x1, hatch.z2 - hatch.z1) / 2 + 14 }] : []);
-      const D = findDipstick(solid, tops, [0, 1, 0], lvl === null ? yBot + del + 30 : lvl, partHitFn(A), avoid);
-      if (D) { dip = dipstickBuild(D); dip.parts.forEach(p => { if (!HW.parts.some(q => q.id === p.id)) HW.parts.push(p); }); dip.items.forEach(it => HW.extra.push(it)); coverOps.push(dip.boss, dip.hole); }
-    }
-    const fasteners = { b2: null, b3: fl3, pins: { d: 8, L: pinL, n: pinC.length }, screws: { d: H.dks || 8, L: sc.L, n: sc.n }, plug, plugAt, lid: lid ? { d: lid.d, L: lid.L, n: lid.n } : null, lantern: lan ? lan.fast : null, lanternAt: lan ? lan.at : (dip ? dip.at : null), vent: lid ? lid.vent : null };
+    const fasteners = { b2: null, b3: fl3, pins: { d: 8, L: pinL, n: pinC.length }, screws: { d: H.dks || 8, L: sc.L, n: sc.n }, plug, plugAt, lid: lid ? { d: lid.d, L: lid.L, n: lid.n } : null, vent: lid ? lid.vent : null };
     const feet = { up: [0, 1, 0], bottom: yFeet, d: d1, holes: feetH.map(([x, z]) => [x, yFeet, z]) };
-    const geo = { S, ys, cavZ, Wz, del, tf, K, K1, footX, foot, footBolt, pF, xW1, xW2, yBot, yFeet, yTop, flR, zW, zB, holes, pinC, feetH, hatch, dh, d1, d3, plugAt, lanternAt: lan ? lan.at : (dip ? dip.at : null),
+    const geo = { S, ys, cavZ, Wz, del, tf, K, K1, footX, foot, footBolt, pF, xW1, xW2, yBot, yFeet, yTop, flR, zW, zB, holes, pinC, feetH, hatch, dh, d1, d3, plugAt,
       covers: HW.covList.map(({ pos, out, g }) => ({ pos, out, g })), vent: fasteners.vent,
       screws: { ...fasteners.screws, hex: hexOf(fasteners.screws.d) },
       bolts: fl3 ? { ...fl3, hex: hexOf(fl3.d) } : null };

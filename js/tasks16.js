@@ -39,10 +39,10 @@
   /* корпус по [М] задания 1 (п. 1.8) */
   function housing1(rep, aw) {
     const R = {};
-    const del = Math.max(8, Math.ceil(0.025 * aw + 3)), del1 = Math.max(8, Math.ceil(0.02 * aw + 3));
+    const del = Math.max(8, Math.ceil(0.025 * aw + 3)), del1 = Math.max(del, Math.ceil(0.02 * aw + 3));
     rep.h('1.8.1', 'Расчёт толщины стенок корпуса и крышки редуктора', 3);
     rep.eq({ lhs: '\\delta', f: '0{,}025\\cdot a_{w}+(1\\ldots 5)', s: `0{,}025\\cdot ${n(aw)}+(1\\ldots 5)`, raw: `${n(0.025 * aw + 1)}\\ldots ${n(0.025 * aw + 5)}\\ \\Rightarrow\\ ${del}`, u: 'мм', d: 'Толщина стенки основания корпуса (не менее 8 мм по условиям литья).' });
-    rep.eq({ lhs: '\\delta_{1}', f: '0{,}02\\cdot a_{w}+(1\\ldots 5)', s: `0{,}02\\cdot ${n(aw)}+(1\\ldots 5)`, raw: `${n(0.02 * aw + 1)}\\ldots ${n(0.02 * aw + 5)}\\ \\Rightarrow\\ ${del1}`, u: 'мм', d: 'Толщина стенки крышки редуктора.' });
+    rep.eq({ lhs: '\\delta_{1}', f: '0{,}02\\cdot a_{w}+(1\\ldots 5)', s: `0{,}02\\cdot ${n(aw)}+(1\\ldots 5)`, raw: `${n(0.02 * aw + 1)}\\ldots ${n(0.02 * aw + 5)}\\ \\Rightarrow\\ ${del1}`, u: 'мм', d: 'Для общей коробчатой полости толщину стенки крышки принимаем равной толщине стенки основания. Минимальная принятая толщина отливки 8 мм.' });
     const c = Math.round(0.85 * del);
     rep.eq({ lhs: "c'", f: '0{,}85\\cdot \\delta', s: `0{,}85\\cdot ${del}`, v: 0.85 * del, raw: `${n(0.85 * del)}\\ \\Rightarrow\\ ${c}`, u: 'мм', d: 'Толщина рёбер жёсткости.' });
     rep.h('1.8.2', 'Расчёт присоединительных фланцев и поясов корпуса', 3);
@@ -222,7 +222,7 @@
     rep.p('Корпус и крышка редуктора — литые из серого чугуна СЧ15; размеры элементов определяются по межосевому расстоянию тихоходной ступени [[met|п. 1.8.1]].');
     const H = M.housing(rep, { aw: gT.aw, awSym: 'a_{w.т}' });
     rep.h('1.8.2', 'Вспомогательные конструктивные элементы корпуса', 3);
-    rep.list([`резьба сливной пробки М${H.dpr}×1,5 (ГОСТ 19421-74)`, `винты крышки смотрового люка М${H.d4 || 6}`, 'маслоуказатель фонарный (d = 32 мм, D = 60 мм, винты М6) на боковой стенке основания на уровне масла [[ch|рис. 10.36, с. 220]]; если на стенке нет места — жезловый (резьба М16, стержень ⌀6) в крышке корпуса [[ch|рис. 10.34, с. 220]]', 'отдушина — ручка-отдушина в крышке смотрового люка [[ch|рис. 10.20, с. 211]]', 'два конических штифта по ГОСТ 3129-70 для фиксации крышки относительно корпуса']);
+    rep.list([`резьба сливной пробки М${H.dpr}×1,5 (ГОСТ 19421-74)`, `винты крышки смотрового люка М${H.d4 || 6}`, 'отдушина — ручка-отдушина в крышке смотрового люка [[ch|рис. 10.20, с. 211]]', 'два конических штифта по ГОСТ 3129-70 для фиксации крышки относительно корпуса']);
     rep.h('1.8.3', 'Выбор типа подшипников и эскизная компоновка редуктора', 3);
     const b1 = pickBearing('ball', dp1, A.b1), b2 = pickBearing('ball', dp2, A.b2), b3 = pickBearing('ball', dp3, A.b3);
     rep.p(`Передачи прямозубые, осевые силы отсутствуют, поэтому опоры всех валов — радиальные шарикоподшипники ${[b1, b2, b3].every(b => /^2/.test(b.id)) ? 'лёгкой серии' : 'лёгкой и средней серий (средняя — где не хватает грузоподъёмности лёгкой)'} по ГОСТ 8338-75 [[met|п. 1.8.3]], [[ch|прил. П3]]: вал I — ${b1.id} (${b1.d}×${b1.D}×${b1.B}), вал II — ${b2.id} (${b2.d}×${b2.D}×${b2.B}), вал III — ${b3.id} (${b3.d}×${b3.D}×${b3.B}).`);
@@ -397,6 +397,20 @@
   }
 
   /* =================================================================== задание 1 */
+  // В исходных данных нет параметров цепи. Размеры венца приняты по общему
+  // виду 01-04, ступица и крепление зависят от рассчитанного конца вала III.
+  function sprocket1(d, shaftLength) {
+    const [bolt, S, H, Lbolt, tw, pitch] = d <= 36 ? [8, 13, 5.3, 20, 6, 1.25]
+      : d <= 50 ? [10, 17, 6.4, 25, 7, 1.5] : d <= 63 ? [12, 19, 8, 30, 8, 1.75] : [16, 24, 10, 40, 10, 2];
+    // Шайба прижимает торец ступицы, выступающий относительно вала.
+    // За концом винта оставляем запас полного профиля резьбы 2 мм.
+    const projection = 2, engagement = Lbolt - tw - projection;
+    const endHole = { d: bolt, pitch, fit: '6H', depth: engagement + 2 };
+    return { D: 208.8, b: 20, z: 25, step: 25.4, roller: 15.88, centerFromBottom: 20,
+      Dst: Math.round(904 * d / 55) / 10, d, l: shaftLength + projection, projection,
+      Dwasher: 5 * Math.ceil(1.25 * d / 5), tw, bolt, S, H, Lbolt, engagement, endHole };
+  }
+
   function task1core(P, A) {
     root.MREF_TASK = 1;
     const O = Object.assign({}, P.O), T = D.TASKS[1], S = [], R = { task: 1 };
@@ -409,8 +423,9 @@
     rep.p('Обозначения валов: быстроходный вал (вал коническойшестерни) — 1Б, промежуточный вал — 2Б (1Т), тихоходный вертикальный вал со звёздочкой конвейера — 2Т.'.replace('коническойшестерни', 'конической шестерни'));
     rep.p(`Принимаем КПД [[met|п. 1.2]], [[ch|табл. 1.1]]: конической зубчатой передачи с учётом потерь в подшипниках η<sub>к</sub> = ${fnum(O.etaCon, 0)}, цилиндрической η<sub>ц</sub> = ${fnum(O.etaCyl, 0)}, соединительной муфты η<sub>м</sub> = ${fnum(O.etaM, 0)} (в приводе одна муфта; значение η<sub>м</sub> ≈ 0,98 рекомендуется методическими указаниями кафедры, в табл. 1.1 [Ч] КПД муфт не приводится).`);
     const met1 = O.t1Coup === 'met';
-    const eta = O.etaCon * O.etaCyl * O.etaM, Preq = P.Pout / eta;
-    rep.eq({ lhs: '\\eta_{общ}', f: '\\eta_{к}\\cdot \\eta_{ц}\\cdot \\eta_{м}', s: `${nx(O.etaCon)}\\cdot ${nx(O.etaCyl)}\\cdot ${nx(O.etaM)}`, v: eta, sig: 4, d: 'Общий КПД привода; в приводе одна муфта (поз. 4 — между двигателем и редуктором), поэтому КПД муфты входит в первой степени (во второй — только при двух муфтах) [М, п. 1.2].' });
+    const eta = O.etaCon * O.etaCyl * O.etaM ** (met1 ? 2 : 1), Preq = P.Pout / eta;
+    if (met1) rep.eq({ lhs: '\\eta_{общ}', f: '\\eta_{к}\\cdot \\eta_{ц}\\cdot \\eta_{м}^{2}', s: `${nx(O.etaCon)}\\cdot ${nx(O.etaCyl)}\\cdot ${nx(O.etaM)}^{2}`, v: eta, sig: 4, d: 'В расчётном варианте по п. 1.2 дополнительный коэффициент ηм на выходе учтён и при выборе двигателя, и при определении момента. На схеме звёздочка установлена непосредственно на валу.' });
+    else rep.eq({ lhs: '\\eta_{общ}', f: '\\eta_{к}\\cdot \\eta_{ц}\\cdot \\eta_{м}', s: `${nx(O.etaCon)}\\cdot ${nx(O.etaCyl)}\\cdot ${nx(O.etaM)}`, v: eta, sig: 4, d: 'Общий КПД привода; в приводе одна муфта (поз. 4 — между двигателем и редуктором), поэтому КПД муфты входит в первой степени (во второй — только при двух муфтах) [М, п. 1.2].' });
     rep.eq({ lhs: 'P_{эд}', f: '\\dfrac{P_{в}}{\\eta_{общ}}', s: `\\dfrac{${nx(P.Pout)}}{${n(eta, 4)}}`, v: Preq, u: 'кВт', d: 'Требуемая мощность электродвигателя.' });
     rep.eq({ lhs: "n_{эд}'", f: 'n_{в}\\cdot u_{т}\\cdot u_{б}', s: `${nx(P.nout)}\\cdot(8\\ldots 15)`, raw: `${n(8 * P.nout)}\\ldots ${n(15 * P.nout)}`, u: 'мин⁻¹', d: 'Ориентировочная частота вращения вала двигателя; для коническо-цилиндрических редукторов наиболее употребительны передаточные числа u = uт·uб = 8…15, наибольшее — 22 [Ч, с. 15].', ref: ['ch', 'с. 15'] });
     // при 1500 мин⁻¹ передаточное число редуктора превысило бы наибольшее для коническо-цилиндрических (22 [Ч, с. 15]) — 1000 мин⁻¹
@@ -425,16 +440,16 @@
     rep.eq({ lhs: 'n_{1Б}', f: 'n_{эд}', v: n1B, u: 'мин⁻¹', d: 'Частоты вращения валов.' });
     rep.eq({ lhs: 'n_{1Т}=n_{2Б}', f: '\\dfrac{n_{1Б}}{u_{б}}', s: `\\dfrac{${n(n1B)}}{${n(ub)}}`, v: n1T, u: 'мин⁻¹' });
     rep.eq({ lhs: 'n_{2Т}', f: '\\dfrac{n_{1Т}}{u_{т}}', s: `\\dfrac{${n(n1T)}}{${n(ut)}}`, v: n2T, u: 'мин⁻¹' });
-    const Tv = 9550 * P.Pout / P.nout, T2T = met1 ? Tv / O.etaM : Tv, T1T = T2T / (O.etaCyl * ut), T1B = T1T / (O.etaCon * ub);
+    const Tv = 9550 * P.Pout / P.nout, T2T0 = met1 ? Tv / O.etaM : Tv, T1T0 = T2T0 / (O.etaCyl * ut), T1B = T1T0 / (O.etaCon * ub);
     rep.eq({ lhs: 'T_{в}', f: '9550\\cdot \\dfrac{P_{в}}{n_{в}}', s: `9550\\cdot \\dfrac{${nx(P.Pout)}}{${nx(P.nout)}}`, v: Tv, u: 'Н·м', d: 'Крутящий момент на звёздочке конвейера.' });
-    if (met1) rep.eq({ lhs: 'T_{2Т}', f: '\\dfrac{T_{в}}{\\eta_{м}}', s: `\\dfrac{${n(Tv)}}{${nx(O.etaM)}}`, v: T2T, u: 'Н·м', d: 'Крутящий момент на тихоходном валу.' });
-    else rep.eq({ lhs: 'T_{2Т}', f: 'T_{в}', v: T2T, u: 'Н·м', d: 'Звёздочка конвейера установлена непосредственно на тихоходном валу редуктора.' });
-    rep.eq({ lhs: 'T_{1Т}=T_{2Б}', f: '\\dfrac{T_{2Т}}{\\eta_{ц}\\cdot u_{т}}', s: `\\dfrac{${n(T2T)}}{${nx(O.etaCyl)}\\cdot ${n(ut)}}`, v: T1T, u: 'Н·м' });
-    rep.eq({ lhs: 'T_{1Б}', f: '\\dfrac{T_{1Т}}{\\eta_{к}\\cdot u_{б}}', s: `\\dfrac{${n(T1T)}}{${nx(O.etaCon)}\\cdot ${n(ub)}}`, v: T1B, u: 'Н·м' });
-    const P1B = T1B * n1B / 9550, P1T = T1T * n1T / 9550;
-    TC.shaftsTable(rep, [{ name: '1Б (быстроходный)', n: n1B, w: PI * n1B / 30, P: P1B, T: T1B }, { name: '1Т = 2Б (промежуточный)', n: n1T, w: PI * n1T / 30, P: P1T, T: T1T }, { name: '2Т (тихоходный)', n: n2T, w: PI * n2T / 30, P: P.Pout / (met1 ? O.etaM : 1), T: T2T }]);
-    const K = { n1B, n1T, n2T, T1B, T1T, T2T, Tv, P1B };
-    Object.assign(R, { K, ured, ut, ub, eta, Preq });
+    if (met1) rep.eq({ lhs: 'T_{2Т}', f: '\\dfrac{T_{в}}{\\eta_{м}}', s: `\\dfrac{${n(Tv)}}{${nx(O.etaM)}}`, v: T2T0, u: 'Н·м', d: 'Крутящий момент на тихоходном валу.' });
+    else rep.eq({ lhs: 'T_{2Т}', f: 'T_{в}', v: T2T0, u: 'Н·м', d: 'Звёздочка конвейера установлена непосредственно на тихоходном валу редуктора.' });
+    rep.eq({ lhs: 'T_{1Т}=T_{2Б}', f: '\\dfrac{T_{2Т}}{\\eta_{ц}\\cdot u_{т}}', s: `\\dfrac{${n(T2T0)}}{${nx(O.etaCyl)}\\cdot ${n(ut)}}`, v: T1T0, u: 'Н·м' });
+    rep.eq({ lhs: 'T_{1Б}', f: '\\dfrac{T_{1Т}}{\\eta_{к}\\cdot u_{б}}', s: `\\dfrac{${n(T1T0)}}{${nx(O.etaCon)}\\cdot ${n(ub)}}`, v: T1B, u: 'Н·м' });
+    const P1B = T1B * n1B / 9550, P1T = T1T0 * n1T / 9550;
+    TC.shaftsTable(rep, [{ name: '1Б (быстроходный)', n: n1B, w: PI * n1B / 30, P: P1B, T: T1B }, { name: '1Т = 2Б (промежуточный)', n: n1T, w: PI * n1T / 30, P: P1T, T: T1T0 }, { name: '2Т (тихоходный)', n: n2T, w: PI * n2T / 30, P: P.Pout / (met1 ? O.etaM : 1), T: T2T0 }]);
+    const K0 = { n1B, n1T, n2T, T1B, T1T: T1T0, T2T: T2T0, Tv, P1B };
+    Object.assign(R, { K0, ured, ut, ub, eta, Preq });
     // 1.3
     rep = sec('s13', 'mat', 'Материалы и допускаемые напряжения');
     rep.h('1.3', 'Выбор марки материала и назначение химико-термической обработки зубьев, определение допускаемых напряжений');
@@ -455,8 +470,19 @@
     const gC = G.conical(rep, oC, O);
     rep.h('1.4.2', 'Вторая ступень (тихоходная цилиндрическая)', 3);
     const ub2 = gC.uf, n1Tf = n1B / ub2;
-    const oT = { st: { p: '1', w: '2' }, T: T1T, Tsym: 'T_{1Т}', Tw: T2T, Twsym: 'T_{2Т}', n1: n1Tf, n1sym: 'n_{1Т}', u: ut, usym: 'u_{т}', sH: sHII, sHsym: "\\sigma_{HPII}'", psiba: O.psiba1, col: 'II', colF: 'II', hard: false, sF1: q3.sF, sF2: q4.sF, label: '', title: 'тихоходной ступени', pa: true, ftPin: true, kriMul: true, underRef: '[[met|п. 1.6.2]]' };
+    // Уточняем момент при прежней мощности после выбора целых z. В п. 1.2
+    // остаются исходные величины для подбора передач и материалов.
+    const T1T = 9550 * P1T / n1Tf;
+    rep.eq({ lhs: 'n_{1Т.ф}', f: 'n_{1Б}/u_{б.ф}', s: `${n1B}/${n(ub2, 5)}`, v: n1Tf, u: 'мин⁻¹', d: 'Уточняем частоту и момент промежуточного вала по числам зубьев конической пары при той же передаваемой мощности.' });
+    rep.eq({ lhs: 'T_{1Т.ф}', f: '9550\\cdot P_{1Т}/n_{1Т.ф}', s: `9550\\cdot ${n(P1T, 5)}/${n(n1Tf, 5)}`, v: T1T, u: 'Н·м' });
+    const oT = { st: { p: '1', w: '2' }, T: T1T, Tsym: 'T_{1Т.ф}', Tw: T2T0, Twsym: 'T_{2Т}', n1: n1Tf, n1sym: 'n_{1Т.ф}', u: ut, usym: 'u_{т}', sH: sHII, sHsym: "\\sigma_{HPII}'", psiba: O.psiba1, col: 'II', colF: 'II', hard: false, sF1: q3.sF, sF2: q4.sF, label: '', title: 'тихоходной ступени', pa: true, ftPin: true, kriMul: true, underRef: '[[met|п. 1.6.2]]' };
     const gT = G.cylStage(rep, oT, O);
+    const nOut = n1Tf / gT.uf, T2T = T1T * gT.uf * O.etaCyl;
+    R.nOut = nOut;
+    R.K = { n1B, n1T: n1Tf, n2T: nOut, T1B, T1T, T2T, Tv: 9550 * P.Pout / nOut, P1B };
+    rep.eq({ lhs: 'n_{2Т.ф}', f: 'n_{1Т.ф}/u_{т.ф}', s: `${n(n1Tf, 5)}/${n(gT.uf, 5)}`, v: nOut, u: 'мин⁻¹', d: 'Фактическая частота вращения тихоходного вала после выбора чисел зубьев цилиндрической пары.' });
+    rep.eq({ lhs: 'T_{2Т.ф}', f: 'T_{1Т.ф}\\cdot u_{т.ф}\\cdot \\eta_{ц}', s: `${n(T1T, 5)}\\cdot ${n(gT.uf, 5)}\\cdot ${nx(O.etaCyl)}`, v: T2T, u: 'Н·м' });
+    rep.p('В дальнейших проверках и на чертежах используем уточнённые значения частот и моментов. Индекс «ф» далее опускаем.');
     rep = sec('s15', 'gear', 'Окружные скорости и силы');
     rep.h('1.5', 'Вычисление окружной скорости и сил, действующих в зацеплении');
     rep.h('1.5.1', 'Первая ступень (быстроходная коническая)', 3);
@@ -469,6 +495,9 @@
     const cC = G.conCheck(rep, gC, oC, fC);
     rep.h('1.6.2', 'Вторая ступень (тихоходная цилиндрическая)', 3);
     const cT = G.cylCheck(rep, gT, oT, fT);
+    // Проверка может уменьшить ширину венца. Не сохраняем параметры
+    // предварительного венца рядом с окончательными размерами колёс.
+    Object.assign(gT, { KH: cT.KH, sigH: cT.sH, over: cT.over });
     Object.assign(R, { gC, gT, fC, fT, cC, cT, q1, q2, q3, q4 });
     // 1.7 валы
     rep = sec('s17', 'shaft', 'Ориентировочный расчёт валов, размеры колёс');
@@ -479,9 +508,13 @@
     let dB1 = Math.max(M.shaftStd(dB1r), M.shaftStd(0.8 * mo.d1));
     const Tc = O.Kcoup * T1B, cp0 = M.couplingPick(Tc, mo.d1, dB1, n1B);
     if (!cp0.exact) dB1 = cp0.bore2;
-    const s11 = M.seal(dB1 + 2), d12 = THREADS.find(t => t > s11.d) || s11.d + 4, d13 = M.shaftStd(d12 + 2);
+    // Гайка навинчивается со стороны муфты. Через шейку манжеты должен
+    // пройти малый диаметр внутренней резьбы D1 = D − 1,08253P.
+    const s11 = M.seal(dB1 + 2), pitchNut = 1.5;
+    const d12 = THREADS.find(t => t - 1.08253 * pitchNut > s11.d + 0.2) || s11.d + 4, d13 = M.shaftStd(d12 + 2);
     let d14 = M.std5(d13 + 1) + 5 * (A.dp1Up || 0); const d15 = M.shaftStd(d14 + 5);
-    rep.p(`Принимаем <i>d</i><sub>В1</sub> = ${dB1} мм (согласовано с валом двигателя <i>d</i><sub>эд</sub> = ${mo.d1} мм и муфтой). Ступени вала: под уплотнение <i>d</i><sub>11</sub> = ${s11.d} мм (манжета ${s11.d}×${s11.D}×${s11.h}), резьба под круглую шлицевую гайку М${d12}×1,5 (<i>d</i><sub>12</sub>), под шайбу <i>d</i><sub>13</sub> = ${d13} мм, под подшипники <i>d</i><sub>14</sub> = <i>d</i><sub>16</sub> = ${d14} мм, промежуточный участок <i>d</i><sub>15</sub> = ${d15} мм. Коническая шестерня выполняется за одно целое с валом (<i>d</i><sub>m1</sub> = ${fnum(gC.dm1)} мм, <i>d</i><sub>e1</sub> = ${fnum(gC.de1)} мм).`);
+    const dMid = d14 - 4;
+    rep.p(`Принимаем <i>d</i><sub>В1</sub> = ${dB1} мм (согласовано с валом двигателя <i>d</i><sub>эд</sub> = ${mo.d1} мм и муфтой). Ступени вала: под уплотнение <i>d</i><sub>11</sub> = ${s11.d} мм (манжета ${s11.d}×${s11.D}×${s11.h}), резьба под круглую шлицевую гайку М${d12}×1,5 (<i>d</i><sub>12</sub>), под шайбу <i>d</i><sub>13</sub> = ${d13} мм, под подшипники <i>d</i><sub>14</sub> = <i>d</i><sub>16</sub> = ${d14} мм. Упорный бурт <i>d</i><sub>15</sub> = ${d15} мм расположен у шестерни. Оба подшипника устанавливают со стороны муфты. Между внутренними кольцами ставят съёмную распорную втулку, диаметр вала под ней ${dMid} мм. Коническая шестерня выполняется за одно целое с валом (<i>d</i><sub>m1</sub> = ${fnum(gC.dm1)} мм, <i>d</i><sub>e1</sub> = ${fnum(gC.de1)} мм).`);
     rep.h('1.7.2', 'Промежуточный вал и конструктивные размеры конического колеса первой ступени', 3);
     const d2r = dTors(rep, 'd_{2}', T1T, 'T_{1Т}', 25);
     const d2 = Math.max(20, M.std5(d2r)) + 5 * (A.dp2Up || 0), d2p = M.shaftStd(d2 + 3), d2pp = M.shaftStd(d2p + 4);
@@ -504,49 +537,70 @@
     rep = sec('s19', 'shaft', 'Компоновка и подшипники');
     rep.h('1.9', 'Конструктивные размеры элементов валов, подшипниковых узлов и компоновка редуктора');
     rep.h('1.9.1', 'Расчёт конструктивных зазоров внутри корпуса', 3);
-    const y = Math.ceil(1.2 * H.del), y1 = Math.ceil(2 * H.del), y1b = Math.ceil(3.5 * H.del);
+    const { gap: y, gapTop: y1, gapBot: y1b } = H;
     rep.eq({ lhs: 'y', f: '1{,}2\\cdot \\delta', s: `1{,}2\\cdot ${H.del}`, v: 1.2 * H.del, raw: `${n(1.2 * H.del)}\\ \\Rightarrow\\ ${y}`, u: 'мм', cmp: '\\ge', d: 'Зазор между стенкой корпуса и торцами колёс.' });
     rep.eq({ lhs: 'y_{1}', f: '(1{,}5\\ldots 3)\\cdot \\delta', s: `(1{,}5\\ldots 3)\\cdot ${H.del}`, raw: `${n(1.5 * H.del)}\\ldots ${n(3 * H.del)}\\ \\Rightarrow\\ ${y1}`, u: 'мм', d: 'Зазор между стенкой корпуса и вершинами зубьев.' });
     rep.eq({ lhs: "y_{1}'", f: '(3\\ldots 4)\\cdot \\delta', s: `(3\\ldots 4)\\cdot ${H.del}`, raw: `${3 * H.del}\\ldots ${4 * H.del}\\ \\Rightarrow\\ ${y1b}`, u: 'мм', d: 'Расстояние от вершин зубьев до дна картера.' });
     rep.h('1.9.2', 'Выбор длин выходных концов валов', 3);
     const lcp = M.couplingPick(Tc, mo.d1, dB1, n1B).c.l1 || Math.round(1.5 * dB1);
     const l3 = Math.max(Math.round(1.5 * dB3), A.l3 || 0);
+    const star = sprocket1(dB3, l3);
+    R.sprocket = star;
     rep.p(`Длина выходного конца быстроходного вала согласуется с длиной полумуфты: <i>l</i><sub>1</sub> = ${lcp} мм (рекомендация (1,5…2)<i>d</i><sub>В1</sub> = ${fnum(1.5 * dB1)}…${fnum(2 * dB1)} мм); тихоходного вала — <i>l</i><sub>3</sub> = (1,5…2)<i>d</i><sub>В3</sub> = ${l3} мм.`);
+    rep.p(`Шаг цепи и натяжения ветвей в задании не указаны. Для компоновки принимаем ведущую звёздочку с числом зубьев ${star.z}, шагом ${fnum(star.step, 0)} мм, наружным диаметром ${fnum(star.D, 0)} мм и шириной венца ${star.b} мм. Ступица длиной ${star.l} мм выступает за торец вала на ${star.projection} мм.`);
+    rep.p(`Винт М${star.bolt}×${star.Lbolt} прижимает ступицу через концевую шайбу толщиной ${star.tw} мм. Длина ввинчивания равна ${star.Lbolt} − ${star.tw} − ${star.projection} = ${star.engagement} мм. Глубина резьбы М${star.bolt}-${star.endHole.fit} в торце вала с запасом 2 мм составляет ${star.endHole.depth} мм.`);
     rep.h('1.9.3', 'Подбор типов и габаритных размеров подшипников качения', 3);
     const b1 = pickBearing('taper', d14, A.b1), b2 = pickBearing('taper', d2, A.b2), b3 = pickBearing('ball', d3pp, A.b3);
     rep.p(`Опоры быстроходного и промежуточного валов — роликовые конические однорядные подшипники ${[b1, b2].every(b => /^72/.test(b.id)) ? 'лёгкой серии' : 'лёгкой и средней серий'} по ГОСТ 27365-87 (значительные осевые силы конического зацепления): вал 1Б — ${b1.id} (${b1.d}×${b1.D}×${fnum(b1.T, 0)}), вал 2Б — ${b2.id} (${b2.d}×${b2.D}×${fnum(b2.T, 0)}); тихоходный вал — шариковые радиальные ${b3.id} (${b3.d}×${b3.D}×${b3.B}) по ГОСТ 8338-75 [[met|п. 1.9]].`);
     // компоновка
     const ap1 = apx(b1), ap2 = apx(b2);
-    const a1c = 0.5 * gC.b * Math.cos(gC.d1deg * D2R) + y + b1.T / 2;   // от середины венца шестерни до середины подшипника A
+    // Стакан с упором для наружного кольца A. Резьба заходит под шайбу
+    // на 2 мм, после гайки остаются два витка. Поясок крышки охватывает
+    // весь пакет и опирается на наружное кольцо B.
+    const lip = 5, lWasherSeat = 4, lWasher = 6, lNut = 10;
+    const lThread = lWasher - lWasherSeat + lNut + 2 * pitchNut, ext = lWasherSeat + lThread;
+    const sl1 = H.del + s11.h + 10, bc = Math.max(6, gC.b * Math.cos(gC.d1deg * D2R));
+    const a1c = bc / 2 + y + lip + b1.T / 2;
     const a1 = a1c + ap1;
     const cI = Math.round(2.5 * a1) - 2 * ap1;                           // пролёт между точками реакций
     const lI = Math.max(cI, 60);
-    const cC1 = b1.T / 2 + H.del + s11.h + 10 + lcp / 2 + ap1;           // консоль до середины полумуфты от точки реакции B
+    const cC1 = ap1 + b1.T / 2 + ext + sl1 + lcp / 2;
+    const endB = bc / 2 + a1 + lI + ap1 + b1.T / 2;
+    const dStop = b1.D - 2 * Math.floor((b1.D - b1.d) * 0.1);
+    R.inputCup = { lip, dStop, ext };
+    R.inputRings = [
+      { kind: 'inputWasher', name: 'Шайба дистанционная вала-шестерни', d: d13, D: d14 + 8, l: lWasher, x0: endB, x1: endB + lWasher },
+      { kind: 'inputNut', name: `Гайка круглая шлицевая М${d12}×1,5`, d: d12, D: d14 + 10, l: lNut, x0: endB + lWasher, x1: endB + lWasher + lNut, slot: 4, depth: 2 }
+    ];
     // Ось I — нулевой уровень. Коническое колесо сверху, цилиндрическая
     // пара снизу. Межступенчатый бурт оставляет зазор до оси ввода даже
     // при более длинной ступице цилиндрического колеса.
     const { pitch, hub: xcHub } = G.bevelRim(gC.Re, gC.b, gC.d2deg * D2R, gC.mte);
     const halfT = Math.max(gT.b1, wT.lst) / 2;
+    // У нижней опоры учитываем отдельно торец ступицы и нижнюю кромку
+    // более широкого зубчатого венца. Это же плечо входит в расчёт реакций.
+    const below = Math.max(halfT + y, Math.max(gT.b1, gT.b2) / 2 + y1b);
     // Разъём проходит под фланцем входного стакана. Ниже фланца
     // оставляем место для сливной пробки и крепежа над опорной лапой.
     const splitDepth = Math.ceil(b1.D / 2 + 2.1 * H.dks + 6 + 1);
-    const baseRoom = Math.max(2 * H.dpr, (H.p || 18) - H.del + 3 * H.d3);
-    const minDrop = Math.max(halfT + y, splitDepth + H.s + baseRoom - halfT - y);
+    const baseRoom = Math.max(2 * H.dpr, H.del + 3 * H.d3);
+    const minDrop = Math.max(halfT + y, splitDepth + H.s + baseRoom - below);
     const between = Math.max(y, Math.ceil(xcHub + minDrop - (wC.lst + gT.b1) / 2));
     const drop = wC.lst / 2 + between + gT.b1 / 2 - xcHub;
     // Внутренние торцы верхних опор II и III лежат в плоскости крышки,
     // нижних — в плоскости основания. Расстояния считаем от оси зацепления.
-    const above = drop + xcHub + wC.lst / 2 + y, below = halfT + y;
+    const above = drop + xcHub + wC.lst / 2 + y;
     // Вал II снизу вверх. Нагрузка приложена в среднем сечении зубьев.
     const a2 = below + b2.T / 2 - ap2, b2s = drop + pitch;
     const c2 = above - b2s + b2.T / 2 - ap2, lII = a2 + b2s + c2;
     // Вал III от глухой верхней опоры A к выходному концу под звёздочку.
     const a3 = above + b3.B / 2, b3s = below + b3.B / 2, lIII = a3 + b3s;
     const L = { y, y1, y1b, a1, lI, cC1, a2, b2: b2s, c2, lII, a3, b3: b3s, lIII, lcp, l3, ap1, ap2, xcHub, drop };
-    rep.p(`По эскизной компоновке (рисунок {fig:layout}) определены расчётные расстояния (с учётом смещения точек приложения реакций конических подшипников <i>a</i><sub>p</sub> = <i>T</i>/2 + (<i>d</i> + <i>D</i>)<i>e</i>/6 относительно торцов): консольная коническая шестерня вынесена от опоры A на <i>a</i><sub>1</sub> = ${fnum(a1)} мм, расстояние между опорами быстроходного вала принимается <i>c</i><sub>1</sub> ≈ 2,5<i>a</i><sub>1</sub> = ${fnum(lI)} мм для достаточной жёсткости консольного узла.`);
+    rep.p(`По эскизной компоновке (рисунок {fig:layout}) определены расчётные расстояния. Точки приложения реакций конических подшипников смещены от середины к центру пролёта на (<i>d</i> + <i>D</i>)<i>e</i>/6. На быстроходном валу с учётом зазора ${y} мм и упора стакана ${lip} мм вылет шестерни <i>a</i><sub>1</sub> = ${fnum(a1)} мм. Расстояние между серединами подшипников принимаем около 2,5<i>a</i><sub>1</sub> = ${fnum(lI + 2 * ap1)} мм, пролёт между точками реакций <i>c</i><sub>1</sub> = ${fnum(lI)} мм. Внутренние кольца с распорной втулкой зажаты между буртом и гайкой через шайбу. Длина участка под шайбу и гайку ${ext} мм входит в вылет полумуфты.`);
     rep.fig('layout', 'Эскизная компоновка коническо-цилиндрического редуктора', null, { kind: 'layout' });
     rep.table('Расстояния, снятые с эскизной компоновки, мм', ['Обозначение', 'Описание', 'Значение'], [
       ['a₁', 'от середины венца конической шестерни до опоры A', fnum(a1)], ['c₁', 'между опорами A и B быстроходного вала', fnum(lI)],
+      ['lм', 'от опоры B быстроходного вала до середины полумуфты', fnum(cC1)],
       ['a₂', 'от нижней опоры A промежуточного вала до цилиндрической шестерни', fnum(a2)], ['b₂', 'между средними сечениями венцов двух ступеней', fnum(b2s)], ['c₂', 'от среднего сечения конического венца до верхней опоры B', fnum(c2)],
       ['a₃', 'от верхней опоры A тихоходного вала до колеса', fnum(a3)], ['b₃', 'от колеса до нижней опоры B', fnum(b3s)]]);
     Object.assign(R, { H, L, b1, b2, b3, wC, wT });
@@ -558,7 +612,11 @@
     rep.h('1.10.1', 'Быстроходный вал', 3);
     const loadsI = [{ id: 'C', x: -a1, Fx: -fC.Ft, Fy: -fC.Fr1, Cy: -fC.Fa1 * gC.dm1 / 2 }];
     const termsI = [{ pl: 'x', F: 'F_{t1}', Fm: fC.Ft, x: -a1, a: 'a_{1}', b: '(a_{1}+c_{1})' }, { pl: 'y', F: 'F_{r1}', Fm: fC.Fr1, x: -a1, a: 'a_{1}', b: '(a_{1}+c_{1})' }, { pl: 'y', C: 'F_{a1}\\cdot 0{,}5\\cdot d_{m1}', Cv: -fC.Fa1 * gC.dm1 / 2 }];
-    if (O.Fm1) { const Fm = TC.FmGost(T1B, false); loadsI.push({ id: 'D', x: lI + cC1, Fx: -Fm }); termsI.push({ pl: 'x', F: 'F_{м}', Fm, x: lI + cC1, a: '(c_{1}+l_{м})', b: 'l_{м}' }); }
+    // Участок передачи момента заканчивается в середине полумуфты даже
+    // при отключённой радиальной составляющей усилия от неё.
+    const Fm = O.Fm1 ? TC.FmGost(T1B, false) : 0;
+    loadsI.push({ id: 'D', x: lI + cC1, Fx: -Fm });
+    if (Fm) termsI.push({ pl: 'x', F: 'F_{м}', Fm, x: lI + cC1, a: '(c_{1}+l_{м})', b: 'l_{м}' });
     const sh1 = shaftBlock(rep, { l: lI, lsym: 'c_{1}', T: T1B, sb, O, fig: 'shaft1', figTitle: 'Расчётная схема и эпюры моментов быстроходного вала',
       intro: `Расчётная схема — балка на опорах A и B (<i>c</i><sub>1</sub> = ${fnum(lI)} мм) с консольной конической шестерней (<i>a</i><sub>1</sub> = ${fnum(a1)} мм). Нагрузки: <i>F</i><sub>t1</sub> = ${fnum(fC.Ft)} Н, <i>F</i><sub>r1</sub> = ${fnum(fC.Fr1)} Н, <i>F</i><sub>a1</sub> = ${fnum(fC.Fa1)} Н (пара сил <i>F</i><sub>a1</sub>·0,5<i>d</i><sub>m1</sub>), крутящий момент <i>T</i><sub>1Б</sub> = ${fnum(T1B)} Н·м.`,
       loads: loadsI, terms: termsI,
@@ -566,9 +624,9 @@
     rep.h('1.10.2', 'Промежуточный вал', 3);
     const sh2 = shaftBlock(rep, { l: lII, lsym: 'l_{общ}', T: T1T, sb, O, fig: 'shaft2', figTitle: 'Расчётная схема и эпюры моментов промежуточного вала',
       intro: `Расчётные расстояния: <i>a</i><sub>2</sub> = ${fnum(a2)} мм, <i>b</i><sub>2</sub> = ${fnum(b2s)} мм, <i>c</i><sub>2</sub> = ${fnum(c2)} мм, <i>l</i><sub>общ</sub> = ${fnum(lII)} мм. Нагрузки от конического колеса: <i>F</i><sub>t12</sub> = ${fnum(fC.Ft)} Н, <i>F</i><sub>r12</sub> = <i>F</i><sub>a1</sub> = ${fnum(fC.Fa1)} Н, <i>F</i><sub>a12</sub> = <i>F</i><sub>r1</sub> = ${fnum(fC.Fr1)} Н; от цилиндрической шестерни: <i>F</i><sub>t2</sub> = ${fnum(fT.Ft)} Н, <i>F</i><sub>r2</sub> = ${fnum(fT.Fr)} Н.`,
-      loads: [{ id: 'C', x: a2, Fx: -fT.Ft, Fy: fT.Fr }, { id: 'D', x: a2 + b2s, Fx: -fC.Ft, Fy: -fC.Fa1, Cy: -fC.Fr1 * gC.dm2 / 2 }],
+      loads: [{ id: 'C', x: a2, Fx: -fT.Ft, Fy: fT.Fr }, { id: 'D', x: a2 + b2s, Fx: -fC.Ft, Fy: -fC.Fa1, Cy: fC.Fr1 * gC.dm2 / 2 }],
       terms: [{ pl: 'x', F: 'F_{t2}', Fm: fT.Ft, x: a2, a: 'a_{2}', b: '(b_{2}+c_{2})' }, { pl: 'x', F: 'F_{t12}', Fm: fC.Ft, x: a2 + b2s, a: '(a_{2}+b_{2})', b: 'c_{2}' },
-        { pl: 'y', F: 'F_{r2}', Fm: fT.Fr, dir: -1, x: a2, a: 'a_{2}', b: '(b_{2}+c_{2})' }, { pl: 'y', F: 'F_{r12}', Fm: fC.Fa1, x: a2 + b2s, a: '(a_{2}+b_{2})', b: 'c_{2}' }, { pl: 'y', C: 'F_{a12}\\cdot 0{,}5\\cdot d_{m2}', Cv: -fC.Fr1 * gC.dm2 / 2 }],
+        { pl: 'y', F: 'F_{r2}', Fm: fT.Fr, dir: -1, x: a2, a: 'a_{2}', b: '(b_{2}+c_{2})' }, { pl: 'y', F: 'F_{r12}', Fm: fC.Fa1, x: a2 + b2s, a: '(a_{2}+b_{2})', b: 'c_{2}' }, { pl: 'y', C: 'F_{a12}\\cdot 0{,}5\\cdot d_{m2}', Cv: fC.Fr1 * gC.dm2 / 2 }],
       secs: [{ id: 'D', x: a2 + b2s, title: 'Сечение D — под коническим колесом (шпоночный паз)', d: d2p, T: T1T, Tsym: 'T_{1Т}', kind: 'key', key: M.key(d2p) }, { id: 'C', x: a2, title: 'Сечение C — под цилиндрической шестерней', d: gT.df1, T: T1T, Tsym: 'T_{1Т}', kind: 'press' }] });
     rep.h('1.10.3', 'Тихоходный вал', 3);
     const sh3 = shaftBlock(rep, { l: lIII, lsym: 'l_{общ}', T: T2T, sb: M.steelSb('45', dbur3).sb, O, fig: 'shaft3', figTitle: 'Расчётная схема и эпюры моментов тихоходного вала',
@@ -577,7 +635,7 @@
       terms: [{ pl: 'x', F: 'F_{t22}', Fm: fT.Ft, x: a3, a: 'a_{3}', b: 'b_{3}' }, { pl: 'y', F: 'F_{r22}', Fm: fT.Fr, x: a3, a: 'a_{3}', b: 'b_{3}' }],
       secs: [{ id: 'C', x: a3, title: 'Сечение C — под цилиндрическим колесом (шпоночный паз)', d: d3ppp, T: T2T, Tsym: 'T_{2Т}', kind: 'key', key: M.key(d3ppp) }] });
     Object.assign(R, { B1: sh1.B, B2: sh2.B, B3: sh3.B, ch1: sh1.ch, ch2: sh2.ch, ch3: sh3.ch });
-    R.beams = { shaft1: { B: sh1.B, names: { C: 'шестерня' }, T: T1B, Tx: [-a1, lI] }, shaft2: { B: sh2.B, names: { C: 'шестерня', D: 'колесо' }, T: T1T, Tx: [a2, a2 + b2s] }, shaft3: { B: sh3.B, names: { C: 'колесо' }, T: T2T, Tx: [a3, lIII] } };
+    R.beams = { shaft1: { B: sh1.B, names: { C: 'шестерня', D: 'полумуфта' }, T: T1B, Tx: [-a1, lI + cC1] }, shaft2: { B: sh2.B, names: { C: 'шестерня', D: 'колесо' }, T: T1T, Tx: [a2, a2 + b2s] }, shaft3: { B: sh3.B, names: { C: 'колесо' }, T: T2T, Tx: [a3, lIII] } };
     // 1.11 шпонки
     rep = sec('s111', 'check', 'Шпоночные соединения');
     rep.h('1.11', 'Подбор и проверочный расчёт шпоночных соединений');
@@ -589,7 +647,7 @@
     keys.push(M.keyCheck(rep, { title: 'Тихоходный вал — звёздочка конвейера', d: dB3, lHub: l3, T: T2T, Tsym: 'T_{3}', sig: O.sCmSteel, exact: O.keyExact, joint: 'sprocket', two: A.two.sprocket }));
     R.keys = keys;
     {
-      const sl1 = H.del + s11.h + 10, sl3 = H.del + s3.h + 10, bc = gC.b * Math.cos(gC.d1deg * D2R);
+      const sl3 = H.del + s3.h + 10;
       R.shafts = {
         I: [{ d: gC.dae1, l: Math.max(bc, 6), name: 'коническая шестерня z1', gear: { kind: 'bevel', da: gC.dae1, df: gC.dfe1, d: gC.de1, m: gC.mte, z: gC.z1, b: gC.b, delta: gC.d1deg } },
           ...(() => {
@@ -599,8 +657,8 @@
             if (d15 <= dn) return [{ d: d15, l: lA, name: 'участок вала' }];
             const ln = Math.max(3, Math.ceil(gC.mte * Math.cos(gC.d2deg * D2R) + 2));
             return [{ d: dn, l: ln, name: 'проточка за шестернёй' }, { d: d15, l: Math.max(2, lA - ln), name: 'участок вала' }];
-          })(), { d: d14, l: b1.T, name: 'подшипник A' }, { d: d15, l: Math.max(10, lI + 2 * ap1 - b1.T), name: 'распорный участок' },
-          { d: d14, l: b1.T, name: 'подшипник B' }, { d: d13, l: 4, name: 'под шайбу' }, { d: d12, l: 10, name: `резьба М${d12}×1,5`, thread: true }, { d: s11.d, l: sl1, name: 'под манжету' }, { d: dB1, l: lcp, name: 'выходной конец (муфта)', key: 'coupling1' }],
+          })(), { d: d14, l: b1.T, name: 'подшипник A' }, { d: dMid, l: lI + 2 * ap1 - b1.T, name: 'под распорную втулку' },
+          { d: d14, l: b1.T, name: 'подшипник B' }, { d: d13, l: lWasherSeat, name: 'под шайбу' }, { d: d12, l: lThread, name: `резьба М${d12}×1,5`, thread: true }, { d: s11.d, l: sl1, name: 'под манжету' }, { d: dB1, l: lcp, name: 'выходной конец (муфта)', key: 'coupling1' }],
         II: [{ d: d2, l: b2.T, name: 'подшипник A' }, { d: d2pp, l: below - gT.b1 / 2, name: 'бурт' }, { d: gT.da1, l: gT.b1, name: 'цилиндрическая шестерня', gear: { kind: 'spur', da: gT.da1, df: gT.df1, d: gT.d1, m: gT.m, z: gT.z1 } },
           { d: d2pp, l: between, name: 'бурт' }, { d: d2p, l: wC.lst, name: 'под ступицу конического колеса', key: 'wheelC' }, { d: d2, l: y + b2.T, name: 'втулка + подшипник B' }],
         III: [{ d: d3pp, l: b3.B, name: 'подшипник A' }, { d: dbur3, l: above - wT.lst / 2, name: 'бурт' }, { d: d3ppp, l: wT.lst, name: 'под ступицу колеса', key: 'wheelT' }, { d: d3pp, l: below - wT.lst / 2 + b3.B, name: 'втулка + подшипник B' },

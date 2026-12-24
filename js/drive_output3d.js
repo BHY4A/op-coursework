@@ -53,17 +53,15 @@
 
   function vertical(R,L,add) {
     const s=root.DRWDETAILS1.sprocketGeom(R), key=L.out.pd.geom.segs[0].key;
-    const [x,y]=[L.out.pos[0],-L.out.pos[2]], bottom=dot(L.out.pos,L.up)+L.zOff-2;
+    const [x,y]=[L.out.pos[0],-L.out.pos[2]], bottom=dot(L.out.pos,L.up)+L.zOff-s.projection;
     const pos=z=>[x,y,bottom+z], axes=[1,0,0,0,1,0];
-    // В задании 1 не рассчитывают цепь. Для заданного наружного
-    // диаметра 208,8 принимаем 25 зубьев и шаг 25,4 мм.
-    const z=25, b=s.centerFromBottom;
-    const g={z,pitch:25.4/(2*Math.sin(Math.PI/z)),roller:15.88,outer:s.D/2,
+    const z=s.z, b=s.centerFromBottom;
+    const g={z,pitch:s.step/(2*Math.sin(Math.PI/z)),roller:s.roller,outer:s.D/2,
       hub:s.Dst/2,d:s.d,b:s.b,lo:-b,hi:s.l-b,key};
     add('out_star','Звёздочка ведущая',wheel(g),pos(b),axes,rim);
     if(key) add('out_key','Шпонка выходного вала',
       [op('Призматическая шпонка',s.d/2-key.t1,s.d/2-key.t1+key.h,keyProfile(key),false,'XOZ')],
-      pos(2+(s.l-2)/2),axes,steel);
+      pos(s.projection+R.dims.l3/2),axes,steel);
     add('out_washer','Шайба концевая',ring(-s.tw,0,s.Dwasher/2,(s.bolt+1)/2),pos(0),axes,bright);
     add('out_screw','Винт М'+s.bolt+'×'+s.Lbolt,[
       op('Шестигранная головка',-s.H,0,ngon(s.S/Math.sqrt(3))),

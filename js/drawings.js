@@ -125,6 +125,19 @@
       }
     });
     segs.forEach(s => { if (s.role === 'thread') { const r1 = s.r - 0.5413 * s.p; for (const sg of [1, -1]) v.line(s.x0 + 0.5, sg * r1, s.x1 - s.cR, sg * r1, 2); } });
+    // В отверстие со стороны звёздочки ввёрнут винт концевой шайбы.
+    // Смотрим со стороны паза, поэтому обе границы резьбы невидимые.
+    const hole = segs[0].endHole;
+    if (hole) {
+      const r = hole.d / 2, r1 = r - 0.5413 * hole.pitch;
+      for (const sg of [1, -1]) {
+        v.line(0, sg * r, hole.depth, sg * r, 4);
+        v.line(0, sg * r1, hole.depth, sg * r1, 4);
+      }
+      v.line(hole.depth, -r, hole.depth, r, 4);
+      sh.leader(X(hole.depth * 0.2), Y(r), X(0) - 8, Y(segs[0].r) + 10,
+        `М${hole.d}-${hole.fit}`, `глуб. ${nf(hole.depth, 1)}`, {side:'l'});
+    }
     const keys = [], slots = [];
     segs.forEach(s => {
       const kd = s.key; if (!kd) return;
@@ -192,12 +205,13 @@
     });
     if (bi) {
       const { g, Rae, Rai, xs, xb, apex } = bi;
-      sh.attempt([() => sh.dimV(X(xb), Y(-Rae), X(xb), Y(Rae), X(xb), `⌀${nf(g.da, 2)}h11`, { textY: Y(0) + 2 }), () => sh.dimV(X(xb), Y(-Rae), X(xb), Y(Rae), X(xb), `⌀${nf(g.da, 2)}h11`, { out: 'above' })]);
+      sh.attempt([10, 16, 22].map(dx => () => sh.dimV(X(xb), Y(-Rae), X(xb), Y(Rae), X(xb) - dx, `⌀${nf(g.da, 2)}h11`, { textY: Y(0) + 2 })));
       sh.attempt([8, 14, 20, 26].map(d => () => sh.dimV(X(xs), Y(-Rai), X(xs), Y(Rai), X(xs) - d, `⌀${nf(2 * Rai, 1)}*`)));
       // угол делительного конуса: над осью или под ней (вершина — точка пересечения образующей с осью)
       if (!info.noApex && X(apex) > f.x1 + 8) sh.attempt([0.75, 0.55, 0.95, 0.4].flatMap(q => [[0, g.delta], [-g.delta, 0]].map(([a1, a2]) => () => sh.dimAng(X(apex), Y(0), a1, a2, Math.max(16, (xs - apex) * k * q), deg(g.delta)))));
       const ux = Math.cos(g.delta * D2R), uy = Math.sin(g.delta * D2R), nx = -uy, ny = ux;
-      const p1 = [X(xs), Y(Rai)], p2 = [X(xb), Y(Rae)];
+      // Привязка на торцах, образующая параллельна делительному конусу.
+      const p1 = [X(xs), Y(Rai)], p2 = [X(xb), Y(Rai + g.b * uy)];
       sh.attempt([8, 14, 20].map(off => () => sh.dimAligned(p1, p2, nx, ny, off, nf(g.b, 1), g.delta)));
     }
     // ---------- базы
@@ -245,7 +259,8 @@
           for (const dx of [8, 14, 22, 5, 11, 18, 28]) opts.push(() => { const att = tx + dir * dx; const x1 = att - 3.5; sh.tol(x1, fy, fr.cells, { from: 'b', fx: 3.5, via: [[att, ty]], to: [tx, ty] }); });
         } else {
           // точка у поверхности — по всей длине ступени: линия-выноска рамки не должна пересекать размеры паза и другие обозначения
-          const ts = fr.bevel ? [0.6, 0.4, 0.75, 0.25] : [0.72, 0.6, 0.85, 0.45, 0.92, 0.3, 0.08, 0.2, 0.8, 0.5];
+          // От большего торца венца выноска проходит правее размера ширины.
+          const ts = fr.bevel ? [1] : [0.72, 0.6, 0.85, 0.45, 0.92, 0.3, 0.08, 0.2, 0.8, 0.5];
           for (const t of ts) {
             const xm = s.x0 + s.l * t, tx = X(xm), ty = fr.bevel ? Y(bi.Rai + (bi.Rae - bi.Rai) * t) : Y(s.r);
             for (const sx of [0, -W / 2 - 4, W / 2 + 4]) opts.push(() => {
@@ -677,7 +692,11 @@
     const xd = xl + Math.min(P.hl * 0.35, 10 / k);
     sh.dimHalfV(X(xd), Y(-rb), Y(0) + Math.max(8, 0.35 * (Y(rb) - Y(0))), `⌀${nf(g.dbore, 2)}H7`);
     // база — на поверхности отверстия, выноска внутрь отверстия (не через материал ступицы)
-    sh.attempt([0.75, 0.55, 0.9, 0.35].flatMap(t => [3, 8, 14].map(len => () => sh.datum(X(xl + (xr - xl) * t), Y(-rb), 90, base, { len }))));
+    const datumLengths = kind === 'bevel' ? [rb * k - 2, rb * k - 12, 2].filter(l => l >= 1) : [3, 8, 14];
+    // Между рамкой базы и длинной полкой шероховатости КОМПАС оставляем просвет.
+    const wideBore = info.task === 1 && kind === 'wheel' && k < 1 && rb * k >= 17;
+    const datumAt = wideBore ? [0.9, 0.75, 0.55, 0.35] : [0.75, 0.55, 0.9, 0.35];
+    sh.attempt(datumAt.flatMap(t => datumLengths.map(len => () => sh.datum(X(xl + (xr - xl) * t), Y(-rb), 90, base, { len }))));
     // ⌀ ступицы
     const yHubDim = Y(0);
     void yHubDim;
@@ -713,26 +732,31 @@
       }
     } else {
       hdims.push([P.x0, P.x1, nf(P.x1 - P.x0, 1), -rh]);
-      hdims.push([P.bevel.xF, P.bevel.xB, nf(P.bevel.xB - P.bevel.xF, 1) + '*', -P.bevel.Bi[1]]);
     }
     hdims.sort((a, b) => (a[1] - a[0]) - (b[1] - b[0]));
     hdims.forEach(([a, b, t, y]) => sh.attempt(rowsW.map(yy => () => sh.dimH(X(a), Y(y), X(b), Y(y), yy, t)).concat(rowsW.map(yy => () => sh.dimH(X(a), Y(y), X(b), Y(y), yy, t, { side: 'left' })))));
     // конус: ширина венца b по образующей, угол конуса
     if (kind === 'bevel') {
       const bv = P.bevel, ux = Math.cos(bv.dl), uy = Math.sin(bv.dl), nx = -uy, ny = ux;
-      const p1 = [X(bv.Ti[0]), Y(bv.Ti[1])], p2 = [X(bv.Te[0]), Y(bv.Te[1])];
+      // Ширина b отсчитывается по образующей делительного конуса.
+      // Начало обеих выносных линий сдвигаем по нормали на высоту
+      // головки у малого торца. Обе привязки лежат на торцах венца.
+      const ha = g.mte * (1 - g.b / g.Re);
+      const p1 = [X(bv.Ti[0]), Y(bv.Ti[1])], p2 = [X(bv.Pe[0] + nx * ha), Y(bv.Pe[1] + ny * ha)];
       const a = Math.atan2(uy, ux) / D2R;
-      sh.attempt([8, 13, 18].map(off => () => sh.dimAligned(p1, p2, nx, ny, off, nf(g.b, 1), a - 180 < -90 ? a : a - 180)));
+      sh.attempt([13, 18, 23].map(off => () => sh.dimAligned(p1, p2, nx, ny, off, nf(g.b, 1), a)));
       // угол конуса вершин δa — между образующей конуса вершин и осью (вершина угла — внешняя точка венца)
-      const aTip = Math.atan2(bv.Ti[1] - bv.Te[1], bv.Ti[0] - bv.Te[0]) / D2R, dA = Math.atan2(bv.Te[1] - bv.Ti[1], bv.Te[0] - bv.Ti[0]) / D2R;
-      const a1 = Math.min(180, (aTip + 360) % 360), a2 = Math.max(180, (aTip + 360) % 360);
-      sh.attempt([14, 20, 26].map(Rd => () => sh.dimAng(p2[0], p2[1], a1, a2, Rd, deg(dA))));
+      const dA = Math.atan2(bv.Te[1] - bv.Ti[1], bv.Te[0] - bv.Ti[0]) / D2R;
+      sh.attempt([26, 32, 38, 44, 20, 14].map(Rd => () => sh.dimAng(X(bv.Te[0]), Y(-bv.Te[1]), 180 - dA, 180, Rd, deg(dA))));
       // базовое расстояние: от опорного торца ступицы до плоскости внешней делительной окружности
       sh.attempt(rowsW.map(yy => () => sh.dimH(X(P.x1), Y(-rh), X(bv.Pe[0]), Y(-bv.Pe[1]), yy - 8, nf(Math.abs(P.x1 - bv.Pe[0]), 1))));
-      // угол делительного конуса — от оси
-      const Rr = Math.hypot(bv.Pi[0], bv.Pi[1]) * k * 0.6;
-      const ap = [X(0), Y(0)];
-      void ap; void Rr;
+      // Толщина диска на сечении. При выборе стороны полки учитываются
+      // уже проведённые выносные линии длины ступицы.
+      const { xF, xB, Bi } = bv;
+      sh.attempt([0.5, 0.3, 0.7].flatMap(t => ['left', 'right'].map(side => () => {
+        const y = Y(rh + (Bi[1] - rh) * t);
+        sh.dimH(X(xF), y, X(xB), y, y, nf(xB - xF, 1) + '*', { side, fixed: true });
+      })));
     }
     if (kind === 'wormwheel') {
       // радиус выемки венца
@@ -757,6 +781,7 @@
       // оставляем справа свободное место под надпись диаметра обода.
       if ((info.task === 1 && kind === 'wheel') || kind === 'wormwheel')
         ro.unshift([0.35, 4, 0.35], [0.4, 5, 0.35]);
+      if (wideBore) ro.unshift([0.32, 2, 0.35]);
       for (const t of [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) for (const dx of [10, -10, 16, -16]) for (const f of [0.35, 0.55]) ro.push([t, dx, f]);
       sh.attempt(ro.map(([t, dx, f]) => () => { const px = X(xl + (xr - xl) * t), py = Y(-rb); sh.roughLeader(px, py, px + dx, py + Math.max(4, Math.min(room * f, room - 11)), 'Ra 1,6'); }));
     }
@@ -774,7 +799,13 @@
       }
       sh.attempt(positions);
     }
-    else { const bv = P.bevel; sh.attempt([0.4, 0.6].map(t => () => sh.rough(X(bv.Ti[0] + (bv.Te[0] - bv.Ti[0]) * t), Y(bv.Ti[1] + (bv.Te[1] - bv.Ti[1]) * t) + 0.2, 'Ra 1,6', { rot: bv.dl / D2R - 90 > -90 ? 0 : 0 }))); }
+    else {
+      const bv = P.bevel;
+      sh.attempt([0.2, 0.4, 0.6].flatMap(t => [12, 17, 22].map(dy => () => {
+        const x = X(bv.Ti[0] + (bv.Te[0] - bv.Ti[0]) * t), y = Y(bv.Ti[1] + (bv.Te[1] - bv.Ti[1]) * t);
+        sh.roughLeader(x, y, x - 10, Y(bv.Ti[1]) - dy, 'Ra 1,6');
+      })));
+    }
     sh.attempt([0.5, 0.3, 0.7].map(t => () => sh.rough(X(xr), Y(rh - (rh - rb - P.kb) * t), 'Ra 3,2', { rot: 270 + 180 })).concat([() => sh.rough(X(xl), Y(rh * 0.6 + rb * 0.4), 'Ra 3,2', { rot: 90 })]));
     // допуски: радиальное биение вершин, торцовое биение венца/ступицы относительно А
     const rT = kind === 'bevel' ? P.bevel.Te : [xFlat !== null ? xFlat : P.hb * 0.4, P.rmax];
@@ -865,7 +896,11 @@
             if (!hub) continue;
             const r = g.dst / 2 * ks;
             if (sh2.cutViews) sh2.cutViews.push(cutView(pd.id, hub, 2, 1, sign * ks, ks, { x1: -r, y1: -r, x2: r, y2: r }));
-            { const xa = pl.dx + P.x0 * k - 4; sh2.attempt([8, 14, -8, 20, -14, 26].flatMap(dy => [0, -6].map(dx => () => sh2.viewArrow(xa + dx, ay + dy, 0, 'А')))); }
+            {
+              const xa = pl.dx + P.x0 * k - 4;
+              const offsets = bevel ? [0, -6, -12, -18, -24] : [0, -6];
+              sh2.attempt([8, 14, -8, 20, -14, 26].flatMap(dy => offsets.map(dx => () => sh2.viewArrow(xa + dx, ay + dy, 0, 'А'))));
+            }
             void ax;
           }
           return { sh: sh2, scale: scaleText(k), k, fmt };

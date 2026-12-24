@@ -15,6 +15,23 @@
   }
   const crossId = c => c.kind === 'motor' ? 'mot' : 'end';
 
+  // Отверстие лапы АИР d10 → резьба, размер под ключ, высоты головки
+  // и гайки, диаметр и толщина шайбы, радиус торцевой головки (мм).
+  const MOTOR_FIXING = {
+    5.8: [5, 8, 3.5, 4, 10, 1, 6],
+    7: [6, 10, 4, 5, 12, 1.6, 7],
+    10: [8, 13, 5.3, 6.5, 16, 1.6, 10],
+    12: [10, 16, 6.4, 8, 20, 2, 12],
+    15: [12, 18, 7.5, 10, 24, 2.5, 14],
+    19: [16, 24, 10, 13, 30, 3, 18],
+    24: [20, 30, 12.5, 16, 37, 3, 22],
+    28: [24, 36, 15, 19, 44, 4, 26]
+  };
+  // Длина от опорной поверхности головки, с двумя шайбами и выпуском за гайкой.
+  function throughBolt(b, grip) {
+    return { ...b, grip, L: 5 * Math.ceil((grip + 2 * b.tw + b.m + 4) / 5) };
+  }
+
   /* компоновка рамы в плане: fx — вдоль оси двигателя, fy — поперёк; z — вверх от верха швеллеров */
   function frameLayout(R, P, T) {
     const A = AS.asmData(R, P, T);
@@ -109,9 +126,12 @@
     const F = { sig, R, m, no, hc, bc, sc, tc, qm, Lf, Wf, fx0, fx1, yL, yR, axY, redHoles, motHoles, redFoot, cross, padsR, padsM, tr, tm, raise, floor, dF, dRed, dMot: (m.d10 || 12) + 1, Hin, Hm, mEnd, mSh };
     if (R.task === 1) {
       plateLayout(F, A.shafts[2]);
-      // Длина от опорной поверхности головки до конца резьбы с запасом за гайкой.
-      const b = g.footBolt, grip = H3.lvl.zFoot - ft.bottom + F.tr + F.hc;
-      F.footBolt = { ...b, grip, L: 5 * Math.ceil((grip + 2 * b.tw + b.m + 4) / 5) };
+      F.footBolt = throughBolt(g.footBolt, H3.lvl.zFoot - ft.bottom + F.tr + F.hc);
+      F.dMot = m.d10;
+      const [d, s, k, nut, washerD, tw, toolR] = MOTOR_FIXING[F.dMot];
+      const footHeight = 0.12 * Hm;
+      F.motorBolt = throughBolt({ d, s, k, m: nut, washerD, tw, toolR, footHeight },
+        footHeight + F.tm + F.hc);
     }
     return F;
   }
@@ -120,7 +140,7 @@
   // Толщина ограничена плоскостью верхнего торца венца, а не высотой швеллера.
   function plateLayout(F, out) {
     const sp = root.DRWDETAILS1.sprocketGeom(F.R);
-    const bottom = out.pos[1] + F.Hin + F.tr - 2;
+    const bottom = out.pos[1] + F.Hin + F.tr - sp.projection;
     const space = -bottom - sp.centerFromBottom - sp.b / 2;
     // Если вал короткий, уменьшаем высоту подкладки и толщину плиты, сохраняя соосность.
     const delta = Math.min(F.tr - 4, Math.max(0, Math.ceil(20 - space)), F.tm + F.raise - 8);

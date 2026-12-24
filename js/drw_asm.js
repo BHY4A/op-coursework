@@ -66,6 +66,12 @@
       const a = left ? s.x0 : s.x1 - W, b = a + W;
       out.push({ seg: s, a, b, left, sleeve: s.l > W + 1 ? (left ? [b, s.x1] : [s.x0, a]) : null });
     });
+    // У консольной конической шестерни оба подшипника справа от венца,
+    // но конические ролики направлены навстречу друг другу.
+    if (out.length === 2 && sh.segs[0].gear?.kind === 'bevel') {
+      out[0].left = true;
+      out[0].sleeve = [out[0].b, out[1].a];
+    }
     return out;
   }
 
@@ -119,7 +125,10 @@
     inPlane.forEach(s => s.segs.forEach(sg => { if (sg.gear) { const rr = sg.gear.kind === 'bevel' ? sg.gear.da / 2 : sg.r; rotBoxes.push(box([s.P(sg.x0, rr), s.P(sg.x1, -rr)])); } }));
     wheelsEnd.forEach(w => { const c = prj(w.pos), ra = (w.g.daM || w.g.da || w.g.dae) / 2 * k; rotBoxes.push({ x1: c[0] - ra, y1: c[1] - ra, x2: c[0] + ra, y2: c[1] + ra }); });
     endOn.forEach(s => { const c = prj(s.pos), g = s.segs.find(q => q.gear) || s.segs[0], r = (g.gear ? g.gear.da / 2 : g.r) * k; rotBoxes.push({ x1: c[0] - r, y1: c[1] - r, x2: c[0] + r, y2: c[1] + r }); });
-    const cavs = rotBoxes.map(b => ({ x1: b.x1 - G, y1: b.y1 - G, x2: b.x2 + G, y2: b.y2 + G }));
+    // У вертикальных валов зазор до боковой стенки отсчитывается от
+    // вершин зубьев. Дно картера задано плоскостью нижних опор валов II и III.
+    const radial = R.task === 1 ? R.L.y1 * k : G;
+    const cavs = rotBoxes.map(b => ({ x1: b.x1 - radial, y1: b.y1 - G, x2: b.x2 + radial, y2: b.y2 + G }));
     const cav0 = cavs.reduce((a, b) => union(a, b), null);
     inPlane.forEach(s => {
       const pl = s.places.map(p => ({ a: s.P(p.a, 0), b: s.P(p.b, 0), p }));
@@ -169,20 +178,28 @@
       const c = s.horiz ? 0 : 1, ax = s.o[1 - c];
       if (s.cartridge) {
         const qs = s.inner;
-        const far = s.cartridge === 'hi' ? Math.max(...qs.map(q => q.hi)) + coverDepth : Math.min(...qs.map(q => q.lo)) - coverDepth;
+        const cup = R.task === 1 && s.horiz ? R.inputCup : null;
+        const ext = cup ? cup.ext : 0, depth = coverDepth + ext * k;
+        const far = s.cartridge === 'hi' ? Math.max(...qs.map(q => q.hi)) + depth : Math.min(...qs.map(q => q.lo)) - depth;
         const wall = cavAlong(s, s.cartridge === 'hi' ? 1 : -1);
         // Внутреннее кольцо и наружная обойма должны помещаться на всей ширине
         // посадки, в том числе когда зазор колеса чуть выступает за начало опоры.
-        const near = R.task !== 1 ? wall : s.cartridge === 'hi'
-          ? Math.min(wall, ...qs.map(q => q.lo)) : Math.max(wall, ...qs.map(q => q.hi));
+        const seat = s.cartridge === 'hi' ? Math.min(...qs.map(q => q.lo)) : Math.max(...qs.map(q => q.hi));
+        const lip = cup ? cup.lip * k : 0;
+        const near = R.task !== 1 ? wall : s.cartridge === 'hi' ? Math.min(wall, seat - lip) : Math.max(wall, seat + lip);
         const t1 = Math.min(near, far), t2 = Math.max(near, far);
         const tube = c === 0 ? { x1: t1, x2: t2, y1: ax - D - Dl * 1.2, y2: ax + D + Dl * 1.2 } : { y1: t1, y2: t2, x1: ax - D - Dl * 1.2, x2: ax + D + Dl * 1.2 };
         RS.add(tube);
         const fl = c === 0 ? { x1: s.cartridge === 'hi' ? far - flT : far, x2: s.cartridge === 'hi' ? far : far + flT, y1: ax - bossR, y2: ax + bossR } : { y1: s.cartridge === 'hi' ? far - flT : far, y2: s.cartridge === 'hi' ? far : far + flT, x1: ax - bossR, x2: ax + bossR };
         RS.add(fl); s.tubeFl = fl;
-        bores.push(c === 0 ? { c, x1: t1 - Dl * 2, x2: t2 + 0.01, y1: ax - D, y2: ax + D } : { c, y1: t1 - Dl * 2, y2: t2 + 0.01, x1: ax - D, x2: ax + D });
+        if (cup) {
+          // Отверстие со стороны шестерни меньше посадки наружного кольца.
+          const r = cup.dStop * k / 2, hi = s.cartridge === 'hi';
+          bores.push({ c, x1: hi ? t1 - Dl * 2 : seat, x2: hi ? seat : t2 + Dl * 2, y1: ax - r, y2: ax + r, r });
+          bores.push({ c, x1: hi ? seat : t1 - 0.01, x2: hi ? t2 + 0.01 : seat, y1: ax - D, y2: ax + D });
+        } else bores.push(c === 0 ? { c, x1: t1 - Dl * 2, x2: t2 + 0.01, y1: ax - D, y2: ax + D } : { c, y1: t1 - Dl * 2, y2: t2 + 0.01, x1: ax - D, x2: ax + D });
         const outerQ = s.cartridge === 'hi' ? qs.reduce((a, b) => a.hi > b.hi ? a : b) : qs.reduce((a, b) => a.lo < b.lo ? a : b);
-        covers.push({ s, q: outerQ.q.p, face: far, dir: s.cartridge === 'hi' ? 1 : -1, D, bossR });
+        covers.push({ s, q: outerQ.q.p, face: far, dir: s.cartridge === 'hi' ? 1 : -1, D, bossR, ext });
         s.tube = tube;
         return;
       }
@@ -391,15 +408,33 @@
         if (pl.sleeve) {
           const sleeveStart = sh.p.length;
           const t = Math.max(3, (Dh - d) * 0.32);
-          const ring = [P(pl.sleeve[0], d), P(pl.sleeve[1], d), P(pl.sleeve[1], d + t), P(pl.sleeve[0], d + t)];
-          const ring2 = [P(pl.sleeve[0], -d), P(pl.sleeve[1], -d), P(pl.sleeve[1], -d - t), P(pl.sleeve[0], -d - t)];
+          const [a, b] = pl.sleeve;
+          const ring = [P(a, d), P(b, d), P(b, d + t), P(a, d + t)];
+          const ring2 = [P(a, -d), P(b, -d), P(b, -d - t), P(a, -d - t)];
           sh.poly(ring, 1); sh.poly(ring2, 1);
           sh.hatch([ring, ring2], { ang: 45, step: 1.5 });
-          mark(sh, sleeveStart, 'sleeve');
-          items.push({ kind: 'sleeve', s, pt: [(ring[0][0] + ring[2][0]) / 2, (ring[0][1] + ring[2][1]) / 2] });
+          // Сохраняем размеры до проецирования. У каждой втулки своя
+          // посадка на вал и длина от внутреннего кольца подшипника.
+          const shaft = { val_shesternya: 'I', val_II: 'II', val_III: 'III' }[s.pd.id];
+          const name = R.task === 1 ? 'Втулка распорная вала ' + shaft : 'Втулка распорная';
+          mark(sh, sleeveStart, { kind: 'sleeve', name });
+          items.push({ kind: 'sleeve', name, s, shaft, a, b, d: 2 * d, D: 2 * (d + t),
+            pt: [(ring[0][0] + ring[2][0]) / 2, (ring[0][1] + ring[2][1]) / 2] });
         }
         void W;
       });
+      if (s.cartridge && s.horiz && R.task === 1) for (const q of R.inputRings || []) {
+        const start = sh.p.length, ri = q.d / 2, ro = q.D / 2, rm = (ri + ro) / 2;
+        for (const sign of [-1, 1]) {
+          const p = [[q.x0, ri], [q.x1, ri], [q.x1, ro], [q.x0, ro]].map(([x, r]) => P(x, sign * r));
+          sh.poly(p, 1);
+          if (q.kind === 'inputWasher') sh.hatch([p], { ang: 135, step: 1.4 });
+        }
+        // Дно двух пазов для ключа в плоскости продольного разреза.
+        if (q.slot) for (const sign of [-1, 1]) sh.line(...P(q.x0, sign * (ro - q.depth)), ...P(q.x1, sign * (ro - q.depth)), 1);
+        items.push({ kind: q.kind, name: q.name, s, pt: P((q.x0 + q.x1) / 2, rm) });
+        mark(sh, start, { kind: q.kind, name: q.name });
+      }
       // шпонки в ступицах (видны в разрезе ступицы)
       s.segs.forEach(g => {
         if (!g.key || g.role !== 'hub') return;
@@ -504,8 +539,9 @@
       const dirL = Math.sign(s.horiz ? outSide * s.d[0] : outSide * s.d[1]);
       const xFace = bOut + dirL * (coverDepth / k + (cv.ext || 0));
       const Dh = (b.D || 60) / 2, Rk = cv.bossR / k;
-      const tF = cv.geom ? cv.geom.tf : 9, rIn = through ? (sealSeg.r + 1) : 0;
       const seal = through ? root.MECH.seal(sealSeg.d) : null;
+      const inputSeal = seal && R.task === 1 && s.cartridge && s.horiz;
+      const tF = cv.geom ? cv.geom.tf : 9, rIn = inputSeal ? seal.D / 2 : through ? sealSeg.r + 1 : 0;
       if (cv.geom) {
         const { Df, ls } = cv.geom, { d, L, hex: [size, height] } = opt.geo.screws;
         const Q = (x, y) => P(xFace + dirL * x, y);
@@ -573,7 +609,7 @@
         const flP = fl.map(([x, r]) => P(x, sg * Math.min(r, lim))), spP = sp.map(([x, r]) => P(x, sg * Math.min(r, lim)));
         if (through) {
           // гнездо манжеты в крышке
-          const sx1 = xFace + dirL * (tF - seal.h - 1), sx2 = xFace + dirL * (tF - 1);
+          const sx2 = xFace + dirL * (inputSeal ? tF : tF - 1), sx1 = sx2 - dirL * seal.h;
           const poc = [[sx1, sealSeg.r], [sx2, sealSeg.r], [sx2, seal.D / 2], [sx1, seal.D / 2]].map(([x, r]) => P(x, sg * r));
           parts.push({ seal: poc });
         }
@@ -751,7 +787,7 @@
       items.push({ kind: 'lid', pt: [(hx1 + hx2) / 2, u0 + env((hx1 + hx2) / 2) * 0.6] });
     }
     mark(sh, 0, { kind:'split', y:(M?.us || 0) * k });
-    // смотровой люк, ручка-отдушина, маслоуказатель и пробка — по 3D-модели (accessories)
+    // смотровой люк, ручка-отдушина и пробка — по 3D-модели (accessories)
     // бобышки и крышки подшипников, винты
     const N = [side.h[1] * side.up[2] - side.h[2] * side.up[1], side.h[2] * side.up[0] - side.h[0] * side.up[2], side.h[0] * side.up[1] - side.h[1] * side.up[0]];
     par.forEach(p => {
@@ -829,7 +865,7 @@
     }
     return { sh, items };
   }
-  /* навесные элементы корпуса по 3D-модели (M3D.housing3d().fasteners): маслоуказатель (фонарный или жезловый),
+  /* навесные элементы корпуса по 3D-модели (M3D.housing3d().fasteners):
      крышка люка с ручкой-отдушиной, сливная пробка. Вид: лист x = (p·U)·k, y = (p·V)·k, наблюдатель — со стороны U×V.
      cut — положение секущей плоскости вдоль U×V (на разрезе всё, что ближе к наблюдателю, удалено); null — вид без разреза. */
   function drawHousingEdges(sh, view, k) {
@@ -895,7 +931,7 @@
     void b;
     return { sh, items };
   }
-  /* крепёж из сборки 3D-модели (болты с шайбами и гайками, штифты, винты М6 люка и маслоуказателя):
+  /* крепёж из сборки 3D-модели (болты с шайбами и гайками, штифты, винты М6 люка):
      болты, гайки, шайбы с осью в плоскости вида — контуры; видимость — луч к наблюдателю не встречает корпус. */
   function extraFasteners(sh, k, M, U, V, items, o) {
     o = o || {};
@@ -958,33 +994,6 @@
       segs.forEach(([t0, t1, r]) => sh.poly([P(t0, -r), P(t1, -r), P(t1, r), P(t0, r)], st || 1));
       return P;
     };
-    const L = F.lanternAt, lampStart = sh.p.length;
-    if (L && L.kind !== 'dip' && o.lantern !== false) {
-      const along = dot(L.d, N);
-      if (!front(L.face, L.D / 2 + 3) && along > -0.9) {
-        const P = solidRev(L.face, L.d, [[0, 4, 33], [4, 9, 30], [9, 16, 19]]);
-        if (Math.abs(along) > 0.9) {
-          sh.circle(X(L.face), Y(L.face), 16 * k, 2);
-          const e2 = [L.d[1] * L.up[2] - L.d[2] * L.up[1], L.d[2] * L.up[0] - L.d[0] * L.up[2], L.d[0] * L.up[1] - L.d[1] * L.up[0]];
-          [45, 135, 225, 315].forEach(a => { const q = L.face.map((v, i) => v + 24.5 * (Math.cos(a * D2R) * L.up[i] + Math.sin(a * D2R) * e2[i])); sh.circle(X(q), Y(q), 3.5 * k, 1); });
-          items.push({ kind: 'dipstick', pt: [X(L.face) + 10 * k, Y(L.face) + 10 * k] });
-        } else { const c = P(12, 0); items.push({ kind: 'dipstick', pt: c }); }
-      }
-    }
-    if (L && L.kind === 'dip' && o.lantern !== false && !front(L.top, 15)) {
-      const P = solidRev(L.top, L.up, [[0, L.boss, 15], [L.boss, L.boss + 3, 10], [L.boss + 3, L.boss + 15, 5], [L.boss + 15, L.boss + 22, 11]]);
-      if (P) {
-        // На продольном разрезе вертикального редуктора щуп за плоскостью
-        // разреза закрыт колёсами. Наружная головка остаётся видимой.
-        if (!o.vertical || Math.abs(dot(L.top, N) - o.cut) <= 3) {
-          const a = P(0, -3), b = P(-L.len, -3), c = P(-L.len, 3), d = P(0, 3);
-          sh.line(a[0], a[1], b[0], b[1], 1).line(b[0], b[1], c[0], c[1], 1).line(c[0], c[1], d[0], d[1], 1);
-        }
-        items.push({ kind: 'dipstick', pt: P(L.boss + 18, 0) });
-      }
-      else items.push({ kind: 'dipstick', pt: [X(L.top) + 8 * k, Y(L.top)] });
-    }
-    mark(sh, lampStart, 'dipstick');
     const Vn = F.vent;
     if (Vn) {
       const xs = Vn.box.map(X), ys = Vn.box.map(Y), x1 = Math.min(...xs), x2 = Math.max(...xs), y1 = Math.min(...ys), y2 = Math.max(...ys);
@@ -1218,8 +1227,9 @@
         case 'coverB': return by(x => /Крышка подшипника глухая/.test(x.name));
         case 'coverT': return by(x => /Крышка подшипника сквозная/.test(x.name));
         case 'shim': return by(x => /прокладок/.test(x.name));
-        case 'sleeve': return by(x => /Втулка/.test(x.name));
-        case 'dipstick': return by(x => /Маслоуказатель/.test(x.name));
+        case 'sleeve':
+        case 'inputNut':
+        case 'inputWasher': return by(x => x.name === it.name);
         case 'vent': return by(x => /Ручка-отдушина/.test(x.name));
         case 'hatchLid': return by(x => /смотрового люка/.test(x.name));
         case 'screw': return by(x => /^Винт М(?!6×)/.test(x.name)) || by(x => /^Винт/.test(x.name));
@@ -1359,7 +1369,8 @@
           const end = out.segs[0], radius = (Math.abs(out.o[1] + end.x1 * k - yF) < 1 ? out.segs[1].r : end.r) * k;
           S.sh.line(x1, yF, out.o[0] - radius, yF).line(out.o[0] + radius, yF, x2, yF);
         } else S.sh.line(x1, yF, x2, yF, 1);
-        hline(x1, geo.xW1 * k, yT); hline(geo.xW2 * k, x2, yT);
+        hline(x1, x2, yT);
+        for (const x of [geo.xW1, geo.xW2]) S.sh.line(x * k, yT, x * k, geo.yBot * k, 1);
         S.sh.line(x1, yF, x1, yT, 1).line(x2, yF, x2, yT, 1);
         S.feetY = yF;
         mark(S.sh, feetStart, 'housing');
@@ -1428,7 +1439,7 @@
       const Nm = cr(V.main.u, V.main.v);
       const S = mainSec(k1, S => {
         const cutM = A.shafts.length ? dot(A.shafts[0].pos, Nm) : 0;
-        accessories(S.sh, k1, F0, V.main.u, V.main.v, S.items, { cut: cutM, vertical: R.task === 1 });
+        accessories(S.sh, k1, F0, V.main.u, V.main.v, S.items, { cut: cutM });
         if (!geo) extraFasteners(S.sh, k1, MF, V.main.u, V.main.v, S.items, { cut: cutM, draw: R.task === 3 });
         // посадки — до позиций: у выносок позиций вариантов больше, они обходят размеры
         sectionDims(S, R, R.task, k1, 'fits');
@@ -1842,7 +1853,6 @@
     const d = 2 * r, M = [4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 24];
     const md = M.reduce((a, q) => Math.abs(q * 0.42 * 2 - d) < Math.abs(a * 0.42 * 2 - d) ? q : a, M[0]);
     if (/пробк/.test(name)) return `М${nf(d, 0)}×1,5–7Н`;
-    if (/М16 под маслоуказатель/.test(name)) return 'М16–7Н';
     if (/резьбов/.test(name)) return `М${md}–7Н`;
     if (/штифт/.test(name)) return `⌀${nf(d, 0)}H7`;
     return `⌀${nf(d, d % 1 ? 1 : 0)}`;

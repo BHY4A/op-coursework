@@ -46,6 +46,7 @@
     const dims = { r, l, a: l * 0.115, b: l * 0.74, f: l * 0.805, left: l * 0.273,
       right: l * 0.578, half: r * 0.66, floor: r + 10, deck: m.h31 - m.h };
     casing(F, dims, at, place);
+    if (F.motorBolt) mountFeet(add, F.hc, F.motHoles, F.motorBolt, 'air_mount_', 'bolt');
     terminal(dims, at, place);
     cooling(m, dims, at, place);
     const rs = m.d1 / 2;
@@ -56,12 +57,33 @@
     coupling(R, F, g, end.key, key, z, place);
   }
 
+  // Сквозные крепления лап редуктора и АИР. Отметка 0 — верх плиты.
+  function mountFeet(add, hc, holes, bolt, prefix, screwId) {
+    const { d, s, k, m, washerD, tw, grip, L } = bolt, top = grip - hc;
+    const screw = [
+      op('Стержень', 'XOY', -L, 0, [circle(d / 2)]),
+      op('Шестигранная головка', 'XOY', 0, k, [six(s)])
+    ];
+    const ring = (name, contour, h, hole) => [
+      op(name, 'XOY', 0, h, [contour]),
+      op('Отверстие', 'XOY', -1, h + 1, [circle(hole / 2)], true)
+    ];
+    const washer = ring('Шайба', circle(washerD / 2), tw, d + 1);
+    const nut = ring('Гайка', six(s), m, d);
+    for (const { fx, fy } of holes) {
+      add(prefix + screwId, `Болт М${d}×${L}`, screw, [fx, fy, top + tw], undefined, '#aebac2');
+      for (const z of [top, -hc - tw])
+        add(prefix + 'washer', 'Шайба ' + d, washer, [fx, fy, z], undefined, '#bdc9d0');
+      add(prefix + 'nut', 'Гайка М' + d, nut, [fx, fy, -hc - tw - m], undefined, '#aebac2');
+    }
+  }
+
   // Щиты, оребрённая станина с лапами и болты крепления.
   function casing(F, dims, at, place) {
     const { m } = F, { a, b, f, l, r, left, right, half, floor } = dims;
     const bore = m.d1 / 2 + 0.5, core = 0.84 * r;
     const rows = [...new Set(F.motHoles.map(q => q.fx - F.mSh))];
-    const foot = -m.h, top = foot + 0.12 * m.h, edge = m.b11 / 2;
+    const foot = -m.h, top = foot + (F.motorBolt?.footHeight ?? 0.12 * m.h), edge = m.b11 / 2;
     const supports = [], holes = [], feet = [], bosses = [], taps = [];
     for (const s of [-1, 1]) {
       // Каждая косынка входит в тело цилиндра и доходит до подошвы.
@@ -112,6 +134,7 @@
     ], at(), darkBlue);
     const screw = [axial('Стержень', -0.5, 14, 2.5), op('Головка', 'YOZ', -4, 0, [six(9)])];
     for (const [u, v] of bolts) place('air_screw', 'Винт крепления щита', screw, at(a - 9, u, v), machined);
+    if (F.motorBolt) return;
     const d = m.d10 - 2, embed = Math.min(F.tm * 0.8, 1.6 * d);
     const mountingBolt = [
       op('Стержень', 'XOY', foot - top - embed, 2.5, [circle(d / 2)]),
@@ -237,5 +260,5 @@
     }
   }
 
-  root.DRIVE_INPUT3D = { build, keyOutline };
+  root.DRIVE_INPUT3D = { build, keyOutline, mountFeet };
 })(typeof window !== 'undefined' ? window : globalThis);
