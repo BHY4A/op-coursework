@@ -51,7 +51,9 @@
     const endX = s0.pos[0] + L0 * Math.sign(s0.ax[0] || 1);
     const axY = R.task === 1 ? s0.pos[2] : s0.pos[1];
     const m = R.motor || {};
-    const mEnd = endX + (R.task === 1 ? root.DRWDETAILS1.couplingGeom(R).C : 4), mSh = mEnd + (m.l1 || 80);
+    const gap = R.task === 1 ? root.DRWDETAILS1.couplingGeom(R).C :
+      R.task === 3 ? (R.cp.dims || R.cp.c.pins).C : 4;
+    const mEnd = endX + gap, mSh = mEnd + (m.l1 || 80);
     const motHoles = [];
     for (const x of [mSh + (m.l31 || 70), mSh + (m.l31 || 70) + (m.l10 || 140)]) for (const sg of [-1, 1]) motHoles.push({ fx: x, fy: axY + sg * (m.b10 || 190) / 2 });
     // высоты: ось входного вала над подошвой редуктора и ось двигателя над его лапами
@@ -67,8 +69,11 @@
     const yL = Math.min(Y1, ...allY), yR = Math.max(Y2, ...allY);
     const xs = redHoles.map(h => h.fx).concat(motHoles.map(h => h.fx));
     // Кантователь по схеме задания № 3 стоит на общей раме с мотором и редуктором.
-    const clampX = R.task === 3 && R.chn && A.sprockets.length ? A.sprockets[0].pos[0] - R.chn.a : null;
-    const X1 = Math.min(Math.min(...xs) - 70, clampX === null ? Infinity : clampX - bc / 2), X2 = Math.max(...xs) + 70;
+    const clamp = R.task === 3 && A.sprockets.length && R.clamp;
+    const clampX = clamp && A.sprockets[0].pos[0] - R.chn.a;
+    // У торца между лонжеронами ввариваем плиту заподлицо с верхней полкой.
+    // Поперечина идёт ЗА плитой и не перекрывает гайки и шайбы стойки.
+    const X1 = Math.min(Math.min(...xs) - 70, clamp ? clampX - clamp.w - bc : Infinity), X2 = Math.max(...xs) + 70;
     let fx0 = Math.floor(X1 / 5) * 5, fx1 = Math.ceil(X2 / 5) * 5;
     const Lf = fx1 - fx0, Wf = (yR - yL) + bc;
     // Нижняя огибающая ветви цепи у дальнего края рамы. В № 3 цепь
@@ -124,6 +129,15 @@
     const upW = (H3 && H3.feet && H3.feet.up) || [0, 0, 1], fyW = R.task === 1 ? [0, 0, 1] : [0, 1, 0];
     const sig = Math.sign(-upW[2] * fyW[1] + upW[1] * fyW[2]) || 1;
     const F = { sig, R, m, no, hc, bc, sc, tc, qm, Lf, Wf, fx0, fx1, yL, yR, axY, redHoles, motHoles, redFoot, cross, padsR, padsM, tr, tm, raise, floor, dF, dRed, dMot: (m.d10 || 12) + 1, Hin, Hm, mEnd, mSh };
+    if (clamp) {
+      const { hx, hy, center, w, tb } = clamp;
+      const cy = A.sprockets[0].pos[1] - center;
+      F.padC = { x1: fx0 + bc, x2: Math.ceil(clampX + w), y1: yL + bc / 2, y2: yR - bc / 2, t: 16 };
+      F.clampHoles = [];
+      for (const fx of [clampX - hx, clampX + hx]) for (const fy of [cy - hy, cy + hy]) F.clampHoles.push({fx, fy});
+      F.dClamp = 18;
+      F.clampBolt = throughBolt({ d: 16, s: 24, k: 10, m: 13, washerD: 30, tw: 3 }, F.padC.t + tb);
+    }
     if (R.task === 1) {
       plateLayout(F, A.shafts[2]);
       F.footBolt = throughBolt(g.footBolt, H3.lvl.zFoot - ft.bottom + F.tr + F.hc);
@@ -263,6 +277,12 @@
       { key: 'padR', name: `Пластина ${nf(plR.t)}×${nf(plR.y2 - plR.y1)}×${nf(plR.x2 - plR.x1)}`, note: 'Ст3 ГОСТ 19903-2015', qty: 2, mass: 7.85e-6 * plR.t * (plR.y2 - plR.y1) * (plR.x2 - plR.x1) * 2 },
       { key: 'padM', name: `Пластина ${nf(plM.t)}×${nf(plM.x2 - plM.x1)}×${nf(plM.y2 - plM.y1)}`, note: 'Ст3 ГОСТ 19903-2015', qty: F.padsM.length, mass: 7.85e-6 * plM.t * (plM.x2 - plM.x1) * (plM.y2 - plM.y1) * F.padsM.length }
     ].filter(it => it.qty > 0);
+    if (F.padC) {
+      const {t, x1, x2, y1, y2} = F.padC;
+      const area = (x2-x1)*(y2-y1) - F.clampHoles.length*Math.PI*F.dClamp**2/4;
+      items.push({key:'padC', name:`Пластина ${nf(t)}×${nf(y2-y1)}×${nf(x2-x1)}`,
+        note:'Ст3 ГОСТ 19903-2015', qty:1, mass:7.85e-6*t*area});
+    }
     return items;
   }
 
@@ -283,10 +303,13 @@
   function frameViews(F, k, posOf) {
     if (F.plate) return plateViews(F, k);
     const out = {};
+    // У кантователя смотрим со стороны звёздочек: двигатель слева,
+    // плита зажима справа. Крепление к полу показываем на тех же двух видах.
+    const X = F.padC ? x => (F.fx1 - x) * k : x => (x - F.fx0) * k;
     // ---- вид спереди (вдоль fy): продольный швеллер, подкладки, поперечины (невидимые)
     {
       const sh = new Sheet('A1', true); sh.frame = { x1: -1e5, y1: -1e5, x2: 1e5, y2: 1e5 };
-      const X = x => (x - F.fx0) * k, Z = z => z * k;
+      const Z = z => z * k, dir = F.padC ? -1 : 1;
       const mark = partMarker(sh);
       sh.rect(X(F.fx0), Z(-F.hc), X(F.fx1), Z(0), 1);
       sh.line(X(F.fx0), Z(-F.tc), X(F.fx1), Z(-F.tc), 4).line(X(F.fx0), Z(-F.hc + F.tc), X(F.fx1), Z(-F.hc + F.tc), 4);
@@ -307,18 +330,32 @@
       mark('padM');
       [...new Set(F.redHoles.map(h => Math.round(h.fx)))].concat([...new Set(F.motHoles.map(h => Math.round(h.fx)))]).forEach(x => sh.line(X(x), Z(-F.hc - 4), X(x), Z(Math.max(F.tr, F.tm + F.raise) + 6), 3));
       sh.dimH(X(F.fx0), Z(-F.hc), X(F.fx1), Z(-F.hc), Z(-F.hc) - 22, nf(F.Lf));
-      sh.viewArrow(X(F.fx1) - 25, Z(-F.hc) - 1, 90, 'А');
-      sh.dimV(X(F.fx1), Z(-F.hc), X(F.fx1), Z(0), X(F.fx1) + 10, nf(F.hc));
-      const pm = F.padsM[F.padsM.length - 1]; if (pm) { if (F.raise) sh.dimV(X(pm.x2), Z(0), X(pm.x2), Z(F.raise), X(F.fx1) + 18, nf(F.raise)); sh.attempt([0, 8, -8].map(d => () => sh.dimV(X(pm.x2), Z(pm.z0), X(pm.x2), Z(pm.z0 + pm.t), X(F.fx1) + 26 + d, nf(pm.t), { side: 'below' }))); }
-      const pr = F.padsR[0]; sh.dimV(X(pr.x1), Z(0), X(pr.x1), Z(pr.t), X(F.fx0) - 10, nf(pr.t));
+      if (F.padC) {
+        const {x1,x2,t} = F.padC;
+        sh.line(X(x1),-t*k,X(x2),-t*k,4).line(X(x2),-t*k,X(x2),0,4);
+        const bores = (holes, d, z1, z2) => {
+          for (const x of new Set(holes.map(q => q.fx))) {
+            for (const s of [-1,1]) sh.line(X(x+s*d/2),Z(z1),X(x+s*d/2),Z(z2),4);
+            sh.line(X(x),Z(z1)-3,X(x),Z(z2)+3,3);
+          }
+        };
+        bores(F.clampHoles,F.dClamp,-t,0); mark('padC');
+        bores(F.floor,F.dF,-F.hc,-F.hc+F.tc); mark('long');
+        sh.dimV(X(x1),-t*k,X(x1),0,X(F.fx0)+11,nf(t),{fixed:true,side:'below'});
+      } else sh.viewArrow(X(F.fx1) - 25, Z(-F.hc) - 1, 90, 'А');
+      sh.dimV(X(F.fx1), Z(-F.hc), X(F.fx1), Z(0), X(F.fx1) + 10*dir, nf(F.hc));
+      const pm = F.padsM[F.padsM.length - 1]; if (pm) { if (F.raise) sh.dimV(X(pm.x2), Z(0), X(pm.x2), Z(F.raise), X(F.fx1) + 18*dir, nf(F.raise)); sh.attempt([0, 8, -8].map(d => () => sh.dimV(X(pm.x2), Z(pm.z0), X(pm.x2), Z(pm.z0 + pm.t), X(F.fx1) + (26 + d)*dir, nf(pm.t), { side: 'below' }))); }
+      const pr = F.padsR[0];
+      sh.dimV(X(pr.x1), Z(0), X(pr.x1), Z(pr.t), F.padC ? X(pr.x1)+14 : X(F.fx0)-10,
+        nf(pr.t,F.padC ? 1 : 0),F.padC ? {fixed:true,noExt1:true,side:'above'} : undefined);
       out.front = { sh, items: [{ kind: 'long', pt: [X((F.fx0 + F.fx1) / 2), Z(-F.hc / 2)] }, { kind: 'padR', pt: [X((pr.x1 + pr.x2) / 2), Z(pr.t / 2)] }].concat(pm ? [{ kind: 'padM', pt: [X((pm.x1 + pm.x2) / 2), Z(pm.z0 + pm.t / 2)] }] : []).concat(F.raise ? [{ kind: 'mot', pt: [X(F.cross.find(c => c.top).x), Z(F.hc / 2)] }] : []) };
     }
     // ---- вид сверху
     {
       const sh = new Sheet('A1', true); sh.frame = { x1: -1e5, y1: -1e5, x2: 1e5, y2: 1e5 };
       // вид сверху: вверх на листе — от наблюдателя главного вида (y листа = sT·fy)
-      const sT = -(F.sig || 1), b2 = F.bc / 2, yLo = sT > 0 ? F.yL - b2 : F.yR + b2;
-      const X = x => (x - F.fx0) * k, Y = y => sT * (y - yLo) * k;
+      const sT = F.padC ? -1 : -(F.sig || 1), b2 = F.bc / 2, yLo = sT > 0 ? F.yL - b2 : F.yR + b2;
+      const Y = y => sT * (y - yLo) * k;
       const mark = partMarker(sh);
       [F.yL, F.yR].forEach(y => { sh.rect(X(F.fx0), Y(y - b2), X(F.fx1), Y(y + b2), 1); sh.line(X(F.fx0), Y(y + (y === F.yL ? 1 : -1) * (b2 - F.sc)), X(F.fx1), Y(y + (y === F.yL ? 1 : -1) * (b2 - F.sc)), 4); });
       mark('long');
@@ -334,6 +371,24 @@
       const hole = (h, d) => { sh.circle(X(h.fx), Y(h.fy), d / 2 * k, 1); sh.line(X(h.fx) - d * k * 0.8, Y(h.fy), X(h.fx) + d * k * 0.8, Y(h.fy), 3).line(X(h.fx), Y(h.fy) - d * k * 0.8, X(h.fx), Y(h.fy) + d * k * 0.8, 3); };
       F.redHoles.forEach(h => hole(h, F.dRed)); mark('padR');
       F.motHoles.forEach(h => hole(h, F.dMot)); mark('padM');
+      if (F.padC) {
+        const {x1,x2,y1,y2} = F.padC;
+        sh.rect(X(x1),Y(y1),X(x2),Y(y2));
+        F.clampHoles.forEach(h => hole(h,F.dClamp)); mark('padC');
+        for (const {fx,fy} of F.floor) {
+          const x=X(fx),y=Y(fy),r=F.dF*k/2;
+          sh.circle(x,y,r,4).line(x-r-2,y,x+r+2,y,3).line(x,y-r-2,x,y+r+2,3);
+        }
+        mark('long');
+        sh.line(-8,Y(F.axY),X(F.fx0)+8,Y(F.axY),3);
+        clampFrameDims(sh,F,X,Y);
+        out.plan = {sh,items:[
+          {kind:'end',pt:[X(F.cross[0].x),Y(F.axY+22)]},
+          {kind:'padC',pt:[X((x1+x2)/2),Y(y1+12)]},
+          {kind:'mot',pt:[X(F.cross.find(c=>c.kind==='motor').x),Y(F.axY+32)]}
+        ]};
+        return out;
+      }
       sh.line(X(F.fx0) - 8, Y(F.axY), X(F.fx1) + 8, Y(F.axY), 3);
       // размеры: габарит, отверстия двигателя и редуктора
       const yb = Y(yLo);
@@ -385,6 +440,39 @@
     return out;
   }
 
+  function clampFrameDims(sh,F,X,Y) {
+    const right = X(F.fx0), top = Y(F.yL-F.bc/2);
+    const span = (holes, x) => {
+      const [a,b] = holes;
+      sh.dimV(X(a.fx),Y(a.fy),X(b.fx),Y(b.fy),x,nf(b.fy-a.fy,2));
+    };
+    const steps = (holes, y) => {
+      let prev = F.fx1;
+      for (const h of holes.slice().sort((a,b)=>b.fx-a.fx)) {
+        if (h.fx===prev) continue;
+        sh.dimH(X(prev),Y(h.fy),X(h.fx),Y(h.fy),y,nf(prev-h.fx,2));
+        prev=h.fx;
+      }
+    };
+    steps([...F.motHoles,...F.redHoles,...F.clampHoles].filter(h=>h.fy>0),-12);
+    steps(F.floor.filter(h=>h.fy<0),top+12);
+    span(F.clampHoles,right+10);
+    const h=F.clampHoles[0];
+    sh.dimV(X(h.fx),Y(h.fy),right,top,right+10,nf(h.fy-F.yL+F.bc/2,2));
+    span(F.motHoles.slice(2),-10);
+    span(F.redHoles,-21);
+    sh.dimV(0,0,0,top,-32,nf(F.Wf,1));
+    if (Math.abs(F.m.b10-(F.yR-F.yL))>0.01)
+      sh.dimV(0,Y(F.yL),0,Y(F.yR),-43,nf(F.yR-F.yL,1));
+    for (const [q,d,n] of [[F.clampHoles[2],F.dClamp,4],[F.redHoles[0],F.dRed,4],
+      [F.motHoles[0],F.dMot,4],[F.floor[1],F.dF,F.floor.length]]) {
+      const x=X(q.fx), y=Y(q.fy), r=(X(F.fx0)-X(F.fx0+d))/2;
+      sh.attempt([[13,-11],[-13,-11],[13,11],[-13,11],[18,24],[-18,24]].map(([u,v])=>()=>
+        sh.leader(x+Math.sign(u)*r*0.707,y+Math.sign(v)*r*0.707,x+u,y+v,
+          `⌀${d}`,`${n} отв.`,{side:u>0?'r':'l'})));
+    }
+  }
+
   function frameSheet(R, P, T, code, spec) {
     const F = spec.F;
     const find = kind => { const it = partsOf(F); const idx = it.findIndex(q => q.key === kind); return idx >= 0 ? String(idx + 1) : ''; };
@@ -395,8 +483,15 @@
       '4. Парные ряды отверстий расположить симметрично относительно продольной оси плиты.',
       '5. Острые кромки притупить. Окалину и брызги металла удалить.'
     ] : ['1. Сварка ручная дуговая электродами Э42 ГОСТ 9467-75.', '2. Швы сварных соединений по ГОСТ 5264-80:', '   №1 — ГОСТ 5264-80-Т3-△5; №2 — ГОСТ 5264-80-Н1-△4.', '3. Опорные поверхности подкладок обработать после сварки; неплоскостность — не более 0,2 мм на длине 1000 мм.', '4. Острые кромки притупить. Окалину и брызги металла удалить.', '5. Покрытие: грунт ГФ-021 ГОСТ 25129-82, эмаль ПФ-115 ГОСТ 6465-76.'];
+    if (F.padC) {
+      notes[1]='2. Поперечины приварить швом ГОСТ 5264-80-Т3-△5, подкладки — ГОСТ 5264-80-Н1-△4.';
+      notes[2]='   Плиту стойки зажима приварить между швеллерами заподлицо с верхними полками, катет шва 5 мм.';
+      notes.push(`6. ${F.floor.length} отверстий ⌀${F.dF} под фундаментные болты сверлить в нижних полках швеллеров.`);
+      notes.push('7. Отверстия в нижних полках расположить по осям швеллеров. Ряды отверстий под двигатель и редуктор симметричны продольной оси рамы.');
+    }
     for (const fmt of C.fmts()) {
       for (const [k, kt] of C.scales(1)) {
+        if (F.padC && kt.includes(',')) continue;
         const V = frameViews(F, k);
         Object.values(V).forEach(g => { if (g.items.length) { const used = new Set(); DRWASMpositions(g.sh, g.items.map(it => Object.assign({ pos: find(it.kind) }, it)).filter(it => it.pos && !used.has(it.pos) && used.add(it.pos))); } });
         const sh = new Sheet(fmt, true), f = sh.frame;
@@ -404,7 +499,9 @@
         let hN = 0; notes.forEach(t => { hN += C.wrap(String(t), 176, 3.5).length; }); hN = hN * 3.5 * 1.65;
         sh.notes(sh.stamp.x1 + 2, sh.stamp.y2 + 6, 180, notes); sh.occupy({ x1: sh.stamp.x1, y1: sh.stamp.y2 + 4, x2: f.x2 - 2, y2: sh.stamp.y2 + 8 + hN }, 2);
         // главный вид и вид сверху (под ним) — единым блоком в проекционной связи
-        const PV = DR.placeViews(sh, [{ p: V.front.sh.p }, { p: V.plan.sh.p, rel: 'below', of: 0 }], { near: (w, h) => [f.x1 + 12 + w / 2, f.y2 - 12 - h / 2] });   // слева сверху: справа — место для вида А
+        const PV = DR.placeViews(sh, [{ p: V.front.sh.p }, { p: V.plan.sh.p, rel: 'below', of: 0 }], F.padC ?
+          {gapGeo:35,near:()=>[(f.x1+f.x2)/2,(f.y1+f.y2+sh.stamp.y2+hN)/2]} :
+          {near: (w, h) => [f.x1 + 12 + w / 2, f.y2 - 12 - h / 2] });   // слева сверху: справа — место для вида А
         if (!PV) continue;
         // обозначение вида «А» и подпись — над видом, вместе с ним (чтобы при раскладке не легли на соседние надписи)
         if (V.bottom) {

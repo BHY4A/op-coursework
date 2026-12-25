@@ -13,6 +13,17 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail, R, P, T) {
     motor.items.some(i=>i.file==='drive_air_'+name+'.m3d'))) return fail('Отсутствуют детали двигателя');
   const scheme=ctx.FIGS.simpleDrive(P.task);
   if (!scheme.includes('Задание '+P.task) || /NaN|undefined|Infinity/.test(scheme)) fail('Ошибка схемы привода');
+  if (P.task === 3) {
+    const defaults = ctx.TASKS_CALC.defaults(P.listNo, { task: 3, v: P.v });
+    if (defaults.O.chainAngle !== 0) fail('По заданию 3 оси звёздочек должны быть на одной высоте');
+    for (const drawing of [scheme, ctx.FIGS.scheme(3)]) {
+      const positions = [...drawing.matchAll(/<text [^>]*class="pos"[^>]*>(\d+)<\/text>/g)].map(m => m[1]);
+      if (positions.sort().join(',') !== '1,2,3,4,5,6') fail('На схеме кантователя нужны позиции 1–6');
+      const chain = drawing.match(/<g class="roller-chain">([\s\S]*?)<\/g>/)?.[1] || '';
+      const centers = [...chain.matchAll(/<circle [^>]*cy="([^"]+)"/g)].map(m => +m[1]);
+      if (centers.length !== 2 || centers[0] !== centers[1]) fail('На схеме кантователя нарушено расположение звёздочек');
+    }
+  }
   for (const [id, target] of [['@assembly', 'reduktor_sb'], ['@drive', 'obshiy_vid']]) {
     const part = assemblies.find(p => p.id === id);
     if (part?.target !== target || !sheets.some(d => d.id === target)) return fail(id + ': нет сборки или её чертежа');

@@ -83,31 +83,43 @@
       for(const obj of next)src.push(obj);
     }
     const start=sh.p.length;
-    const pad = chain.h/2, half = chain.b/2, rim = g.b/2;
-    const clampH = Math.max(12,r2*0.12), clampW = Math.max(28,r2*0.32);
-    // В задании 3 размеры корпуса зажима не нормированы. Сохраняем
-    // установочный габарит исходного чертежа, добавляем губки и крепёж.
-    function clampFace() {
-      const h=clampH, w=clampW, j=r2*0.7, ground=-c2[2];
-      box(a-w,ground,a+w,ground+h);
+    const pad = chain.h/2, half = chain.b/2, cl = R.clamp;
+    // У зажима одна ось с ведомой звёздочкой. При взгляде со стороны
+    // звёздочек траверса за диском, её контур показываем штриховой линией.
+    function clampFace(behind) {
+      const {w,h,j,tb,hx,D,hubD,d,bossD} = cl, ground=-c2[2];
+      box(a-w,ground,a+w,ground+tb);
       for(const sign of [-1,1]) {
-        const x=a+sign*w*0.73;
-        box(x-h*0.32,ground+h,x+h*0.32,ground+1.24*h);
-        line(x,ground-4,x,ground+h*1.35,3);
-        line(a+sign*w*0.48,ground+h,a+sign*w*0.48,-h);
-        line(a+sign*w*0.29,ground+h,a+sign*w*0.29,-h,2);
-        line(a+sign*w*0.8,ground+h,a+sign*w*0.48,ground+h*2.7);
-        const b=a+sign*j;
-        poly([[a+sign*1.15*h,h],[b-sign*6,h],[b,h-6],[b,-h+6],[b-sign*6,-h],[a+sign*1.15*h,-h]],1,false);
-        box(b-sign*0.42*j,-h,b-sign*0.15*j,h);
-        for(const y of [-0.5*h,0.5*h])screw(b-sign*0.285*j,y,0.26*h);
-        for(let i=1;i<=5;i++)line(b-sign*j*0.13,-h+i*h/3,b-sign*6,-h+i*h/3,2);
+        const x=a+sign*hx, z=ground+tb, upright=a+sign*D/2;
+        box(x-15,z,x+15,z+3);
+        box(x-12,z+3,x+12,z+13);
+        line(x,ground-4,x,z+17,3);
+        line(upright,z,upright,-Math.sqrt(bossD**2-D**2)/2);
+        line(x-sign*23,z,upright,z+80);
+        const tip=a+sign*j, side=a+sign*Math.sqrt((hubD/2)**2-h**2);
+        const edge=[[side,h],[tip-sign*6,h],[tip,h-6],[tip,-h+6],[tip-sign*6,-h],[side,-h]];
+        if (behind) {
+          for(let i=1;i<edge.length;i++)sh.line(...pt(...edge[i-1]),...pt(...edge[i]),4);
+          for(const f of [0.58,0.85])sh.line(...pt(a+sign*j*f,-h),...pt(a+sign*j*f,h),4);
+          const end=Math.min(-h,-Math.sqrt(bossD**2-D**2)/2);
+          sh.line(...pt(upright,end),...pt(upright,Math.max(z,-r2+chain.h)),4);
+        } else {
+          poly(edge,1,false);
+          box(a+sign*j*0.58,-h,a+sign*j*0.85,h);
+          for(const y of [-h/2,h/2])screw(a+sign*j*0.715,y,10);
+        }
       }
-      box(a-h*1.15,-h,a+h*1.15,h);
-      disc(a,0,h*0.78);disc(a,0,h*0.52);axes(a,0,h*0.78);
+      if (behind) {
+        sh.circle(...pt(a,0),bossD*k/2,4);
+        return;
+      }
+      disc(a,0,hubD/2); disc(a,0,d/2);
       add('clamp',a-j*0.48,h*0.45);
-      block(a-w,ground,a+w,ground+h); block(a-w*0.48,ground+h,a+w*0.48,-h);
+      block(a-w,ground,a+w,ground+tb); block(a-D/2,ground+tb,a+D/2,-h);
       block(a-j,-h,a+j,h);
+      mask.circle(...pt(a,0),hubD*k/2);
+      disc(a,0,bossD/2);
+      mask.circle(...pt(a,0),bossD*k/2);
     }
     function drumFace() {
       const {Rh:r,H0,tb,Lb,hx,Db,s:wall,cov,D} = dr, w=Lb/2, b=-H0;
@@ -203,25 +215,32 @@
       add('chain',...m);
       const entry=link(Math.ceil(stride/total*ch.Lp));
       wheel(0,f,r1,ch.z1,g.dbore,g.dst,th,g.key);
-      wheel(a,s,r2,ch.z2,dr?dr.dr.dv:clampH,dr?dr.sp.hubD:clampH*2,
-        Math.atan2(entry[1],entry[0]-a),dr && (dr.dr.keys || []).find(key=>key.joint==='sprocket2'));
+      wheel(a,s,r2,ch.z2,dr?dr.dr.dv:cl.d,dr?dr.sp.hubD:cl.hubD,
+        Math.atan2(entry[1],entry[0]-a),dr ? (dr.dr.keys || []).find(key=>key.joint==='sprocket2') : cl.key);
       mask.circle(...pt(0,0),r1*k);
       mask.circle(...pt(a,0),r2*k);
     }
     function clampPlan() {
-      const h=clampH, w=clampW, j=0.7*r2, y=rim;
-      box(a-j,y+2*h,a+j,y+3*h);
-      box(a-w/2,y+h,a+w/2,y+2*h);
-      box(a-w,y-h,a+w,y+2*h);
+      const {bar,center,b,w,j,hy,hx,t,hubD,hubL,supportL,bossD,jawT}=cl;
+      const section=(x,y,u,z)=>{box(x,y,u,z);block(x,y,u,z);};
+      const edge=bar+t/2, y1=center-supportL/2, y2=center+supportL/2;
+      section(a-hubD/2,bar-hubL/2,a+hubD/2,bar+hubL/2);
+      section(a-j,bar-t/2,a+j,edge);
+      section(a-bossD/2,y1,a+bossD/2,y2);
       for(const sign of [-1,1]) {
-        const x=a+sign*j;
-        for(const f of [0.15,0.42])line(x-sign*j*f,y+h*2,x-sign*j*f,y+h*3);
-        box(a+sign*h*0.25,0,a+sign*h*0.5,y+h);
-        for(const s of [-1,1])screw(a+sign*w*0.76,y+h*0.5+s*h*0.97,h*0.27);
+        const x=a+sign*j*0.715;
+        section(x-j*0.135,edge,x+j*0.135,edge+jawT);
+        section(x-8.5,edge+jawT,x+8.5,edge+jawT+6.4);
+        for(const s of [-1,1]) {
+          disc(a+sign*hx,center+s*hy,15);
+          screw(a+sign*hx,center+s*hy,16);
+        }
+        for(const s of [-1,1])line(a+sign*bossD/2,center+s*7,a+sign*(hx-23),center+s*7);
       }
-      line(a,-h*1.6,a,y+3*h+5,3);
-      block(a-j,y+2*h,a+j,y+3*h); block(a-w,y-h,a+w,y+2*h);
-      add('clamp',a-j*0.55,y+2.55*h);
+      section(a-w,center-b,a+w,center+b);
+      sh.line(...pt(a,-hubL/2-9),...pt(a,bar+hubL/2+9),3);
+      for (const sign of [-1,1])sh.line(...pt(a+sign*cl.D/2,y1),...pt(a+sign*cl.D/2,y2),4);
+      add('clamp',a-j*0.5,bar);
     }
     function drumProfile(plan,shift=0) {
       const {Bb,Db,Rh,Wh,H0,Lb,hx,tb,s:wall,cov,discs,td,sp,xC,xB,xA}=dr;
@@ -303,6 +322,9 @@
       if(dr) {
         const toCover=dr.xB-dr.sp.c-dr.Wh/2-dr.cov.t;
         box(a-dr.sp.hubD/2,-dr.sp.hubL/2,a+dr.sp.hubD/2,Math.min(dr.sp.hubL/2,toCover));
+      } else {
+        box(a-cl.hubD/2,-cl.hubL/2,a+cl.hubD/2,cl.hubL/2);
+        block(a-cl.hubD/2,-cl.hubL/2,a+cl.hubD/2,cl.hubL/2);
       }
       const supportStart=mark(sh,start,'chain');
       if(dr) drumProfile(true); else clampPlan();
@@ -315,10 +337,15 @@
       const chainStart=mark(sh,start,dr?'drum':'clamp');
       chainFace();
       mark(sh,chainStart,'chain');
-      if(VD.near<0 && dr) {
+      if(VD.near<0 && dr || VD.near>0 && cl) {
         const back=sh.p.splice(0,start);
         hideBehind(back,mask);
         sh.p.unshift(...back);
+        if(cl) {
+          const first=sh.p.length;
+          clampFace(true);
+          mark(sh,first,'clamp');
+        }
       } else {
         const linked=sh.p.splice(start);
         hideBehind(linked,prior);
@@ -331,7 +358,7 @@
       sh.p.unshift(...back);
     } else {
       // Оси звёздочек совпадают в проекции вдоль межосевой линии.
-      const support = dr ? dr.sp.hubL : 2*clampH, hub = dr ? dr.sp.hubD : clampW;
+      const support = dr ? dr.sp.hubL : cl.hubL, hub = dr ? dr.sp.hubD : cl.hubD;
       const nearDriven = VD.near === (ax === 0 ? 1 : -1);
       const outside = Math.max(s,f);
       rollers(-outside,outside,true);
@@ -342,16 +369,24 @@
       const supportStart=mark(sh,start,'chain');
       if(dr) drumProfile(false);
       else {
-        const h=clampH, ground=-c1[2];
-        box(rim+2*h,-h,rim+3*h,h);
-        box(rim+h,ground+h,rim+2*h,-h);
-        box(rim-h,ground,rim+3*h,ground+h);
-        block(rim+2*h,-h,rim+3*h,h);
-        block(rim+h,ground+h,rim+2*h,-h);
-        block(rim-h,ground,rim+3*h,ground+h);
-        add('clamp',rim+2.55*h,h*0.4);
+        const {bar,center,b,h,t,supportL,bossD,jawT,tb,hy}=cl,ground=-c2[2];
+        const section=(x,y,u,z)=>{box(x,y,u,z);block(x,y,u,z);};
+        section(bar-t/2,-h,bar+t/2,h);
+        section(bar+t/2,-h,bar+t/2+jawT,h);
+        for(const sign of [-1,1]){
+          const y=sign*h/2, x=center+sign*hy, foot=ground+tb;
+          section(bar+t/2+jawT,y-8.5,bar+t/2+jawT+6.4,y+8.5);
+          section(x-15,foot,x+15,foot+3);
+          section(x-12,foot+3,x+12,foot+13);
+        }
+        section(bar-support/2,-hub/2,bar+support/2,hub/2);
+        section(center-supportL/2,-bossD/2,center+supportL/2,bossD/2);
+        section(center-b,ground+tb,center+b,-bossD/2);
+        section(center-b,ground,center+b,ground+tb);
+        sh.line(...pt(-support/2-5,0),...pt(bar+support/2+5,0),3);
+        add('clamp',bar,h*0.4);
       }
-      line(-support/2-5,0,support/2+5,0,3);
+      if (dr) line(-support/2-5,0,support/2+5,0,3);
       mark(sh,supportStart,dr?'drum':'clamp');
       if (nearDriven) {
         const back=sh.p.splice(0,start);

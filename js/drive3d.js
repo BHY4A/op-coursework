@@ -48,6 +48,13 @@
     });
     pads('frame_red_','Подкладка редуктора',F.padsR,F.redHoles,F.dRed);
     pads('frame_motor_','Подкладка двигателя',F.padsM,F.motHoles,F.dMot);
+    if (F.padC) {
+      const { x1, x2, y1, y2, t } = F.padC;
+      const o = [plank('Плита стойки зажима',-t,0,x1,y1,x2,y2)];
+      drill(o,F.clampHoles,F.dClamp,-t,t);
+      add('frame_clamp','Плита стойки зажима',o,undefined,undefined,pad);
+      root.DRIVE_INPUT3D.mountFeet(add,t,F.clampHoles,F.clampBolt,'out_mount_','bolt');
+    }
     if (F.footBolt) {
       root.DRIVE_INPUT3D.mountFeet(add, hc, F.redHoles, F.footBolt, 'frame_', 'screw');
       return;

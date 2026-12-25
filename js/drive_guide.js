@@ -7,6 +7,8 @@
   const sheets={
     reduktor_sb:['spec_reduktor.cdw','Узлы редуктора'],
     rama_sb:['spec_rama.cdw','Узлы рамы'],
+    zazhim_sb:['spec_zazhim.cdw','Узлы зажима'],
+    mufta:['spec_privod.cdw','Узлы муфты'],
     val_baraban_sb:['spec_val_baraban.cdw','Узлы барабана']
   };
   const specFile=d=>isDrive(d)?'spec_privod.cdw':sheets[d.id]?.[0];
@@ -14,9 +16,10 @@
   const SVG = 'http://www.w3.org/2000/svg';
 
   function parts(d, spec, R) {
+    if (d.id==='mufta') return root.DRWCOUPLING.parts(d,R);
     if (d.id==='reduktor_sb') return root.REDUCER_GUIDE?.parts(d,spec,R) || [];
     if (d.id==='rama_sb' || d.id==='val_baraban_sb') return root.FRAME_GUIDE?.parts(d,spec,R) || [];
-    if (!isDrive(d) || !spec) return [];
+    if ((!isDrive(d) && d.id!=='zazhim_sb') || !spec) return [];
     const marks = d.sh.p.filter(q => q.t === 'D' && q.k === 'P');
     const rows = spec.sections.flatMap(s => s.items);
     const groups = new Map();
@@ -47,6 +50,26 @@
         }
       }
       result.push({id, pos, title, detail, note, color, lines, x, y:d.sh.H - y});
+    }
+    if (d.id==='zazhim_sb') {
+      const g=R.clamp, k=g.key;
+      part('shaft', /^Вал приводной/, 'Приводной вал III', 'Длина '+(g.bar+g.hubL)+' мм',
+        'Передаёт вращение от ведомой звёздочки к траверсе. Средняя шейка вращается во втулках.', '#2467d0');
+      part('star', /^Звёздочка/, 'Ведомая звёздочка', R.chn.z2+' зуб. · шаг '+number(R.chn.t)+' мм',
+        'Ролики цепи входят во впадины звёздочки. Через шпонку звёздочка вращает вал III.', '#96600b');
+      part('stand', /^Стойка/, 'Стойка зажима', '4 отверстия ⌀18 мм',
+        'Опирается на раму. В расточке стойки соосно установлены две втулки.', '#087b62');
+      part('bushing', /^Втулка/, 'Втулки опоры', '2 шт. · ⌀'+g.D+' мм',
+        'Служат опорами скольжения для вала. На разрезе видны с обеих сторон стойки.', '#7151ac');
+      part('arm', /^Траверса/, 'Траверса', 'Длина '+(2*g.j)+' мм',
+        'Вращается вместе с валом и несёт две губки зажима.', '#a53673');
+      part('jaw', /^Губка/, 'Губки зажима', '2 шт.',
+        'На виде А губки расположены симметрично относительно оси вращения.', '#007a8b');
+      part('screw', /^Винт/, 'Винты крепления губок', 'М10×35 · 4 шт.',
+        'Каждая губка закреплена на траверсе двумя винтами.', '#ad4234');
+      part('key', /^Шпонка/, 'Призматические шпонки', [k.b,k.h,k.l].join('×')+' мм · 2 шт.',
+        'Одна шпонка соединяет вал со звёздочкой, другая — с траверсой.', '#c54814');
+      return result;
     }
     const reduction = root.DRWA1.actual(R, false);
     part('motor', /^Электродвигатель/, 'Электродвигатель', R.motor.type + ' · ' + number(R.motor.P) + ' кВт',

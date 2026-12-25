@@ -939,9 +939,11 @@
   S.viewArrow = function (x, y, ang, letter) {
     const c = Math.cos(ang * D2R), s = Math.sin(ang * D2R);
     this.line(x - c * 12, y - s * 12, x, y, 2); this.arrow(x, y, ang, 4, 1.4);
-    this.text(x - c * 7 - s * 3, y - s * 7 + c * 3, letter, { h: 7, anchor: 'cb' });
+    // У горизонтальной стрелки нижняя кромка буквы всегда выше линии.
+    const tx = x - c * 7 - s * 3, ty = y - s * 7 + Math.abs(c) * 3;
+    this.text(tx, ty, letter, { h: 7, anchor: 'cb' });
     // для КОМПАС — объект «Стрелка взгляда»
-    this.p.push({ t: 'D', k: 'W', a: [r3(x - c * 12), r3(y - s * 12), r3(x), r3(y)], s: String(letter), h: 7, tx: r3(x - c * 7 - s * 3), ty: r3(y - s * 7 + c * 3) });
+    this.p.push({ t: 'D', k: 'W', a: [r3(x - c * 12), r3(y - s * 12), r3(x), r3(y)], s: String(letter), h: 7, tx: r3(tx), ty: r3(ty) });
     return this;
   };
   S.title = function (x, y, str, o) { this.text(x, y, str, Object.assign({ h: 7, anchor: 'cb' }, o || {})); return this; };

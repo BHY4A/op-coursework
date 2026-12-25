@@ -28,6 +28,7 @@
     const n = s.name || '';
     if (s.gear) return 'gear';
     if (/резьба/.test(n)) return 'thread';
+    if (/шейка под втулки/.test(n)) return 'journal';
     if (/подшипник/.test(n)) return 'bearing';
     if (/ступиц/.test(n)) return 'hub';
     if (/выходной/.test(n)) return 'out';
@@ -39,13 +40,14 @@
     return 'free';
   }
   function fitOf(role, task) {
+    if (role === 'journal') return 'f7';
     if (role === 'bearing') return 'k6';
     if (role === 'hub') return task === 1 ? 'p6' : 'k6';
     if (role === 'out') return task === 1 ? 'k6' : 'm6';
     if (role === 'seal') return 'h11';
     return '';
   }
-  function raOf(role) { return { bearing: '0,8', hub: '1,6', out: '1,6', seal: '0,32', gear: '' }[role] || ''; }
+  function raOf(role) { return { journal: '0,8', bearing: '0,8', hub: '1,6', out: '1,6', seal: '0,32', gear: '' }[role] || ''; }
   const keyFit = task => task === 1 ? ['P9', 'P9'] : ['N9', 'Js9'];
 
   /* ---------------------------------------------------------------- компоновка */
@@ -153,7 +155,7 @@
       });
     });
     // ---------- линии сечений (раньше размеров, чтобы размеры их обходили)
-    const datumSegs = segs.filter(s => s.role === 'bearing');
+    const datumSegs = segs.filter(s => s.role === 'bearing' || s.role === 'journal');
     const dLet = new Map();
     if (datumSegs[0]) dLet.set(datumSegs[0], 'А');
     if (datumSegs.length > 1) dLet.set(datumSegs[datumSegs.length - 1], 'Б');
@@ -243,10 +245,22 @@
       if (nb) frames.push({ s, face: nb === segs[i + 1] ? 'R' : 'L', fr: (s.r + nb.r) / 2, cells: ['perp', nf(tolPerp(s.d), 3), base2] });
     });
     const yband = Math.max(sh.bbox(0).y2, yt + 8) + 4;
+    const worm = segs.some(s => s.gear?.kind === 'worm');
     frames.forEach(fr => {
       const s = fr.s;
       const W = 7 + fr.cells.slice(1).reduce((a, c) => a + tw(c, 3.5) + 3, 0);
       const opts = [];
+      // У червяка между опорами и нарезкой есть длинные свободные участки.
+      // Выводим туда допуски торцов, чтобы они не пересекали рамки шеек.
+      if (worm && fr.face) {
+        const right = fr.face === 'R', tx = X(right ? s.x1 : s.x0), ty = Y(fr.fr);
+        for (const h of [15, 23, 31]) for (const dx of [4, 6, 8, 11]) {
+          const x = tx + (right ? -dx : dx);
+          opts.push(() => sh.tol(right ? tx + 5 : tx - 5 - W, ty + h, fr.cells, {
+            from: right ? 'l' : 'r', via: [[x, ty + h + 3.5], [x, ty]], to: [tx, ty]
+          }));
+        }
+      }
       // ряд рамок над всеми обозначениями; если оттуда линия-выноска что-то пересекает — рамка ниже, ближе к поверхности
       // На валу II задания 1 допуск торца у правой опоры соседствует с биением
       // ступицы. Для рамки КОМПАС высотой 10 мм оставляем ещё 2 мм между рядами.
@@ -431,7 +445,9 @@
     const notes = info.notes || [];
     const plan = [];
     // формат — из настройки (по умолчанию А1); масштаб — наибольший стандартный, при котором изображение помещается
-    for (const fmt of C.fmts()) for (const [kk] of C.scales(4)) plan.push([fmt, kk]);
+    for (const fmt of C.fmts()) for (const [kk,label] of C.scales(4)) {
+      if (info.task !== 3 || !label.includes(',')) plan.push([fmt, kk]);
+    }
     // вал-шестерня коническая: сначала с углом δ у вершины конуса; не помещается — без него (δ есть в таблице параметров)
     for (const [fmt, k] of plan) for (const noApex of (segs.some(isBev) ? [false, true] : [false])) {
       const tmp = new Sheet('A1', true); tmp.frame = { x1: -5000, y1: -5000, x2: 5000, y2: 5000 };
@@ -588,7 +604,9 @@
     sh.hatch([ring], { ang: 45, step: R > 25 ? 3 : 2 });
     sh.line(cx - R - 3, cy, cx + R + 3, cy, 3).line(cx, cy - R - 3, cx, cy + R + 3, 3);
     sh.dimH(cx - b / 2, yTop, cx + b / 2, yTop, cy + R + 7, nf(q.kd.b, 0) + keyFit(task)[0]);
-    sh.dimV(cx + b / 2, yk, cx + b / 2, yTop, cx + R + 6, nf(q.kd.t1, 1) + '^' + keyT1tol(q.kd.h));
+    // У узкого паза КОМПАС выносит ширину с посадкой вправо. Оставляем место до допуска глубины.
+    const depthOffset = task === 3 && b <= 8 ? 10 : 6;
+    sh.dimV(cx + b / 2, yk, cx + b / 2, yTop, cx + R + depthOffset, nf(q.kd.t1, 1) + '^' + keyT1tol(q.kd.h));
     sh.rough(cx - b / 2 - 0.2, yk + (yTop - yk) * 0.5, 'Ra 3,2', { h: 2.5, rot: 90 });
     sh.text(cx, cy + R + 17, `${Lt}–${Lt}` + (sc ? ` (${sc})` : ''), { h: 7, anchor: 'cb' });
   }
@@ -694,8 +712,9 @@
     // база — на поверхности отверстия, выноска внутрь отверстия (не через материал ступицы)
     const datumLengths = kind === 'bevel' ? [rb * k - 2, rb * k - 12, 2].filter(l => l >= 1) : [3, 8, 14];
     // Между рамкой базы и длинной полкой шероховатости КОМПАС оставляем просвет.
-    const wideBore = info.task === 1 && kind === 'wheel' && k < 1 && rb * k >= 17;
-    const datumAt = wideBore ? [0.9, 0.75, 0.55, 0.35] : [0.75, 0.55, 0.9, 0.35];
+    const separateDatum = k < 1 && ((info.task === 1 && kind === 'wheel' && rb * k >= 17) ||
+      (info.task === 3 && kind === 'wormwheel'));
+    const datumAt = separateDatum ? [0.9, 0.75, 0.55, 0.35] : [0.75, 0.55, 0.9, 0.35];
     sh.attempt(datumAt.flatMap(t => datumLengths.map(len => () => sh.datum(X(xl + (xr - xl) * t), Y(-rb), 90, base, { len }))));
     // ⌀ ступицы
     const yHubDim = Y(0);
@@ -781,7 +800,7 @@
       // оставляем справа свободное место под надпись диаметра обода.
       if ((info.task === 1 && kind === 'wheel') || kind === 'wormwheel')
         ro.unshift([0.35, 4, 0.35], [0.4, 5, 0.35]);
-      if (wideBore) ro.unshift([0.32, 2, 0.35]);
+      if (separateDatum) ro.unshift([0.32, 2, 0.35]);
       for (const t of [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) for (const dx of [10, -10, 16, -16]) for (const f of [0.35, 0.55]) ro.push([t, dx, f]);
       sh.attempt(ro.map(([t, dx, f]) => () => { const px = X(xl + (xr - xl) * t), py = Y(-rb); sh.roughLeader(px, py, px + dx, py + Math.max(4, Math.min(room * f, room - 11)), 'Ra 1,6'); }));
     }
@@ -864,7 +883,9 @@
     const notes = info.notes || [];
     const tipD = kind === 'sprocket' ? g.De : kind === 'wormwheel' ? g.daM : kind === 'bevel' ? g.dae : g.da;
     const plan = [];
-    for (const fmt of C.fmts()) for (const [kk] of C.scales(1)) plan.push([fmt, kk]);
+    for (const fmt of C.fmts()) for (const [kk,label] of C.scales(1)) {
+      if (info.task !== 3 || !label.includes(',')) plan.push([fmt, kk]);
+    }
     for (const [fmt, k] of plan) {
       const tmp = new Sheet('A1', true); tmp.frame = { x1: -5000, y1: -5000, x2: 5000, y2: 5000 };
       const { P } = wheelMain(tmp, g, kind, k, info);
@@ -972,7 +993,7 @@
     } else if (pd.kind === 'sprocket') {
       const c = R.chn;
       info.material = 'Сталь 45 ГОСТ 1050-2013';
-      info.table = [['Число зубьев', 'z', String(c.z1)], ['Сопрягаемая цепь', '—', c.code + '\nГОСТ 13568-75'], ['Шаг цепи', 't', nf(c.t, 2)], ['Диаметр ролика', 'd1', nf(c.chain.d1, 2)], ['Профиль зуба', '—', 'ГОСТ 591-69'], ['Группа точности', '—', 'В'], ['Делительный диаметр', 'dд', nf(c.dd1, 3)]];
+      info.table = [['Число зубьев', 'z', String(pd.geom.z)], ['Сопрягаемая цепь', '—', c.code + '\nГОСТ 13568-75'], ['Шаг цепи', 't', nf(c.t, 2)], ['Диаметр ролика', 'd1', nf(c.chain.d1, 2)], ['Профиль зуба', '—', 'ГОСТ 591-69'], ['Группа точности', '—', 'В'], ['Делительный диаметр', 'dд', nf(pd.id==='zvezdochka_vedomaya' ? c.dd2 : c.dd1, 3)]];
       info.notes = ['1. Зубья: закалка ТВЧ 40…45 HRC, остальное 240…280 HB.', '2. *Размеры для справок.', '3. Неуказанные радиусы скруглений 2 мм max.', `4. ${NOTE_TOL}`];
     }
     // масса, кг
@@ -1004,8 +1025,8 @@
       try {
         if (pd.kind === 'shaft') res = only ? shaftSheet(pd, info) : C.fitSheet(() => shaftSheet(pd, info));
         else {
-          C.opts.fmt = (T || {}).sheetFmt || 'A3';
-          res = wheelSheet(pd, info);
+          C.opts.fmt = (T || {}).sheetFmt || (pd.id === 'zvezdochka_vedomaya' ? 'A1' : 'A3');
+          res = R.task===3 && !only ? C.fitSheet(() => wheelSheet(pd, info)) : wheelSheet(pd, info);
         }
       } finally { C.opts.fmt = fmt; }
       if (!res) continue;

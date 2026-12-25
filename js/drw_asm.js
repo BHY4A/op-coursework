@@ -1149,7 +1149,9 @@
       s.segs.forEach(g => {
         if (g.role === 'hub') across((g.x0 + g.x1) / 2, g.r, `⌀${nf(g.d, 0)}H7/${task === 1 ? 'p6' : 'k6'}`, g.x0, g.x1);
         if (g.role === 'out') {
-          across(g.x0 + g.l * 0.6, g.r, `⌀${nf(g.d, 0)}${task === 1 ? 'k6' : 'm6'}`, g.x0, g.x1);
+          // Разносим надписи длины конца и диаметра с полем допуска в КОМПАС.
+          const fraction = task === 3 && s.horiz ? 0.74 : 0.6;
+          across(g.x0 + g.l * fraction, g.r, `⌀${nf(g.d, 0)}${task === 1 ? 'k6' : 'm6'}`, g.x0, g.x1);
           // присоединительный размер: длина выходного конца
           const opts = [];
           [1, -1].forEach(sd => (task === 6 ? [9, 15, 22, 28, 35] : [9, 15, 22]).forEach(o => { const p1 = s.P(g.x0, sd * g.r), p2 = s.P(g.x1, sd * g.r);
@@ -1907,7 +1909,13 @@
           if (callouts.has(key)) return; callouts.add(key);
           const h = g.list[0], x = X(h.c), y = Y(h.c), r = h.r * k;
           const n = g.list.length;
-          sh.attempt([[16, 14], [-16, 14], [16, -14], [-16, -14], [24, 24], [-24, 24], [24, -24], [-24, -24]].map(([dx, dy]) => () => sh.leader(x + Math.sign(dx) * r * 0.7, y + Math.sign(dy) * r * 0.7, x + dx, y + dy, g.txt, n > 1 ? `${n} отв.` : '', { side: dx > 0 ? 'r' : 'l' })));
+          // В КОМПАС размер расточки с обрывом может продолжаться за стрелкой.
+          // Выноску резьбы на приливе отводим от этого продолжения.
+          const reach = R.task === 3 && part === 'base' && rv === vM &&
+            bores.some(b => 2*b.r*k <= 50) && /^М\d+–7Н/.test(g.txt)
+            ? [[18,24],[24,28]] : [[16,14],[24,24]];
+          const offsets = reach.flatMap(([dx,dy])=>[[dx,dy],[-dx,dy],[dx,-dy],[-dx,-dy]]);
+          sh.attempt(offsets.map(([dx, dy]) => () => sh.leader(x + Math.sign(dx) * r * 0.7, y + Math.sign(dy) * r * 0.7, x + dx, y + dy, g.txt, n > 1 ? `${n} отв.` : '', { side: dx > 0 ? 'r' : 'l' })));
         });
       };
       // ---------- главный вид
@@ -1950,8 +1958,12 @@
         if (R.task === 3 && R.g && bores.length) {
           const yW = (us - R.g.aw) * k, xw = XM(bores[0].c);
           sM.line(bxM.x1 - 6, yW, bxM.x2 + 6, yW, 3);
-          // выносная от оси колеса идёт по плоскости разъёма — по контуру фланца; поэтому и справа, за габаритными размерами
-          sM.attempt([...[30, -30, 50, -50].map(d => () => sM.dimV(xw, yJ, xw, yW, xw + d, awText(R, R.g.aw))), ...[36, 48].map(d => () => sM.dimV(xw, yJ, xw, yW, bxM.x2 + d, awText(R, R.g.aw)))]);
+          // Если обе стрелки уже опираются на ось червяка и плоскость
+          // разъёма, выносная продублировала бы контур фланца.
+          const inner = [30,-30,50,-50].filter(d => xw+d>bxM.x1+5 && xw+d<bxM.x2-5);
+          sM.attempt([...inner.map(d => () => sM.dimV(xw+d,yW,xw+d,yJ,xw+d,awText(R,R.g.aw),
+            {fixed:true,noExt1:true,noExt2:true})),
+            ...[36,48].map(d => () => sM.dimV(bxM.x2,yW,bxM.x2,yJ,bxM.x2+d,awText(R,R.g.aw)))]);
           sM.attempt([0, 9].map(d => () => sM.dimV(bxM.x1, zB * k, bxM.x1 + 2, yW, bxM.x1 - 20 - d, nf(us - R.g.aw - zB, 1) + '±0,2')));
         }
         sM.dimV(bxM.x1, zB * k, bxM.x1, H3.lvl.zFoot * k, bxM.x1 - 10, nf(H3.lvl.zFoot - zB, 0));

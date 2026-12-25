@@ -37,7 +37,7 @@
     const { task, v } = tv || D.byListNo(listNo);
     const T = D.TASKS[task];
     const O = JSON.parse(JSON.stringify(OPT_DEF));
-    O.chainAngle = task === 6 ? 90 : 20;
+    O.chainAngle = task === 6 ? 90 : task === 3 ? 0 : 20;
     O.Kn = O.chainAngle > 60 ? 1.25 : 1;          // наклон линии центров более 60° [Ч, с. 130]
     O.Kcoup = task === 3 ? 1.5 : task === 6 ? 1.4 : 1.5;
     if (task !== 1) { O.sCmCI = 60; O.wKey = 'net'; }
@@ -171,7 +171,8 @@
       return { eta, Preq: P.Pout / eta };
     };
     const k0 = run(etaW0);
-    rep.p(`Принимаем КПД элементов привода [[met|п. 1.2.1]], [[ch|табл. 1.1]]: соединительной муфты η<sub>м</sub> = ${fnum(O.etaM, 0)}; червячной передачи (предварительно) η<sub>ч</sub> = ${fnum(etaW0, 0)}; открытой цепной передачи η<sub>цеп</sub> = ${fnum(O.etaCh, 0)}; пары подшипников качения η<sub>подш</sub> = ${fnum(O.etaB, 0)}.`);
+    rep.p(`Принимаем КПД элементов привода [[met|п. 1.2.1]], [[ch|табл. 1.1]]: соединительной муфты η<sub>м</sub> = ${fnum(O.etaM, 0)}; червячной передачи (предварительно) η<sub>ч</sub> = ${fnum(etaW0, 0)}; открытой цепной передачи η<sub>цеп</sub> = ${fnum(O.etaCh, 0)}; пары опор одного вала η<sub>подш</sub> = ${fnum(O.etaB, 0)}.`);
+    rep.p('В редукторе установлены подшипники качения. Для двух втулок вала зажима в предварительном расчёте принимаем такой же КПД пары опор.');
     rep.eq({ lhs: '\\eta_{общ}', f: '\\eta_{м}\\cdot \\eta_{ч}\\cdot \\eta_{цеп}\\cdot \\eta_{подш}^{3}', s: `${nx(O.etaM)}\\cdot ${nx(etaW0)}\\cdot ${nx(O.etaCh)}\\cdot ${nx(O.etaB)}^{3}`, v: k0.eta, sig: 4, d: 'Общий КПД привода — произведение КПД последовательно соединённых передач и пар подшипников.' });
     rep.eq({ lhs: 'P_{расч}', f: '\\dfrac{P_{вых}}{\\eta_{общ}}', s: `\\dfrac{${nx(P.Pout)}}{${n(k0.eta, 4)}}`, v: k0.Preq, u: 'кВт', d: 'Требуемая мощность электродвигателя.' });
     rep.h('1.2.2', 'Выбор электродвигателя из каталога', 3);
@@ -418,6 +419,7 @@
     keys.push(M.keyCheck(rep, { title: 'Тихоходный вал — червячное колесо', d: dpos2, lHub: lst, T: K2.TII, Tsym: 'T_{II}', sig: O.sCmCI, exact: O.keyExact, joint: 'wheel', two: A.two && A.two.wheel }));
     keys.push(M.keyCheck(rep, { title: 'Тихоходный вал — ведущая звёздочка', d: dv2, lHub: lv2, T: K2.TII, Tsym: 'T_{II}', sig: O.sCmRev, exact: O.keyExact, joint: 'sprocket', two: A.two && A.two.sprocket }));
     R.keys = keys; attachKeys(R);
+    R.clamp = clampDesign(rep, R, P);
     // 1.13 подшипники
     rep = sec('s113', 'check', 'Подшипники качения');
     rep.h('1.13', 'Подбор и проверочный расчёт подшипников качения');
@@ -515,6 +517,36 @@
     return false;
   }
   function task3(P) { return solve((P, A) => { const R = task3core(P, A); R.adjust = A2 => adjust3(R, A2, P); return R; }, P); }
+
+  // Вал III не входит в редуктор. Координата вдоль него отсчитывается
+  // от средней плоскости ведомой звёздочки в сторону траверсы.
+  function clampDesign(rep, R, P) {
+    const O = P.O, actual = 9550 * P.Pout / R.nOut, T = Math.max(actual, R.K.TIII);
+    rep.h('1.12.3', 'Приводной вал ведущего зажима кантователя', 3);
+    rep.p('Ведомая звёздочка и траверса установлены на противоположных концах вала III. Для выбора диаметра принимаем больший из моментов при заданной и фактической частотах вращения.');
+    rep.eq({ lhs:'T_{III.ф}', f:'9550\\cdot P_{т}/n_{вых.факт}', s:'9550\\cdot '+n(P.Pout)+'/'+n(R.nOut), v:actual, u:'Н·м', d:'Момент при фактической частоте вращения зажима.' });
+    rep.eq({ lhs:'T_{III.max}', f:'\\max(T_{III};\\ T_{III.ф})', s:'\\max('+n(R.K.TIII)+';\\ '+n(actual)+')', v:T, u:'Н·м' });
+    const min = M.torsionD(rep, {lhs:'d_{в3}',T,Tsym:'T_{III.max}',tau:O.tauIII});
+    const opt = { T, Tsym:'T_{III.max}', sig:O.sCmRev, exact:O.keyExact };
+    const stress = d => 1000*T/M.Wnet(d,M.key(d)).Wp;
+    const d = D.STD.shaft.find(x => x >= min && stress(x) <= O.tauIII && M.keyHubNeed({...opt,d:x})) || M.shaftStd(min);
+    const hubL = Math.max(M.keyHubNeed({...opt,d}) || d, Math.ceil(d/5)*5);
+    const D3 = M.shaftStd(d+8), hubD = 5*Math.ceil(1.6*d/5);
+    // Ось стойки около продольной середины рамы. Между торцами её
+    // бобышки и ступицами оставляем по 1 мм на свободное вращение.
+    const center = Math.max(5*Math.round((R.L.l2/2 + R.L.ak2)/5), Math.ceil((hubL+D3+2)/2));
+    const supportL = 2*center-hubL-2, w = Math.ceil((D3/2+74)/5)*5;
+    const j = Math.max(5*Math.round(0.35*R.chn.De2/5),hubD+25);
+    rep.p('С учётом ослабления шпоночным пазом принимаем диаметр концов вала '+d+' мм. В средней части вал диаметром '+D3+' мм опирается на две втулки в стойке. Размеры стойки, траверсы и губок выбраны конструктивно. Масса и вылет свариваемого изделия не заданы, поэтому расчёт по крутящему моменту не учитывает изгиб от веса изделия.');
+    rep.eq({lhs:'\\tau_{III}', f:'\\dfrac{10^3 T_{III.max}}{W_{p}}', s:'\\dfrac{10^3\\cdot '+n(T)+'}{'+n(M.Wnet(d,M.key(d)).Wp)+'}', v:stress(d), u:'МПа', d:'Напряжение кручения в сечении со шпоночным пазом.'});
+    const ok = stress(d) <= O.tauIII;
+    rep.check(n(stress(d))+(ok?'\\le ':'>')+nx(O.tauIII),ok,'Проверка по кручению.');
+    const key = M.keyCheck(rep, {...opt, title:'Вал III — ведомая звёздочка и вал III — траверса (два одинаковых соединения)', joint:'clamp', d, lHub:hubL});
+    return { d, D:D3, T, key, hubL, hubD, center, bar:2*center, supportL,
+      bossD:D3+48, sleeveD:D3+16, sleeveL:Math.floor(supportL*0.4), j,
+      h:5*Math.ceil(d*0.55/5), t:5*Math.ceil(d*0.55/5), jawT:16,
+      w, b:50, tb:20, hx:w-24, hy:26 };
+  }
 
   /* привязка размеров шпонок к ступеням валов */
   function attachKeys(R) {

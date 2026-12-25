@@ -129,52 +129,45 @@
     }
   }
 
-  // Зажим кантователя. Как и на общем виде, размеры кронштейна и
-  // траверсы привязаны к радиусу ведомой звёздочки.
+  // Вдоль оси III от ведомой звёздочки к траверсе идёт −Y рамы.
+  // Сам вал в сборке — та же деталь, что на рабочем чертеже.
   function clamp(R,q,beta,place) {
-    const ch=R.chn, a=ch.a, r=q.r2, h=Math.max(12,r*0.12), w=Math.max(28,r*0.32);
-    const j=r*0.7, ground=-q.c2[2], half=(0.93*ch.chain.Bvn-0.15)/2;
-    const edge=ch.chain.b/2+4, center=edge+h;
-    const hub=h*0.9, reach=h*0.5;
-    const gear={z:ch.z2,pitch:q.pitch2,roller:ch.chain.d1,outer:r,hub,d:h,
-      b:half*2,lo:-edge+1,hi:edge};
+    const ch=R.chn, a=ch.a, ground=-q.c2[2];
+    const {d,D,key,hubL,hubD,bar,center,supportL,bossD,sleeveD,sleeveL,
+      w,b,tb,hx,hy,j,h,t,jawT}=R.clamp;
+    const edge=hubL/2, z=-bar;
+    const gear={z:ch.z2,pitch:q.pitch2,roller:ch.chain.d1,outer:q.r2,hub:hubD/2,d,
+      b:0.93*ch.chain.Bvn-0.15,lo:-edge,hi:edge,key};
     place('out_driven','Звёздочка ведомая',wheel(gear,beta),a,0,0,rim);
-    const j1=-center-h*0.5-2, j0=j1-h;
-    place('out_clamp_shaft','Вал зажима',[
-      cyl('Вал',j0-2,edge+3,reach),
-      cyl('Упорный буртик',edge,edge+3,h*0.68)
-    ],a,0,0,bright);
-    const mount=[op('Опорная плита',-h,h,rect(-w,ground,w,ground+h)),
-      op('Стойка',-h/2,h/2,rect(-w*0.48,ground+0.5*h,w*0.48,0)),
-      cyl('Бобышка опоры',-h*0.5,h*0.5,h*0.98)];
-    for(const dir of [-1,1])mount.push(op('Ребро жёсткости',-0.2*h,0.2*h,{p:[
-      [dir*w*0.4,ground+0.8*h],[dir*w*0.86,ground+0.8*h],[dir*w*0.4,ground+3.1*h]
+    const cut=d/2-key.t1;
+    for(const mid of [0,z])place('out_clamp_key','Шпонка приводного вала',
+      [op('Шпонка',cut,cut+key.h,keyProfile(key),false,'XOZ')],a,0,mid,steel);
+    const mount=[op('Опорная плита',-b,b,rect(-w,ground,w,ground+tb)),
+      op('Стойка',-b,b,rect(-D/2,ground+tb-1,D/2,0)),
+      cyl('Бобышка опоры',-supportL/2,supportL/2,bossD/2)];
+    for(const dir of [-1,1])mount.push(op('Ребро жёсткости',-7,7,{p:[
+      [dir*(D/2-1),ground+tb-1],[dir*(hx-23),ground+tb-1],[dir*(D/2-1),ground+tb+80]
     ]}));
-    mount.push(bore(-h/2,h/2,0.69*h),op('Крепёжные отверстия',ground-1,ground+h+1,
-      [-1,1].map(s=>circle(h*0.154,w*s*0.73,h*0.49)),true,'XOZ'));
+    mount.push(bore(-supportL/2,supportL/2,sleeveD/2),
+      op('Отверстия под М16',ground-1,ground+tb+1,
+        [-hx,hx].flatMap(x=>[-hy,hy].map(y=>circle(9,x,y))),true,'XOZ'));
     place('out_bracket','Стойка зажима',mount,a,0,-center,cast);
-    const mountingBolt=[op('Стержень',0,h+0.2,circle(h*0.145),false,'XOZ'),
-      op('Головка',h,h*1.24,ngon(h*0.25),false,'XOZ')];
-    for(const dir of [-1,1])place('out_mount_bolt','Болт стойки',mountingBolt,
-      a+dir*w*0.73,ground,-center+h*0.49,bright);
-    place('out_sleeve','Втулка опоры',ring(-h/2,h/2,h*0.69,reach),a,0,-center,steel);
-    const bar=[op('Траверса',j0,j1,{p:[[-j+6,-h],[j-6,-h],[j,-h+6],[j,h-6],
-      [j-6,h],[-j+6,h],[-j,h-6],[-j,-h+6]]}),bore(j0,j1,reach)];
+    for(const dir of [-1,1])place('out_sleeve','Втулка опоры',
+      ring(-sleeveL/2,sleeveL/2,sleeveD/2,D/2),a,0,-center+dir*(supportL-sleeveL)/2,steel);
+    const arm=[op('Траверса',-t/2,t/2,{p:[[-j+6,-h],[j-6,-h],[j,-h+6],[j,h-6],
+      [j-6,h],[-j+6,h],[-j,h-6],[-j,-h+6]]}),cyl('Ступица',-edge,edge,hubD/2),
+      bore(-edge,edge,d/2),op('Шпоночный паз',-edge-1,edge+1,rect(-key.b/2,0,key.b/2,d/2+key.t2),true)];
     const holes=[];
-    for(const sign of [-1,1]) {
-      const x=j*sign*0.715;
-      for(const y of [-h/2,h/2])holes.push(circle(0.13*h,x,y));
-    }
-    bar.push(op('Крепление губок',j0-1,j1+1,holes,true));
-    place('out_crossarm','Траверса зажима',bar,a,0,0,iron);
-    const jaw=[op('Губка',-h*0.2,0,rect(-j*0.135,-h,j*0.135,h)),
-      op('Отверстия',-h*0.3,1,[circle(h*0.134,0,-h/2),circle(h*0.134,0,h/2)],true)];
-    const screw=[cyl('Стержень',-h*0.21,h,h*0.125),
-      op('Головка',-h*0.37,-h*0.2,ngon(h*0.222))];
+    for(const x of [-j*0.715,j*0.715])for(const y of [-h/2,h/2])holes.push(circle(5,x,y));
+    arm.push(op('Крепление губок',-t/2-1,t/2+1,holes,true));
+    place('out_crossarm','Траверса зажима',arm,a,0,z,iron);
+    const jaw=[op('Губка',-jawT,0,rect(-j*0.135,-h,j*0.135,h)),
+      op('Отверстия',-jawT-1,1,[circle(5.5,0,-h/2),circle(5.5,0,h/2)],true)];
+    const screw=[cyl('Стержень',-0.2,35,5),op('Головка',-6.4,0,ngon(17/Math.sqrt(3)))];
     for(const sign of [-1,1]){
       const x=a+sign*j*0.715;
-      place('out_jaw','Губка зажима',jaw,x,0,j0,steel);
-      for(const y of [-h/2,h/2])place('out_jaw_bolt','Болт губки',screw,x,y,j0,bright);
+      place('out_jaw','Губка зажима',jaw,x,0,z-t/2,steel);
+      for(const y of [-h/2,h/2])place('out_jaw_bolt','Винт губки М10×35',screw,x,y,z-t/2-jawT,bright);
     }
   }
 

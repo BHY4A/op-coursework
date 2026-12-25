@@ -32,7 +32,8 @@
     const notesShaft = (segs) => {
       const fits = [];
       segs.forEach(s => {
-        if (/подшипник/.test(s.name)) fits.push(`⌀${s.d}k6 — ${s.name}`);
+        if (/шейка под втулки/.test(s.name)) fits.push('⌀'+s.d+'f7 — '+s.name);
+        else if (/подшипник/.test(s.name)) fits.push(`⌀${s.d}k6 — ${s.name}`);
         else if (/ступиц/.test(s.name)) fits.push(`⌀${s.d}${R.task === 1 ? 'p6' : 'k6'} — ${s.name}`);
         else if (/выходной/.test(s.name)) fits.push(`⌀${s.d}${R.task === 1 ? 'k6' : 'm6'} — ${s.name}`);
         else if (/манжет/.test(s.name)) fits.push(`⌀${s.d}h11, Ra 0,32 — ${s.name}`);
@@ -51,13 +52,30 @@
       const zb = -(g.da1 / 2 + (H.gapBot || 30)), Hh = g.aw + g.daM2 / 2 + (H.gap || 10) + (H.del || 8) - zb;
       const pk = box(L.l1c + 2 * (H.del || 8) + 20, L.l2c + 2 * (H.del || 8), Hh, [{ axis: 'x', y: 0, z: r1(-zb - Hh / 2), D: R.b1.D }, { axis: 'y', x: 0, z: r1(g.aw - zb - Hh / 2), D: R.b2.D }]);
       const p1 = add('val_cherv', 'Червяк', 'shaft', { segs: sI }, 'Сталь 45 ГОСТ 1050-2013');
-      const p2_ = add('val_kolesa', 'Вал', 'shaft', { segs: sII });
-      const p3 = add('koleso_cherv', 'Колесо червячное', 'wormwheel', wheelGeom({ da: g.da2, daM: g.daM2, z1: g.z1, df: g.df2, d: g.d2, b: g.b2, aw: g.aw, Ra: g.Ra, z: g.z2, m: g.m, dbore: w.dpos, dst: w.dst, lst: w.lst, e: w.e, d0: w.del0, key: keyDim(kW) }), 'БрА9Ж3Л ГОСТ 493-79 / СЧ15', { density: 7.6 });
+      const p2_ = add('val_kolesa', 'Вал червячного колеса', 'shaft', { segs: sII });
+      const p3 = add('koleso_cherv', 'Колесо червячное', 'wormwheel', wheelGeom({ da: g.da2, daM: g.daM2, z1: g.z1, df: g.df2, d: g.d2, b: g.b2, aw: g.aw, Ra: g.Ra, z: g.z2, m: g.m, dbore: w.dpos, dst: w.dst, lst: w.lst, e: w.e, d0: w.del0, key: keyDim(kW) }), R.mt.mat.name + (R.mt.mat.type === 'ci' ? '' : ' / СЧ15'), { density: 7.6 });
       const p4 = add('zvezdochka', 'Звёздочка ведущая', 'sprocket', { z: chn.z1, t: chn.t, dd: r1(chn.dd1), De: r1(chn.De1), d1: chn.chain.d1, b: r1(0.93 * chn.chain.Bvn - 0.15), dbore: dims.dv2, dst: Math.round(1.6 * dims.dv2), lst: dims.lv2, key: keyDim(kS) });
       asm.push({ file: pk.file, pos: [xw, 0, zb + Hh / 2], axes: AX_X }, { file: p1.file, pos: [0, 0, 0], axes: AX_X }, { file: p2_.file, pos: [xw, -xh, g.aw], axes: AX_Y }, { file: p3.file, pos: [xw, 0, g.aw], axes: AX_Y }, { file: p4.file, pos: [xw, xs - xh, g.aw], axes: AX_Y });
       dShaft(p1, sI); dShaft(p2_, sII);
       dWheel(p3, gearTable(g.m, g.z2, g.d2, [['Коэф. диаметра червяка', 'q', fnum(g.q, 0)], ['Число витков червяка', 'z1', String(g.z1)], ['Межосевое расстояние', 'aw', fnum(g.aw, 4)]]));
       dWheel(p4, [['Шаг цепи', 't', fnum(chn.t, 0)], ['Число зубьев', 'z', String(chn.z1)], ['Диаметр ролика', 'd1', fnum(chn.chain.d1, 0)], ['Делительный диаметр', 'dд', fnum(chn.dd1, 4)], ['Цепь', '—', chn.code + ' ГОСТ 13568-75']]);
+      const {d,D:neck,hubL,hubD,bar,key} = R.clamp;
+      const segs = [
+        {d,l:hubL,name:'под ступицу ведомой звёздочки',key:keyDim(key)},
+        {d:neck,l:bar-hubL,name:'шейка под втулки'},
+        {d,l:hubL,name:'под ступицу траверсы',key:keyDim(key)}
+      ];
+      const shaft = add('val_zazhima','Вал приводной зажима','shaft',{segs});
+      shaft.code = code + ' 03.00.01';
+      dShaft(shaft,segs);
+      const star = add('zvezdochka_vedomaya','Звёздочка ведомая','sprocket',{
+        z:chn.z2,t:chn.t,dd:chn.dd2,De:chn.De2,d1:chn.chain.d1,b:0.93*chn.chain.Bvn-0.15,
+        dbore:d,dst:hubD,lst:hubL,key:keyDim(key)
+      });
+      star.code = code + ' 03.00.02';
+      dWheel(star,[['Шаг цепи','t',fnum(chn.t,2)],['Число зубьев','z',String(chn.z2)],
+        ['Диаметр ролика','d1',fnum(chn.chain.d1,2)],['Делительный диаметр','dд',fnum(chn.dd2,4)],
+        ['Цепь','—',chn.code+' ГОСТ 13568-75']]);
     } else if (R.task === 6) {
       const gB = R.gB, gT = R.gT, w2 = R.w2, w4 = R.w4, L = R.L, chn = R.chn, dims = R.dims;
       const sI = segsOut(sh.I), sII = segsOut(sh.II), sIII = segsOut(sh.III).reverse();
@@ -198,6 +216,7 @@
         {name:'Болт М' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'},
         {name:'Шайба ' + (f.m.d10-2), qty:f.motHoles.length, note:'Двигатель'}
       ]),
+      ...(f.clampBolt ? mountingKit(f.clampBolt, f.clampHoles.length, 'Зажим') : []),
       keyItem(keyOf(R,'coupling1')),
       keyItem({b:f.m.b1,h:f.m.h1,l:Math.min(f.m.l1,coupling.l)-10})
     ];
@@ -205,7 +224,7 @@
       file: 'spec_privod.cdw', code: `${code} 00.00.00`, name: task.title,
       sections: [
         S('Документация', 5, [{ fmt: (opt.formats || {}).obshiy_vid || 'А1', code: `${code} 00.00.00 ВО`, name: 'Чертёж общего вида', noPos: true }, { fmt: 'А4', code: `${code} 00.00.00 ПЗ`, name: 'Пояснительная записка', noPos: true }]),
-        S('Сборочные единицы', 15, [{ fmt: (opt.formats || {}).reduktor_sb || 'А1', code: `${code} 01.00.00`, name: 'Редуктор', qty: 1 }, { fmt: (opt.formats || {}).rama_sb || 'А2', code: `${code} 02.00.00`, name: 'Рама', qty: 1 }].concat(R.task === 6 ? [{ fmt: (opt.formats || {}).val_baraban_sb || 'А1', code: `${code} 03.00.00`, name: 'Вал приводной с барабаном', qty: 1 }] : R.task === 3 ? [{ name: 'Ведущий зажим кантователя', qty: 1 }] : [])),
+        S('Сборочные единицы', 15, [{ fmt: (opt.formats || {}).reduktor_sb || 'А1', code: `${code} 01.00.00`, name: 'Редуктор', qty: 1 }, { fmt: (opt.formats || {}).rama_sb || 'А2', code: `${code} 02.00.00`, name: 'Рама', qty: 1 }].concat(R.task === 6 ? [{ fmt: (opt.formats || {}).val_baraban_sb || 'А1', code: `${code} 03.00.00`, name: 'Вал приводной с барабаном', qty: 1 }] : R.task === 3 ? [{ fmt: opt.formats?.zazhim_sb || 'А1', code: code + ' 03.00.00', name: 'Ведущий зажим кантователя', qty: 1 }] : [])),
         S('Стандартные изделия', 25, [{ name: `Электродвигатель ${R.motor.type}`, qty: 1 }, { name: R.cp ? R.cp.code.replace('Муфта упругая втулочно-пальцевая', 'Муфта') : 'Муфта упругая втулочно-пальцевая', qty: 1 }].concat(R.chn ? [{ name: `Цепь ${R.chn.code} ГОСТ 13568-75`, qty: 1 }] : [], mounting).sort((a, b) => a.name.localeCompare(b.name, 'ru', { numeric: true })))
       ]
     };
@@ -223,8 +242,17 @@
       std.forEach(q => { delete q.pos; });
       drv.sections.push(S('Стандартные изделия', 25, std.sort((a,b) => a.name.localeCompare(b.name, 'ru', { numeric: true }))));
     }
+    if (R.task === 3) {
+      // Перечень деталей муфты находится на её сборочном листе.
+      const [,assemblies,standard] = drv.sections;
+      const i = standard.items.findIndex(q => /^Муфта/.test(q.name));
+      const [mufta] = standard.items.splice(i,1);
+      assemblies.items.push({...mufta,code:code+' 04.00.00',fmt:opt.formats?.mufta || 'А3',pos:'4'});
+      standard.items.forEach((q,j)=>{q.pos=String(assemblies.items.length+3+j);});
+    }
     const out = [red, drv];
     if (root.DRWFRAME) { try { const fr = root.DRWFRAME.frameSpec(R, P, T, code); if (fr) { if ((opt.formats || {}).rama_sb) fr.sections[0].items[0].fmt = opt.formats.rama_sb; out.push(fr); } } catch (e) { console.error(e); } }
+    if (R.task === 3) out.push(root.DRWCLAMP.spec(R,code,opt.formats));
     if (R.task === 6 && R.drum && root.DRWDRUM) { try { const ds = root.DRWDRUM.spec(R, P, T, code, `${code} 03.00.01`); if (ds) { if ((opt.formats || {}).val_baraban_sb) ds.sections[0].items[0].fmt = opt.formats.val_baraban_sb; out.push(ds); } } catch (e) { console.error(e); } }
     return out;
   }
@@ -387,6 +415,14 @@
         const fr = fs && fit(() => root.DRWFRAME.frameSheet(R, P, T || {}, codeOf(P, T || {}), fs));
         if (fr) { out.push(fr); formats[fr.id] = fr.fmt.replace('A', 'А').replace('x', '×'); }
       } catch (e) { console.error(e); }
+      if (R.task === 3) {
+        const code = codeOf(P,T || {});
+        for (const build of [() => root.DRWCLAMP.sheet(R,P,T || {},root.DRWCLAMP.spec(R,code,formats)),
+          () => root.DRWCOUPLING.sheet(R,P,T || {},code)]) {
+          const page = fit(build);
+          if (page) { out.push(page); formats[page.id] = page.fmt.replace('A','А'); }
+        }
+      }
       try {
         const ds = R.task === 6 && root.DRWDRUM ? specs(R, P, T || {}, { formats }).find(q => /03\.00\.00$/.test(q.code)) : null;
         const db = ds && fit(() => root.DRWDRUM.sheet(R, P, T || {}, ds));
@@ -492,7 +528,7 @@
       }
       const e = enc(q); if (e) P.push(e);
     }
-    const SPEC = { reduktor_sb: 'spec_reduktor.spw', obshiy_vid: 'spec_privod.spw', rama_sb: 'spec_rama.spw', val_baraban_sb: 'spec_val_baraban.spw' };
+    const SPEC = { reduktor_sb: 'spec_reduktor.spw', obshiy_vid: 'spec_privod.spw', rama_sb: 'spec_rama.spw', zazhim_sb: 'spec_zazhim.spw', val_baraban_sb: 'spec_val_baraban.spw' };
     return { file: d.file, spec: SPEC[d.id] || '', fmt: d.fmt, land: !!d.landscape, code: d.code, name: d.name, material: d.material || '', mass: d.mass || '', scale: d.scale || '', p: P, dims: [...DG.values()].filter(m => m.p.length) };
   }
   /* спецификации для предпросмотра: листы А4 по ГОСТ 2.106 (форматы документов — как у построенных листов) */
@@ -510,10 +546,10 @@
   /* порядок альбома (ЕСКД): общий вид и эскизы → спецификация привода; СБ редуктора со спецификацией; рама; вал барабана; детали.
      Спецификация — перед своим сборочным документом */
   function albumOrder(list) {
-    const SPEC_OF = { obshiy_vid: 'spec_privod', reduktor_sb: 'spec_reduktor', rama_sb: 'spec_rama', val_baraban_sb: 'spec_val_baraban' };
+    const SPEC_OF = { obshiy_vid: 'spec_privod', reduktor_sb: 'spec_reduktor', rama_sb: 'spec_rama', zazhim_sb: 'spec_zazhim', val_baraban_sb: 'spec_val_baraban' };
     const specs = list.filter(d => d.isSpec), draws = list.filter(d => !d.isSpec), out = [], used = new Set();
     const specFor = id => specs.filter(sp => SPEC_OF[id] && sp.specFile.replace(/\.\w+$/, '') === SPEC_OF[id]);
-    const head = ['obshiy_vid', 'eskiz_vo_do', 'eskiz_vo', 'reduktor_sb', 'rama_sb', 'val_baraban_sb'];
+    const head = ['obshiy_vid', 'eskiz_vo_do', 'eskiz_vo', 'reduktor_sb', 'rama_sb', 'val_baraban_sb', 'zazhim_sb', 'mufta'];
     head.forEach(id => { const d = draws.find(q => q.id === id); if (!d) return; specFor(id).forEach(sp => { out.push(sp); used.add(sp); }); out.push(d); used.add(d); });
     draws.forEach(d => { if (!used.has(d)) out.push(d); });
     specs.forEach(sp => { if (!used.has(sp)) out.push(sp); });
@@ -635,7 +671,7 @@
     { key: 'g:covers', title: 'Крышки подшипников', test: p => p.kind === 'cover' },
     { key: 'g:fasteners', title: 'Крепёж: болты, гайки, шайбы, винты, штифты, пробка', test: p => ['bolt', 'nut', 'washer', 'pin'].includes(p.kind) }
   ];
-  const REQ_SHEETS = { 1: ['reduktor_sb', 'obshiy_vid', 'rama_sb', 'korpus', 'val_III', 'koleso_cil'], 3: ['reduktor_sb', 'obshiy_vid', 'rama_sb', 'korpus', 'val_kolesa', 'koleso_cherv'], 6: ['reduktor_sb', 'obshiy_vid', 'val_baraban_sb', 'korpus', 'val_III', 'koleso_z4'] };
+  const REQ_SHEETS = { 1: ['reduktor_sb', 'obshiy_vid', 'rama_sb', 'korpus', 'val_III', 'koleso_cil'], 3: ['reduktor_sb', 'obshiy_vid', 'rama_sb', 'korpus', 'val_kolesa', 'koleso_cherv', 'zazhim_sb', 'val_zazhima', 'mufta'], 6: ['reduktor_sb', 'obshiy_vid', 'val_baraban_sb', 'korpus', 'val_III', 'koleso_z4'] };
   function catalog(R, P, T) {
     const M = model3d(R, P, T, specs(R, P, T)[0]), SH = sheets(R, P, T), task = P.task;
     const req = REQ_SHEETS[task] || [];
@@ -735,16 +771,27 @@
     if (!off.has('g:fasteners')) reducerKeys(M, P.task);
     if (!off.has('drive')) {
       const drive = root.DRIVE3D.build(R,P,T,M.asm);
+      if (R.task === 3) {
+        // Ось вала идёт от звёздочки к траверсе. Ось Y детали (паз)
+        // совпадает с вертикалью звёздочки и обеих шпонок.
+        const wheel = drive.asm.items.find(it => it.file === 'drive_out_driven.m3d');
+        const shaft = M.parts.find(p => p.id === 'val_zazhima');
+        if (shaft) {
+          const [a,b,c,x,y,z] = wheel.axes, dir = [c*y-b*z,a*z-c*x,b*x-a*y];
+          const pos = wheel.pos.map((v,i)=>v-dir[i]*R.clamp.hubL/2);
+          drive.asm.items.push({file:shaft.file,pos,axes:[...dir,x,y,z]});
+        }
+      }
       for (const p of drive.parts) {
         p.bbox=partBox(p);
         // У вала барабана одна модель для обеих ступиц и звёздочки.
         // Для таблицы ступеней и DXF сохраняем исходный профиль вала.
-        if (R.task === 6 && p.id === 'drive_out_shaft') {
-          const shaft = M.parts.find(q=>q.id==='val_barabana');
-          if (shaft) {
-            shaft.geom.driveOps = p.geom.ops;
-            shaft.bbox = p.bbox;
-            for (const it of drive.asm.items) if (it.file === p.file) it.file = shaft.file;
+        if ((R.task === 6 && p.id === 'drive_out_shaft') || (R.task === 3 && p.id === 'drive_out_driven')) {
+          const part = M.parts.find(q=>q.id===(R.task === 3 ? 'zvezdochka_vedomaya' : 'val_barabana'));
+          if (part) {
+            part.geom.driveOps = p.geom.ops;
+            part.bbox = p.bbox;
+            for (const it of drive.asm.items) if (it.file === p.file) it.file = part.file;
           } else drive.asm.items = drive.asm.items.filter(it=>it.file!==p.file);
           continue;
         }
@@ -807,7 +854,7 @@
     out.push({ path: '20_assembly.py', desc: 'Сборки редуктора и привода из моделей деталей (.a3d)', gen: () => py(K.asm, d, 'run_assembly()') });
     const sections = (d.sectionSheets || []).map(s => s.file + ' (' + root.DRWCORE.fmtName(s.fmt) + ', ' + s.captions.join(', ') + ')');
     out.push({ path: '30_drawings.py', desc: 'Сборочные и рабочие чертежи (.cdw)' + (sections.length ? '. Листы с разрезами — ' + sections.join(', ') : ''), gen: () => py(K.drw, d, 'run_drawings()') });
-    out.push({ path: '40_spec.py', desc: 'Спецификации редуктора, рамы и привода (.spw или вычерченная на А4)', gen: () => py(K.spec, d, 'run_spec()') });
+    out.push({ path: '40_spec.py', desc: 'Спецификации привода и его узлов (.spw или вычерченная на А4)', gen: () => py(K.spec, d, 'run_spec()') });
     out.push({ path: '50_snapshots.py', desc: 'Снимки PNG сборки, деталей, чертежей и спецификаций + архив для отправки (out/для_отправки.zip)', gen: () => py(K.snap, d, 'run_snapshots()') });
     out.push({ path: '03_snapshots.bat', desc: 'Только снимки PNG и архив для отправки (если всё уже построено)', gen: () => ['@echo off', 'chcp 65001 >nul', 'cd /d "%~dp0"', 'where py >nul 2>nul && (py -3 50_snapshots.py) || (python 50_snapshots.py)', 'echo.', 'echo Снимки - в папке out\\снимки, архив для отправки - out\\для_отправки.zip', 'pause', ''].join('\r\n') });
     out.push({ path: '01_install_pywin32.bat', desc: 'Один раз: ставит пакет pywin32 для связи Python с КОМПАС', gen: () => ['@echo off', 'chcp 65001 >nul', 'echo Установка pywin32...', 'where py >nul 2>nul && (py -3 -m pip install --upgrade pywin32 pillow) || (python -m pip install --upgrade pywin32 pillow)', 'echo.', 'echo Готово. Если выше ошибка "не является внутренней или внешней командой" - установите Python с python.org с галочкой "Add python.exe to PATH".', 'pause', ''].join('\r\n') });

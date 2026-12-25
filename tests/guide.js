@@ -18,6 +18,7 @@ function targets(d, spec, R) {
   if (d.id === 'rama_sb') {
     // У швеллеров одинаковые названия, важна привязка к длине и назначению.
     const ids = R.task === 1 ? ['plate','padR','padM'] : ['long','end','mot','padR','padM'];
+    if (R.task === 3) ids.push('padC');
     return ids.map((id,i) => [id,entries[i]]);
   }
   if (d.id === 'val_baraban_sb') {

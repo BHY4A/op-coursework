@@ -104,6 +104,7 @@ try {
     }
     for (const id of ['drive_air_body','drive_muvp_input','drive_muvp_motor']) if (count(id)!==1) fail('Привод: ' + id);
     if (R.chn && (count('drive_out_pin')!==R.chn.Lp || count('drive_out_roller')!==R.chn.Lp)) fail('Комплектность цепи');
+    if (P.task===3) require('./task3')(ctx,R,P,T,frame,S.list,exported,fail);
     if (P.task===6 && !T.koff?.['p:val_barabana'] && (count('val_barabana')!==1 || count('drive_out_shaft') || count('drive_out_key_drum')!==2)) fail('Вал барабана');
     if (!files.find(f=>f.path==='10_parts.py').gen().includes('def _worm_threads(') ||
         !files.find(f=>f.path==='20_assembly.py').gen().includes("DATA.get('drive')")) fail('Макросы привода не включены');
@@ -235,7 +236,7 @@ try {
     if (wheels.length !== 2 || wheels.some(d => d.fmt !== 'A3' || d.scale !== '1:1')) fail('задание 1, вариант 6: колёса должны помещаться на А3 в 1:1');
   }
   // обязательные листы
-  const REQ = { 1: ['reduktor_sb', 'obshiy_vid', 'rama_sb', 'korpus', 'eskiz_vo'], 3: ['reduktor_sb', 'obshiy_vid', 'rama_sb', 'korpus', 'eskiz_vo'], 6: ['reduktor_sb', 'obshiy_vid', 'val_baraban_sb', 'korpus', 'eskiz_vo'] }[P.task];
+  const REQ = { 1: ['reduktor_sb', 'obshiy_vid', 'rama_sb', 'korpus', 'eskiz_vo'], 3: ['reduktor_sb', 'obshiy_vid', 'rama_sb', 'korpus', 'eskiz_vo', 'kryshka_korpusa', 'val_cherv', 'val_kolesa', 'koleso_cherv', 'zvezdochka', 'zazhim_sb', 'val_zazhima', 'zvezdochka_vedomaya', 'mufta'], 6: ['reduktor_sb', 'obshiy_vid', 'val_baraban_sb', 'korpus', 'eskiz_vo'] }[P.task];
   REQ.forEach(id => { if (!ids.includes(id)) fail(`нет листа ${id}`); });
   if (R.pre && !ids.includes('eskiz_vo_do')) fail('проверки изменили размеры, но нет эскиза «до проверок»');
   // межосевые расстояния из расчёта — с точностью расчёта и с допуском (без округления до целого)

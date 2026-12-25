@@ -50,9 +50,7 @@
   function fresh(listNo, task, v) { const P = TC.defaults(listNo, task ? { task, v } : null); return P; }
   function normP(p) {   // дополнить сохранённое состояние новыми опциями
     const base = fresh(p.listNo || 1, p.task, p.v);
-    const out = Object.assign(base, p);
-    out.O = Object.assign({}, base.O, p.O || {});
-    return out;
+    return { ...base, ...p, O: { ...base.O, ...p.O } };
   }
   function load() {
     const st = lsGet(KEY.st);
@@ -200,6 +198,17 @@
     document.addEventListener('focusout', hide);
     window.addEventListener('scroll', hide, { passive: true });
   })();
+
+  // В старых сохранениях задания 3 значение 20° могло быть и выбором пользователя.
+  function chainAngleNotice() {
+    const angle = S.P.O.chainAngle;
+    if (S.P.task !== 3 || !+angle) return '';
+    return `<div class="note warn">В расчёте наклон линии центров звёздочек составляет ${esc(angle)}°. На схеме задания и на чертежах обе звёздочки расположены на одной высоте. <button type="button" class="btn sm" id="chain-horizontal">Пересчитать с углом 0°</button></div>`;
+  }
+  function bindChainAngle(main) {
+    const button = $('#chain-horizontal', main);
+    if (button) button.onclick = () => { S.P.O.chainAngle = 0; recompute(); };
+  }
 
   /* ---------- вкладка «Данные» ---------- */
   function fld(key, sym, label, unit, val, changed, hint, scope) {
@@ -407,6 +416,7 @@
       <div class="sheet-body rep data-page">
         <section class="dsec">
           <h2>1. Параметры варианта</h2>
+          ${chainAngleNotice()}
           <div class="form-grid fg4">
             <div class="fld"><label for="f-listNo"><span>Номер по списку</span><span class="sym">№</span></label><div class="inp"><input id="f-listNo" inputmode="numeric" value="${P.listNo}"></div></div>
             <div class="fld"><label for="f-task"><span>Задание</span><span class="sym">табл.</span></label><select id="f-task">${[1, 3, 6].map(t => `<option value="${t}" ${t === P.task ? 'selected' : ''}>Задание ${t} — ${esc(D.TASKS[t].short)}</option>`).join('')}</select></div>
@@ -536,6 +546,7 @@
         </section>
       </div></article>`;
     bindSlots();
+    bindChainAngle(main);
     $('#zip-all').onclick = e => zipAll(e.currentTarget);
     $('#share2').onclick = share;
     $('#f-motor').value = String(O.motor || 'auto');
@@ -1003,6 +1014,7 @@
       <header class="sheet-head"><div><div class="eyebrow">Курсовой проект · файлы для КОМПАС</div><h1>Файлы для КОМПАС-3D v25</h1><p class="lead">Python-макросы строят 3D-модели деталей и сборку редуктора, рабочие чертежи с основной надписью и спецификацию. Для ручного построения — таблицы размеров и DXF-контуры.</p></div>${stamp('kompas')}</header>
       <div class="sheet-body rep">
         <h2>1. Как запустить макросы</h2>
+        ${chainAngleNotice()}
         ${kompasSections(K, sheets)}
         <div class="note">Для построения нужен установленный <b>КОМПАС-3D v25</b>. Подойдёт бесплатная <a href="${EDU_URL}" target="_blank" rel="noopener">КОМПАС-3D Учебная версия</a> от АСКОН: её достаточно для всех макросов (детали, сборка, чертежи, спецификации).</div><ol class="steps-n"><li>Скачайте KOMPAS Build — <b>один файл .exe</b>, в который уже вшиты макросы, ваш вариант и все настройки с сайта: <button class="btn primary sm" id="kb1">${dlIcon()} Скачать ${esc(exeName())}</button> Распаковывать ничего не нужно, <b>Python ставить не нужно</b>. Файл одноразовый: поменяли вариант или настройки — скачайте заново.</li><li>Отметьте этапы и нажмите «Построить». КОМПАС-3D запустится сам — по умолчанию <b>в фоне, без окна</b>: ход, ошибки и итог по каждому этапу видны в окне KOMPAS Build. Если КОМПАС уже был открыт, на время построения он скроется и вернётся, а запущенный построителем — закроется в конце. Снимите отметку «КОМПАС в фоне», чтобы смотреть, как строится модель.</li><li>Файлы <code>.m3d</code>, <code>.a3d</code>, <code>.cdw</code>, <code>.spw</code> сохраняются в папку с тем же именем, что у exe, рядом с ним (если в пути есть кириллица — в <code>C:\\KP\\</code>); путь виден в окне построителя. Там же архив для отправки <code>для_отправки.zip</code> и журнал <code>log.txt</code> (кнопка «Журнал» в окне).</li></ol><div class="note">Если Windows покажет «Windows защитила ваш компьютер», нажмите «Подробнее» → «Выполнить в любом случае»: программа не подписана платным сертификатом. Некоторые антивирусы так же настороженно относятся к любым программам, собранным из Python; исходный код — <code>runner/kp_builder.py</code> в репозитории утилиты.</div><details class="adv"><summary>Без KOMPAS Build — через свой Python</summary><div class="in"><ol class="steps-n"><li>Нажмите «Скачать всё (.zip)» внизу страницы и распакуйте архив в папку без кириллицы в пути, например <code>C:\\KP\\</code>. Результаты — в папке <code>out</code> рядом с макросами.</li><li>Установите обычный Python 3 с <a href="https://www.python.org/downloads/" target="_blank" rel="noopener">python.org</a>. В первом окне установщика отметьте <b>Add python.exe to PATH</b>. Встроенный в КОМПАС Python не нужен: макросы управляют КОМПАСом снаружи, через его COM-интерфейс.</li><li>Один раз запустите <code>01_install_pywin32.bat</code>: он ставит пакет <code>pywin32</code>, через который Python связывается с КОМПАС. Нужен интернет.</li><li>Запустите <code>02_run_all.bat</code>. Можно запускать и отдельные макросы: <code>py 10_parts.py</code> и т. д.</li></ol></div></details>
         <div class="note warn">Макросы используют API КОМПАС (KompasAPI5/API7 через pywin32). Если какой-то шаг не выполнится, остальные продолжат работу, а в журнале будет указано, что построить вручную; размеры для ручного построения — в таблицах ниже и в DXF.</div>
@@ -1052,6 +1064,7 @@
         ${dbgOn() ? debugPanel() : ''}
       </div></article>`;
     const preview = main.querySelector('#model-view');
+    bindChainAngle(main);
     let editor;
     const showModel = (initial,uid) => {
       if (editor) { if (initial) editor.select(initial,uid); return; }
@@ -1157,7 +1170,7 @@
       if (driveIndex>=0) box.children[driveIndex].after(card);
       else box.prepend(card);
       const guide = window.DRIVE_GUIDE, intro = $('.drive-intro',main);
-      for (const [id,label] of [['obshiy_vid','Привод'],['reduktor_sb','Редуктор'],['rama_sb','Рама'],['val_baraban_sb','Вал с барабаном']]) {
+      for (const [id,label] of [['obshiy_vid','Привод'],['reduktor_sb','Редуктор'],['rama_sb','Рама'],['zazhim_sb','Зажим'],['mufta','Муфта'],['val_baraban_sb','Вал с барабаном']]) {
         const index=list.findIndex(d=>d.id===id);
         if (index<0 || !guide?.specFile(list[index])) continue;
         const button=document.createElement('button');
@@ -1182,7 +1195,7 @@
         intro.lastElementChild.before(motor);
         intro.hidden=false;
       }
-      $('[data-dw]', box).forEach(b => b.onclick = () => {
+      $$('[data-dw]', box).forEach(b => b.onclick = () => {
         const opener = intro.contains(document.activeElement) ? document.activeElement : b;
         const d = list[+b.dataset.dw];
         const ov = document.createElement('div'); ov.className = 'dw-over';

@@ -510,7 +510,7 @@
   /* ---------------- лист: эскиз общего вида */
   function sketchSheet(R, P, T, drvSpec, meta) {
     // У эскиза и общего вида одна компоновка, упрощаем только мелкие детали.
-    if (R.task === 1) return root.DRWDRIVE.driveSheet(R, P, T, drvSpec,
+    if (R.task === 1 || R.task === 3) return root.DRWDRIVE.driveSheet(R, P, T, drvSpec,
       meta || { id: 'eskiz_vo', file: 'privod_VO_eskiz.cdw', nameSub: 'Эскиз общего вида' });
     const Lt = layout(R); if (!Lt) return null;
     const D = drive(R, Lt);
