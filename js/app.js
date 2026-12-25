@@ -784,7 +784,7 @@
     const model = K.sectionModel(S.R, S.P, S.T);
     const available = new Set(model.parts.concat(window.MODEL_CUTS.assemblies(model)).map(p => p.id));
     const missing = Object.keys(saved).filter(id => !available.has(id) && window.MODEL_CUTS.entries(saved[id]).length);
-    const names = { '@assembly': 'Редуктор в сборе', '@drive': 'Привод в сборе' };
+    const names = { '@assembly': 'Редуктор в сборе', '@drive': 'Привод в сборе', '@motor': 'Электродвигатель АИР' };
     const warnings = (sheets.cutErrors || []).map(msg => 'Разрез не добавлен. ' + esc(msg));
     for (const d of sheets.list) if (d.sectionWarning && !off.has('s:' + d.id)) {
       warnings.push(esc(d.file)+' — '+esc(d.sectionWarning));
@@ -1129,6 +1129,33 @@
         <button class="dw-card" data-dw="${i}" aria-label="Открыть лист ${esc(d.code)}"><span class="dw-img">${K.sheetSVG(d, S.T, { px: 900 })}</span><span class="dw-cap"><b>${esc(d.isSpec ? 'Спецификация — ' + d.name.split('\n')[0] : d.name.replace('\n', ' — '))}</b><small>${esc(d.code)} · ${d.fmt.replace('A', 'А')}${d.scale ? ' · ' + esc(d.scale) : ''}</small></span></button>
         <div class="dw-downloads">${downloads(d)}</div></div>`).join('');
       $$('.dw-downloads', box).forEach((el, i) => bindDownloads(el, list[i]));
+      // Вспомогательный рисунок не участвует в нумерации листов альбома.
+      const scheme = FG.simpleDrive(S.P.task);
+      const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(scheme);
+      const card = document.createElement('div');
+      card.className='dw-item drive-scheme';
+      card.innerHTML=`<button type="button" class="dw-card" aria-label="Открыть кинематическую схему привода">
+        <span class="dw-img"><img alt="Кинематическая схема привода"></span>
+        <span class="dw-cap"><b>Кинематическая схема привода</b><small>Условные обозначения · ГОСТ 2.770-68</small></span></button>
+        <div class="dw-downloads"><button type="button" class="btn sm">${dlIcon()} SVG</button></div>`;
+      $('img',card).src=src;
+      const downloadScheme=()=>downloadBlob('privod-'+S.P.task+'.svg',new Blob([scheme],{type:'image/svg+xml;charset=utf-8'}));
+      $('.dw-downloads button',card).onclick=downloadScheme;
+      $('.dw-card',card).onclick=()=>{
+        const dialog=document.createElement('dialog');
+        dialog.className='drive-diagram';
+        dialog.setAttribute('aria-label','Кинематическая схема привода');
+        dialog.innerHTML='<div class="dw-bar"><b>Кинематическая схема · задание '+S.P.task+'</b><button type="button" class="btn sm">SVG</button><button type="button" class="btn sm" aria-label="Закрыть">✕</button></div><img alt="Упрощённая схема привода">';
+        $('img',dialog).src=src;
+        $('button',dialog).onclick=downloadScheme;
+        $('button:last-child',dialog).onclick=()=>dialog.close();
+        dialog.onclose=()=>dialog.remove();
+        document.body.append(dialog);
+        dialog.showModal();
+      };
+      const driveIndex=list.findIndex(d=>d.id==='obshiy_vid');
+      if (driveIndex>=0) box.children[driveIndex].after(card);
+      else box.prepend(card);
       const guide = window.DRIVE_GUIDE, intro = $('.drive-intro',main);
       for (const [id,label] of [['obshiy_vid','Привод'],['reduktor_sb','Редуктор'],['rama_sb','Рама'],['val_baraban_sb','Вал с барабаном']]) {
         const index=list.findIndex(d=>d.id===id);
@@ -1142,7 +1169,20 @@
         intro.lastElementChild.before(button);
         intro.hidden=false;
       }
-      $$('[data-dw]', box).forEach(b => b.onclick = () => {
+      if (!K.offSet(S.T).has('drive') && K.sectionModel(S.R,S.P,S.T).exported?.drive?.items?.some(i=>i.file==='drive_air_shaft.m3d')) {
+        const motor=document.createElement('button');
+        motor.className='btn sm';
+        motor.type='button';
+        motor.textContent='Двигатель в разрезе';
+        motor.onclick=()=>{
+          preview.open=true;
+          showModel('@motor');
+          preview.scrollIntoView({block:'center'});
+        };
+        intro.lastElementChild.before(motor);
+        intro.hidden=false;
+      }
+      $('[data-dw]', box).forEach(b => b.onclick = () => {
         const opener = intro.contains(document.activeElement) ? document.activeElement : b;
         const d = list[+b.dataset.dw];
         const ov = document.createElement('div'); ov.className = 'dw-over';
@@ -1158,7 +1198,7 @@
         $('#dwx', ov).onclick = close; $('#dwx', ov).focus();
         $('#dwzoom', ov).onclick = () => { const big = $('.dw-big', ov), z = big.classList.toggle('zoom'); $('#dwzoom', ov).setAttribute('aria-pressed', String(z)); };
         const partId=d.sh.cutViews?.[0]?.part;
-        const offKey=partId==='@drive'?'drive':partId==='@assembly'?'asm':'p:'+partId;
+        const offKey=partId==='@drive'||partId==='@motor'?'drive':partId==='@assembly'?'asm':'p:'+partId;
         if (partId && !K.offSet(S.T).has(offKey)) {
           const edit=document.createElement('button');
           edit.className='btn sm';

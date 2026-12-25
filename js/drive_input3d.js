@@ -171,11 +171,16 @@
       op('Пазы', 'YOZ', x1 - 1, x2 + 1, slot(bore - 1, 0.64 * r, 0.022 * r), true)
     ], at(), '#8d969e');
     const e = 0.1 * (b - a);
+    // Пазовая изоляция между пакетом и проводниками.
+    place('air_insulation', 'Изоляция пазов статора', [
+      op('Вкладыши', 'YOZ', x1, x2, slot(bore + 0.5, 0.64 * r, 0.022 * r)),
+      op('Каналы проводников', 'YOZ', x1 - 1, x2 + 1, slot(bore, 0.635 * r, 0.017 * r), true)
+    ], at(), '#cbab64');
     place('air_winding', 'Обмотка статора', [
       axial('Лобовая часть передняя', x1 - e, x1, coil),
       axial('Лобовая часть задняя', x2, x2 + e, coil),
       axial('Расточка', x1 - e - 1, x2 + e + 1, bore + 0.5, true),
-      op('Проводники в пазах', 'YOZ', x1, x2, slot(bore + 0.5, 0.64 * r, 0.018 * r))
+      op('Проводники в пазах', 'YOZ', x1, x2, slot(bore + 0.5, 0.635 * r, 0.017 * r))
     ], at(), '#c87533');
 
     const bars = pattern(28, t =>
@@ -227,6 +232,20 @@
       op('Гнёзда винтов крышки', 'XOY', cap - 8, cap + 1, holes, true),
       op('Ввод кабеля', 'YOZ', left + 2, left + 15, [circle(6, 0, cy)], true)
     ], at(), blue);
+    // Изолирующая колодка и шесть контактных выводов трёх фаз.
+    const width=right-left-32, depth=2*half-32, height=cap-floor-5;
+    if (Math.min(width,depth,height)>4) {
+      const base=floor+4, top=base+height*.28;
+      const pin=Math.min(width/12,depth/8,4);
+      const posts=[-1,0,1].flatMap(i=>[-1,1].map(j=>[(left+right)/2+i*width*.31,j*depth*.24]));
+      place('air_terminal', 'Клеммная колодка', [
+        op('Изолятор', 'XOY', base, top, [rect(left+16,-depth/2,right-16,depth/2)])
+      ], at(), '#514844');
+      place('air_contacts', 'Контактные выводы', [
+        op('Шпильки', 'XOY', top, base+height*.85, posts.map(([x,y])=>circle(pin,x,y))),
+        op('Шайбы', 'XOY', top, top+height*.18, posts.map(([x,y])=>circle(pin*1.6,x,y)))
+      ], at(), '#c99140');
+    }
     place('air_box_lid', 'Крышка коробки выводов', [
       op('Крышка', 'XOY', cap, deck, [panel(0)]),
       op('Панель', 'XOY', deck - 0.8, deck + 1, [panel(4)], true),

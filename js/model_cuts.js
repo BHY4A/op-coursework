@@ -17,11 +17,23 @@
       const byFile=new Map(parts.map(p=>[p.file,p]));
       const bounds=root.KOMPAS.asmBox({parts,asm});
       if (!bounds) return;
-      const code=target==='obshiy_vid' ? model.exported?.drive?.code : model.exported?.asm?.code;
+      const code=id==='@motor' ? 'АИР' : target==='obshiy_vid' ? model.exported?.drive?.code : model.exported?.asm?.code;
       result.push({id,target,name,code,assembly:true,bounds,items:asm.items,byFile});
     }
     add('@assembly','reduktor_sb','Редуктор в сборе',model.asm,model.parts);
     add('@drive','obshiy_vid','Привод в сборе',model.exported?.drive,model.exported?.parts);
+    // У всех деталей АИР одна система координат. Переносим начало на
+    // заплечик вала и ориентируем мотор вдоль X для всех трёх заданий.
+    const drive=model.exported?.drive;
+    const shaft=drive?.items?.find(i=>i.file==='drive_air_shaft.m3d');
+    if (shaft) {
+      const along=shaft.axes.slice(0,3);
+      const items=drive.items.filter(i=>/^drive_air_(?!mount_)/.test(i.file)).map(i=>{
+        const [x,y,z]=i.pos.map((v,j)=>v-shaft.pos[j]);
+        return {...i,pos:[x*along[0]+z*along[2],y,z*along[0]-x*along[2]],axes:[1,0,0,0,0,-1]};
+      });
+      add('@motor','air_motor','Электродвигатель АИР', {items},model.exported.parts);
+    }
     models.set(model,result);
     return result;
   }
@@ -35,7 +47,7 @@
       // крепежа показывает деталь целиком. Шарики не рассекаются.
       const longitudinal=choice && Math.abs(axes[choice.axis])<1e-6;
       const whole=['nut','washer'].includes(p.kind) || (longitudinal &&
-        (['shaft','bolt','pin'].includes(p.kind) || /^key_|^drive_.*_key/.test(p.id)));
+        (p.id==='drive_air_shaft' || ['shaft','bolt','pin'].includes(p.kind) || /^key_|^drive_.*_key/.test(p.id)));
       const item={pos,axes,ops,box:bounds,whole,rgb:[0,0,0]};
       if (choice && p.kind==='bearing' && !p.geom.roller) {
         items.push({...item,ops:ops.slice(0,4)});
@@ -113,7 +125,7 @@
   function reference(part, axis, format) {
     const b = box(part), v = (axis+2)%3, u = (axis+1)%3;
     const length = i => b[i+3]-b[i];
-    const sh = new C.Sheet(format || (part.assembly?'A1':'A3'),true);
+    const sh = new C.Sheet(format || (part.id==='@motor'?'A3':part.assembly?'A1':'A3'),true);
     // Рядом или друг над другом. Рамка, штамп, буквы и стрелки занимают
     // постоянное место в миллиметрах, независимо от масштаба модели.
     const rev=sh.reserved(), left=sh.frame.x1+8, bottom=sh.stamp.y2+8;
@@ -127,8 +139,8 @@
     const cy=across ? (bottom+top)/2 : top-20-k*length(v)/2;
     const x = cx-k*mid(b,axis), y = cy-k*mid(b,v);
     const bounds = [x+k*b[axis],y+k*b[v],x+k*b[axis+3],y+k*b[v+3]];
-    // Сборка строится по сетке: шаг 0,06 мм на листе вместо 0,25.
-    const data = project(part,unit(axis),unit(v),(part.assembly ? 0.06 : 0.25)/k);
+    // Сборка строится по сетке: шаг 0,06 мм на листе вместо 0,12.
+    const data = project(part,unit(axis),unit(v),(part.assembly ? 0.06 : 0.12)/k);
     render(sh,data,k,x,y);
     sh.cutViews = [{part:part.id,x,y,u:axis,v,ku:k,kv:k,bounds}];
     const id = 'section_' + (part.target || part.id);
@@ -409,7 +421,7 @@
       if (!job.scales.length) job.scales=[scales.at(-1)];
       const detail=fixed?.[0] || (q.scale==='max'?Math.max(1,base):base);
       // Сборка строится по сетке, поэтому ей нужен более мелкий шаг.
-      const data=project(part,U,V,part.assembly ? 0.06/detail : Math.max(0.06,0.25/detail),q);
+      const data=project(part,U,V,part.assembly ? 0.06/detail : Math.max(0.04,0.12/detail),q);
       if (!data.rings?.length && !data.hatches?.length) return message(q,'Плоскость проходит мимо материала. Сместите линию.');
       const face=blank(d);
       render(face,data,1,0,0);

@@ -182,5 +182,44 @@
     return svg(W, Math.ceil(y), b, 'shafts');
   }
 
-  root.FIGS = { scheme, load, beam, shafts, EXPORT_STYLE, DEFS };
+  // ГОСТ 2.770-68, таблица 1, поз. 34а, 35а, 36а, 37б.
+  // Схема без размеров. Оси и позиции совпадают с рисунком задания.
+  function simpleDrive(task) {
+    const path = d => '<path d="'+d+'"/>';
+    const axis = d => '<path stroke-width="1" stroke-dasharray="14 3 2 3" d="'+d+'"/>';
+    const cross = (x,y) => path('M'+(x-4)+' '+(y-4)+'l8 8m-8 0l8 -8');
+    const box = (x,y,w,h) => '<rect x="'+(x-w/2)+'" y="'+(y-h/2)+'" width="'+w+'" height="'+h+'" fill="white"/>'+cross(x,y);
+    const label = (x,y,s) => '<text x="'+x+'" y="'+y+'" text-anchor="middle" stroke="none" fill="black">'+s+'</text>';
+    const motor = y => '<g transform="translate(0 '+y+')">'+path('M30 -31h100v62H30z M130 0h46m0 -19v38m12 0v-38m0 19h68')+
+      label(80,6,'М')+label(80,-45,'1')+label(182,-32,task===6?'5':'4')+label(223,-12,'I')+'</g>';
+    let body;
+    if (task===3) {
+      body=motor(237)+path('M256 237H420')+box(330,237,80,30)+
+        '<circle cx="330" cy="155" r="67"/>'+axis('M253 155h154 M330 78V222 M550 155h120 M610 95v120')+
+        // Общие внешние касательные к звёздочкам, sin угла = (R-r)/a.
+        '<g stroke-dasharray="16 3 2 3"><circle cx="330" cy="155" r="23"/><circle cx="610" cy="155" r="48"/>'+
+        path('M327.95 132.09L605.71 107.19 M327.95 177.91L605.71 202.81')+'</g>'+
+        path('M610 155l62 -60 12 13 -62 60z')+label(330,61,'2')+label(470,100,'3')+
+        label(682,80,'6')+label(298,118,'II')+label(634,227,'III');
+    } else if (task===1) {
+      body=motor(180)+path('M256 180h32 M288 150l24 8v44l-24 8z M288 150h180l-24 8H312z M378 158v102 M491 194v98')+
+        cross(300,180)+cross(378,154)+axis('M312 158l66 22 66 -22 M378 158v22h-66')+
+        box(378,223,56,22)+box(491,223,170,22)+path('M446 279l45 -10 45 10 -45 10z')+
+        axis('M352 279H630')+label(378,128,'2')+label(397,204,'II')+label(515,196,'III')+label(555,267,'5');
+    } else {
+      body=motor(278)+path('M256 278h158 M230 204h184 M230 114h248 M478 44h203 M530 20h103v48H530z')+
+        box(280,278,24,40)+box(280,204,24,108)+box(370,204,24,40)+box(370,114,24,140)+
+        path('M478 24l10 20 -10 20 -10 -20z M478 100l8 14 -8 14 -8 -14z M478 24v104')+
+        label(305,64,'2')+label(504,85,'3')+label(583,92,'6')+label(243,190,'II')+label(422,100,'III')+label(665,32,'IV');
+    }
+    const names = task===1 ? ['Двигатель','Редуктор','','Муфта','Звёздочка'] :
+      ['Двигатель','Редуктор','Цепная передача',task===3?'Муфта':'',task===6?'Муфта':'',task===3?'Зажим':'Барабан'];
+    const legend = names.map((s,i)=>s ? (i+1)+' — '+s : '').filter(Boolean);
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="720" height="398" viewBox="0 0 720 398">'+
+      '<title>Кинематическая схема привода. Задание '+task+'</title><rect width="720" height="398" fill="white"/>'+
+      '<g fill="none" stroke="black" stroke-width="2" font-family="Times New Roman,serif" font-size="19">'+body+
+      label(360,344,legend.slice(0,3).join('     ·     '))+label(360,373,legend.slice(3).join('     ·     '))+'</g></svg>';
+  }
+
+  root.FIGS = { simpleDrive, scheme, load, beam, shafts, EXPORT_STYLE, DEFS };
 })(typeof window !== 'undefined' ? window : globalThis);

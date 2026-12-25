@@ -18,6 +18,11 @@
         <div class="mv-model">
           <canvas width="720" height="420" aria-label="Объёмный вид модели"></canvas>
           <div class="mv-help">Вращайте мышью или пальцем. Колесо меняет масштаб, двойной щелчок возвращает исходный вид.</div>
+          <div class="mv-motor" hidden>
+            <button type="button" class="btn sm" data-axis="2">Вдоль вала</button>
+            <button type="button" class="btn sm" data-axis="0">Поперёк ротора</button>
+            <div class="mv-help">Медный цвет — обмотка статора, тёмно-серый — сердечник ротора, светлый — стержни клетки и вал. Внутренние размеры условные.</div>
+          </div>
           <label class="mv-clip"><input type="checkbox" checked> Показать срез в 3D</label>
         </div>
         <div class="mv-edit">
@@ -165,7 +170,7 @@
       ...(d && dest.value==='here'?{target:d.id,letter:active?.letter}:{})});
     function formats() {
       const base=d && dest.value==='here' ? cuts.source(main) : null;
-      const auto=base?.fmt || (part.assembly?'A1':'A3');
+      const auto=base?.fmt || (part.id==='@motor'?'A3':part.assembly?'A1':'A3');
       const available=cuts.formats(base,part);
       if (base) {
         const order=root.DRWCORE.FMT_ORDER;
@@ -244,14 +249,16 @@
       zoom(false);
       part=assemblies.find(p=>p.id===parts.value) || model.parts.find(p=>p.id===parts.value);
       if (!part) return;
-      if (parts.value==='@drive' && !render.drive()) {
+      const motor=part.id==='@motor';
+      el('.mv-motor').hidden=!motor;
+      if ((motor || part.id==='@drive') && !render.drive(motor ? part : null)) {
         parts.value='@assembly';
         render.select(null);
         message('Сборка привода не полностью доступна. Проверьте состав модели.',true);
         el('.mv-edit').hidden=el('.mv-controls').hidden=el('.mv-clip').hidden=true;
         return;
       }
-      if (parts.value!=='@drive') render.select(part.assembly ? null:part);
+      if (!motor && part.id!=='@drive') render.select(part.assembly ? null:part);
       const ready=part.assembly || !!geometry.operations(part);
       el('.mv-grid').classList.toggle('mv-alone',!ready);
       tabs.hidden=el('.mv-edit').hidden=el('.mv-controls').hidden=el('.mv-clip').hidden=!ready;
@@ -263,7 +270,7 @@
         const placed=main?.sections?.find(r=>r.uid===q.uid);
         if (q.target && placed) q.letter=placed.letter;
       }
-      clip.checked=!part.assembly || !!preferred;
+      clip.checked=motor || !part.assembly || !!preferred;
       edit(list.find(q=>q.uid===preferred) || list[0]);
     }
     function edit(choice) {
@@ -309,7 +316,8 @@
       }
       views.parentElement.hidden=views.length<2;
       formats();
-      projection(choice);
+      if (!choice && part.id==='@motor') clip.checked=true;
+      projection(choice || (part.id==='@motor' ? {axis:2,at:0} : null));
     }
     function point(e) {
       const rect=paper.getBoundingClientRect(), {H}=page.sh;
@@ -333,6 +341,13 @@
     paper.onpointerdown=e=>{if(e.button===0 && !result) point(e);};
     paper.onpointermove=e=>{if(dragging && paper.hasPointerCapture(e.pointerId)) point(e);};
     paper.onlostpointercapture=()=>{dragging=false;};
+    for (const button of host.querySelectorAll('.mv-motor button')) button.onclick=()=>{
+      const rotor=part.byFile.get('drive_air_rotor.m3d');
+      const bounds=geometry.box(rotor);
+      clip.checked=true;
+      side=1;
+      projection({axis:+button.dataset.axis,at:+button.dataset.axis===0 ? fmt((bounds[0]+bounds[3])/2) : 0});
+    };
     parts.onchange=()=>select();
     function refresh(change) {
       const rebuild=!!result || pending;

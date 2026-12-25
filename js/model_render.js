@@ -72,7 +72,7 @@
         for (const loop of op.loops) {
           const c=loop.c;
           // Число граней зависит от радиуса на экране. Нормали направлены по радиусу.
-          const count=c ? Math.min(256,Math.max(fast?12:24,Math.ceil(Math.PI*Math.sqrt(c[2]*scale*(fast?0.8:3))))) : 0;
+          const count=c ? Math.min(256,Math.max(fast?20:40,Math.ceil(Math.PI*Math.sqrt(c[2]*scale*(fast?0.8:3))))) : 0;
           const path=c ? circle(count) : loop.p;
           const low=[], high=[];
           let area=0;
@@ -109,7 +109,7 @@
     function lineBuffer(w) {
       let capacity=0, depth, shade, code, next;
       const head=new Int32Array(w);
-      return function draw(row,y,ops,zbuf,pixels,rgb,plane,bounds,owners,instance) {
+      return function draw(row,y,ops,zbuf,pixels,rgb,plane,bounds,owners,instance,sectionColor) {
         const [left,right]=bounds;
         let size=1;
         for (let j=0; j<row.length; j+=7) {
@@ -173,7 +173,7 @@
               if (plane && plane.d>1e-9 && z>cut) {
                 if (following && depth[following]>=cut-1e-7) { event=following; continue; }
                 z=cut;
-                color=[230,116,44]; l=1;
+                color=sectionColor; l=1;
               } else if (plane && plane.d< -1e-9 && z<cut) break;
               if (z>zbuf[idx]) {
                 zbuf[idx]=z;
@@ -254,7 +254,7 @@
       const owners=projection ? new Int32Array(w*h) : null;
       const rows=Array.from({length:h},()=>[]), hits=Array.from({length:h},()=>[]);
       const draw=lineBuffer(w);
-      for (const {o,basis,ops,rgb,x1,x2,y1,y2,near,far,instance,whole} of parts) {
+      for (const {o,basis,ops,rgb,x1,x2,y1,y2,near,far,instance,whole,sectionColor} of parts) {
         // Глубина на чертеже измеряется вдоль U × V, т.е. со знаком стороны.
         if (projection && plane?.d===1 && far>=side*cut.at) continue;
         // Отсекаем невидимые элементы сборки и выходящие за габариты
@@ -270,7 +270,7 @@
         surfaces(rows,hits,ops,[o[0]*scale+ox,o[1]*scale+oy,o[2]*scale],basis,scale,fast);
         const bounds=[left,right];
         for (let y=0;y<h;y++) if (rows[y].length) {
-          if (y>=top && y<bottom) draw(rows[y],y,ops,zbuf,pixels,rgb,projection && whole ? null : plane,bounds,owners,instance);
+          if (y>=top && y<bottom) draw(rows[y],y,ops,zbuf,pixels,rgb,projection && whole ? null : plane,bounds,owners,instance,sectionColor);
           rows[y].length=0;
         }
       }
@@ -305,7 +305,11 @@
       if (!memo.has(part)) {
         const ops=root.MODEL_GEOMETRY?.operations(part) || root.MODEL_VIEW.operations(part);
         const box=root.MODEL_GEOMETRY?.box(part) || root.KOMPAS.partBox(part);
-        memo.set(part,ops?.length && box ? {box,ops,rgb:color(part)} : null);
+        // Различаем материалы в плоскости сечения двигателя. Для проекций
+        // признаком среза остаётся отличие от ссылки rgb.
+        const rgb=color(part);
+        const sectionColor=part.id.startsWith('drive_air_') ? rgb.map(c=>Math.round(c*.8+51)) : [230,116,44];
+        memo.set(part,ops?.length && box ? {box,ops,rgb,sectionColor} : null);
       }
       const shape=memo.get(part);
       return shape && {...shape,pos,axes};
@@ -358,8 +362,10 @@
         const width=canvas.clientWidth, height=canvas.clientHeight;
         if (!width || !height) return;
         lastSize=width+'x'+height;
-        const factor=Math.min(Math.max(2,window.devicePixelRatio || 1),
-          Math.sqrt((fast ? 106000 : 1250000)/(width*height)));
+        // Отдельный бюджет для движения и чистового кадра, включая HiDPI.
+        const budget=fast ? (cut ? 640000 : 320000) : (cut ? 5000000 : 3000000);
+        const factor=Math.min(fast ? 1 : Math.max(2,window.devicePixelRatio || 1),
+          Math.sqrt(budget/(width*height)));
         const w=Math.max(1,Math.round(width*factor)), h=Math.max(1,Math.round(height*factor));
         const msg={model:sent ? null : scene,w,h,yaw,pitch,zoom,cut,fast,id:revision};
         busy=true;
@@ -412,15 +418,15 @@
       cut=null;
       reset();
     }
-    function drive() {
+    function drive(motor) {
       // В privod.a3d уже входят и редуктор с подъёмом до оси двигателя,
       // и оборудование. Берём обе группы в единой экспортной системе Y вверх.
       const m=model.exported;
       if (!m?.drive?.items?.length || !m.parts?.length) return false;
       const files=new Map(m.parts.map(p=>[p.file,p]));
-      const items=m.drive.items.map(it=>instance(files.get(it.file),it.pos,it.axes));
+      const items=(motor?.items || m.drive.items).map(it=>instance(files.get(it.file),it.pos,it.axes));
       if (items.some(it=>!it)) return false;
-      scene={items,upZ:false,yaw:m.task===3 ? Math.PI-0.52 : 0.48,
+      scene=motor ? {items,motor:true,upZ:false,yaw:0.31,pitch:0.22} : {items,upZ:false,yaw:m.task===3 ? Math.PI-0.52 : 0.48,
         pitch:m.task===1 ? -0.15 : m.task===3 ? 0.25 : 0.58};
       revision++;
       sent=false;
@@ -430,6 +436,10 @@
     }
     function plane(choice) {
       const side=choice?.side===-1 ? -1 : 1;
+      if (scene.motor && choice && choice.axis!==cut?.axis) {
+        yaw=choice.axis===0 ? 1.24 : scene.yaw;
+        pitch=scene.pitch;
+      }
       if (cut && cut.side!==side) revision++;
       cut=choice && [0,1,2].includes(choice.axis) && Number.isFinite(choice.at) ?
         {axis:choice.axis,at:choice.at,side} : null;

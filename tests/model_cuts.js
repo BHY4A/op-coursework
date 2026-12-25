@@ -8,6 +8,11 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail, R, P, T) {
   const assemblies = cuts.assemblies(ctx.KOMPAS.sectionModel(R, P, T));
   const inside = (a, f) => a?.length === 4 && a.every(Number.isFinite) &&
     a[0] < a[2] && a[1] < a[3] && a[0] >= f.x1 && a[2] <= f.x2 && a[1] >= f.y1 && a[3] <= f.y2;
+  const motor=assemblies.find(p=>p.id==='@motor');
+  if (!motor || !['stator','winding','rotor','shaft','insulation','cage'].every(name=>
+    motor.items.some(i=>i.file==='drive_air_'+name+'.m3d'))) return fail('Отсутствуют детали двигателя');
+  const scheme=ctx.FIGS.simpleDrive(P.task);
+  if (!scheme.includes('Задание '+P.task) || /NaN|undefined|Infinity/.test(scheme)) fail('Ошибка схемы привода');
   for (const [id, target] of [['@assembly', 'reduktor_sb'], ['@drive', 'obshiy_vid']]) {
     const part = assemblies.find(p => p.id === id);
     if (part?.target !== target || !sheets.some(d => d.id === target)) return fail(id + ': нет сборки или её чертежа');
@@ -79,6 +84,17 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail, R, P, T) {
   check(shaft, { axis: 0, at: (b[0] + b[3]) / 2, target: id, view: 0 }, target);
   if (snapshot() !== before) fail(id + ': изменился исходный лист');
   for (const part of assemblies) {
+    // Двигатель доступен отдельно, у него нет исходного листа общего вида.
+    if (part.id==='@motor') {
+      const rotor=geometry.box(part.byFile.get('drive_air_rotor.m3d'));
+      for (const axis of [0,2]) {
+        const at=axis===2 ? 0 : (rotor[0]+rotor[3])/2;
+        const q=cuts.build(part,{axis,at,uid:1,view:-1,side:1});
+        if (!q.sheet || q.sheet.id!=='section_air_motor' || !inside(q.rect,q.sheet.sh.frame) ||
+            !hatches(ctx.KOMPAS.sheetData(q.sheet))) fail('Разрез двигателя '+axis+': '+(q.error || 'ошибка листа'));
+      }
+      continue;
+    }
     const d = sheets.find(s => s.id === part.target), v = d.sh.cutViews?.[0];
     if (!v) continue;
     const { axis, at } = cuts.initialPosition(d, v);
