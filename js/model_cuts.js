@@ -408,7 +408,8 @@
       job.scales=fixed ? [fixed] : scales.filter(([k])=>q.scale==='max' || k<=base+1e-6);
       if (!job.scales.length) job.scales=[scales.at(-1)];
       const detail=fixed?.[0] || (q.scale==='max'?Math.max(1,base):base);
-      const data=project(part,U,V,Math.max(0.06,0.25/detail),q);
+      // Сборка строится по сетке, поэтому ей нужен более мелкий шаг.
+      const data=project(part,U,V,part.assembly ? 0.06/detail : Math.max(0.06,0.25/detail),q);
       if (!data.rings?.length && !data.hatches?.length) return message(q,'Плоскость проходит мимо материала. Сместите линию.');
       const face=blank(d);
       render(face,data,1,0,0);
