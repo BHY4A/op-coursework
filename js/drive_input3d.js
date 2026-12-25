@@ -46,6 +46,7 @@
     const dims = { r, l, a: l * 0.115, b: l * 0.74, f: l * 0.805, left: l * 0.273,
       right: l * 0.578, half: r * 0.66, floor: r + 10, deck: m.h31 - m.h };
     casing(F, dims, at, place);
+    internals(m, dims, at, place);
     if (F.motorBolt) mountFeet(add, F.hc, F.motHoles, F.motorBolt, 'air_mount_', 'bolt');
     terminal(dims, at, place);
     cooling(m, dims, at, place);
@@ -112,7 +113,8 @@
       ...rows.map(x => op('Косынки лап', 'YOZ', x - 14, x + 14, supports)),
       op('Лапы', 'XOY', foot, top, feet),
       op('Крепёжные отверстия', 'XOY', foot - 1, top + 1, holes, true),
-      axial('Проход вала', a - 1, b + 1, bore, true)
+      // Последним: расточка под сердечник статора делает станину полой.
+      axial('Расточка под статор', a - 1, b + 1, STATOR * r, true)
     ];
     place('air_body', 'Станина ' + m.type, body, at(), blue);
     // Входной торец утоплен относительно ступицы, чтобы не тереться при вращении.
@@ -125,12 +127,16 @@
       axial('Крышка', 0, 8, nose),
       axial('Проточка торца', -1, 2, nose - 2, true),
       axial('Проход вала', -1, a + 1, bore, true),
-      op('Отверстия фланца', 'YOZ', a - 10, a + 1, taps, true)
+      op('Отверстия фланца', 'YOZ', a - 10, a + 1, taps, true),
+      axial('Гнездо подшипника', a - 2 - bearingSize(m, dims).B, a + 1,
+        bearingSize(m, dims).R, true)
     ], at(), darkBlue);
     place('air_back', 'Щит подшипниковый задний', [
       axial('Фланец', b, b + 8, 1.04 * r),
       axial('Опора вентилятора', b + 7, f, 0.89 * r),
-      axial('Проход вала', b - 1, f + 1, bore, true)
+      axial('Проход вала', b - 1, f + 1, bore, true),
+      axial('Гнездо подшипника', b - 1, b + 2 + bearingSize(m, dims).B,
+        bearingSize(m, dims).R, true)
     ], at(), darkBlue);
     const screw = [axial('Стержень', -0.5, 14, 2.5), op('Головка', 'YOZ', -4, 0, [six(9)])];
     for (const [u, v] of bolts) place('air_screw', 'Винт крепления щита', screw, at(a - 9, u, v), machined);
@@ -151,6 +157,63 @@
     }
   }
 
+
+  // Внутренности показаны конструктивно: пропорции условные, не каталожные.
+  const STATOR = 0.74; // наружный радиус пакета статора, доли радиуса станины
+  function internals(m, dims, at, place) {
+    const { a, b, f, r } = dims, rs = m.d1 / 2;
+    const x1 = a + 0.14 * (b - a), x2 = b - 0.14 * (b - a);
+    const bore = 0.47 * r, rotor = bore - 1, coil = 0.66 * r;
+    const slot = (from, to, half) => pattern(36, t => radial(rect(from, -half, to, half), t));
+    place('air_stator', 'Сердечник статора', [
+      axial('Пакет', x1, x2, STATOR * r),
+      axial('Расточка', x1 - 1, x2 + 1, bore, true),
+      op('Пазы', 'YOZ', x1 - 1, x2 + 1, slot(bore - 1, 0.64 * r, 0.022 * r), true)
+    ], at(), '#8d969e');
+    const e = 0.1 * (b - a);
+    place('air_winding', 'Обмотка статора', [
+      axial('Лобовая часть передняя', x1 - e, x1, coil),
+      axial('Лобовая часть задняя', x2, x2 + e, coil),
+      axial('Расточка', x1 - e - 1, x2 + e + 1, bore + 0.5, true),
+      op('Проводники в пазах', 'YOZ', x1, x2, slot(bore + 0.5, 0.64 * r, 0.018 * r))
+    ], at(), '#c87533');
+
+    const bars = pattern(28, t =>
+      circle(0.06 * rotor, 0.82 * rotor * Math.cos(t), 0.82 * rotor * Math.sin(t)));
+    place('air_rotor', 'Сердечник ротора', [
+      axial('Пакет', x1, x2, rotor),
+      axial('Посадка на вал', x1 - 1, x2 + 1, rs, true),
+      op('Пазы под стержни', 'YOZ', x1 - 1, x2 + 1, bars, true)
+    ], at(), '#6f7b85');
+    const ring = 0.05 * (b - a);
+    place('air_cage', 'Обмотка ротора (беличья клетка)', [
+      axial('Кольцо переднее', x1 - ring, x1, rotor),
+      axial('Кольцо заднее', x2, x2 + ring, rotor),
+      axial('Отверстие колец', x1 - ring - 1, x2 + ring + 1, Math.max(rs + 2, 0.65 * rotor), true),
+      op('Стержни', 'YOZ', x1, x2, bars)
+    ], at(), '#d9dde0');
+
+    // Подшипники (схематично): два кольца и ролики вместо шариков.
+    // Подшипники одинаковые: сборка берёт геометрию детали по имени один раз.
+    const size = bearingSize(m, dims);
+    for (const x of [a - 2 - size.B, b + 2]) bearing(x, size, rs, at, place);
+  }
+
+  function bearingSize(m, dims) {
+    const { a, b, f, r } = dims, rs = m.d1 / 2;
+    return { R: Math.min(2 * rs, 0.6 * r), B: Math.min(0.9 * rs, a - 11, f - b - 5) };
+  }
+
+  function bearing(x, { R, B }, rs, at, place) {
+    const h = R - rs, mid = rs + h / 2, ball = 0.22 * h;
+    const count = Math.max(6, Math.floor(Math.PI * mid / (1.3 * ball)));
+    const ring = (n, out, inner) => [
+      axial(n, 0, B, out), axial('Отверстие', -1, B + 1, inner, true)];
+    place('air_bearing_outer', 'Наружное кольцо подшипника', ring('Кольцо', R, mid + ball), at(x), machined);
+    place('air_bearing_inner', 'Внутреннее кольцо подшипника', ring('Кольцо', mid - ball, rs), at(x), machined);
+    place('air_bearing_balls', 'Тела качения', [op('Тела качения', 'YOZ', 0.2 * B, 0.8 * B,
+      pattern(count, t => circle(ball, mid * Math.cos(t), mid * Math.sin(t))))], at(x), steel);
+  }
 
   function terminal(dims, at, place) {
     const { l, left, right, half, floor, deck } = dims;
