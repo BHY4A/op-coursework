@@ -237,7 +237,7 @@
         return {...item,basis,o,x1,x2,y1,y2,near,far,instance:index+1};
       });
       if (projection) {
-        const step=Math.max(projection.step,Math.sqrt((right-left)*(high-low)/820000), (right-left)/1900, (high-low)/1900);
+        const step=Math.max(projection.step,Math.sqrt((right-left)*(high-low)/6000000), (right-left)/5000, (high-low)/5000);
         w=Math.ceil((right-left)/step)+8;
         h=Math.ceil((high-low)/step)+8;
       }

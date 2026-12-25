@@ -127,7 +127,8 @@
     const cy=across ? (bottom+top)/2 : top-20-k*length(v)/2;
     const x = cx-k*mid(b,axis), y = cy-k*mid(b,v);
     const bounds = [x+k*b[axis],y+k*b[v],x+k*b[axis+3],y+k*b[v+3]];
-    const data = project(part,unit(axis),unit(v),0.25/k);
+    // Сборка строится по сетке: шаг 0,06 мм на листе вместо 0,25.
+    const data = project(part,unit(axis),unit(v),(part.assembly ? 0.06 : 0.25)/k);
     render(sh,data,k,x,y);
     sh.cutViews = [{part:part.id,x,y,u:axis,v,ku:k,kv:k,bounds}];
     const id = 'section_' + (part.target || part.id);
