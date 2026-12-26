@@ -5,6 +5,88 @@
   const geometry = root.MODEL_GEOMETRY, cuts = root.MODEL_CUTS;
   const section = (part, choice, d) => cuts.build(part,choice,d).sheet || null;
   const fmt = n => Number(n.toFixed(3));
+  // Черновик выбора хранится в окне. До подтверждения не перестраиваем
+  // проекции, в том числе при выборе нескольких одинаковых экземпляров.
+  function chooseComponents(dialog,part,selected,apply) {
+    const catalog=cuts.components(part);
+    const chosen=new Set(selected || catalog.rows.map(r=>r.id));
+    const tree=dialog.querySelector('.mv-tree'), search=dialog.querySelector('[type=search]');
+    const confirm=dialog.querySelector('.mv-use');
+    const checks=[], entries=[];
+    function check(container,rows,title) {
+      const label=document.createElement('label'), input=document.createElement('input');
+      input.type='checkbox';
+      input.onchange=()=>{
+        for (const r of rows) input.checked ? chosen.add(r.id) : chosen.delete(r.id);
+        sync();
+      };
+      label.append(input,title);
+      container.append(label);
+      checks.push({input,rows});
+    }
+    function sync() {
+      for (const {input,rows} of checks) {
+        const n=rows.reduce((s,r)=>s+Number(chosen.has(r.id)),0);
+        input.checked=n===rows.length;
+        input.indeterminate=n>0 && n<rows.length;
+      }
+      confirm.disabled=!chosen.size;
+      dialog.querySelector('.mv-total').textContent='Выбрано '+chosen.size+' из '+catalog.rows.length;
+    }
+    tree.replaceChildren();
+    for (const group of catalog.groups) {
+      const wrap=document.createElement('section'), heading=document.createElement('div');
+      heading.className='mv-group';
+      check(heading,group.rows,group.name+' ('+group.rows.length+')');
+      wrap.append(heading);
+      tree.append(wrap);
+      const files=new Map(), lines=[];
+      for (const r of group.rows) {
+        if (!files.has(r.item.file)) files.set(r.item.file,[]);
+        files.get(r.item.file).push(r);
+      }
+      for (const [file,rows] of files) {
+        const line=document.createElement('div'), label=rows[0].name;
+        line.className='mv-item';
+        check(line,rows,label);
+        wrap.append(line);
+        lines.push({line,text:[group.name,label,file].join(' ').toLowerCase()});
+        if (rows.length<2) continue;
+        const several=document.createElement('details'), summary=document.createElement('summary');
+        summary.textContent='Экземпляры ('+rows.length+')';
+        several.append(summary);
+        // Ролики цепи и крепёж разворачиваем по запросу.
+        several.ontoggle=()=>{
+          if (!several.open || several.children.length>1) return;
+          for (const r of rows) {
+            const coords=r.item.pos.map((v,i)=>'XYZ'[i]+' '+fmt(v)).join('  ·  ');
+            check(several,[r],'№ '+r.index+'  ·  '+coords+' мм');
+          }
+          sync();
+        };
+        line.append(several);
+      }
+      entries.push({wrap,lines});
+    }
+    search.value='';
+    search.oninput=()=>{
+      const q=search.value.toLowerCase().trim();
+      for (const {wrap,lines} of entries) {
+        for (const {line,text} of lines) line.hidden=!text.includes(q);
+        wrap.hidden=lines.every(l=>l.line.hidden);
+      }
+    };
+    dialog.querySelector('.mv-none').onclick=()=>{chosen.clear(); sync();};
+    dialog.querySelector('.mv-all').onclick=()=>{for(const r of catalog.rows) chosen.add(r.id); sync();};
+    dialog.querySelector('.mv-cancel').onclick=()=>dialog.close();
+    confirm.onclick=()=>{
+      if (!chosen.size) return;
+      dialog.close();
+      apply(catalog.rows.filter(r=>chosen.has(r.id)).map(r=>r.id));
+    };
+    sync();
+    dialog.showModal();
+  }
   function bind(host, model, stored, apply, options = {}) {
     const assemblies=cuts.assemblies(model);
     if (!model.parts.length && !assemblies.length) { host.textContent = 'Для просмотра включите детали в составе модели.'; return; }
@@ -14,6 +96,25 @@
         <button type="button" class="btn sm mv-expand">На весь экран</button>
       </div>
       <div class="mv-list" aria-label="Разрезы модели"></div>
+      <div class="mv-components" hidden>
+        <label>Что разрезать <select class="mv-scope"></select></label>
+        <button type="button" class="btn sm mv-custom">Выбрать детали</button>
+        <span class="mv-help mv-count"></span>
+      </div>
+      <dialog class="mv-picker" aria-label="Выбор деталей разреза">
+        <div class="mv-pickbar">
+          <strong>Состав разреза</strong>
+          <input type="search" aria-label="Поиск детали" placeholder="Найти деталь" autofocus>
+          <button type="button" class="btn sm mv-all">Выбрать всё</button>
+          <button type="button" class="btn sm mv-none">Снять всё</button>
+        </div>
+        <div class="mv-tree"></div>
+        <div class="mv-pickbar">
+          <span class="mv-total" role="status"></span>
+          <button type="button" class="btn sm mv-cancel">Отмена</button>
+          <button type="button" class="btn sm primary mv-use">Применить выбор</button>
+        </div>
+      </dialog>
       <div class="mv-grid">
         <div class="mv-model">
           <canvas width="720" height="420" aria-label="Объёмный вид модели"></canvas>
@@ -45,6 +146,7 @@
               <rect class="mv-area"/><rect class="mv-kept"/>
               <line class="mv-line"/><path class="mv-arrows"/><circle class="mv-dot" r="3"/>
             </svg>
+            <div class="mv-drag" title="Перетащите разрез по листу" hidden></div>
           </div>
           <div class="mv-help mv-tip"></div>
           <div class="mv-position">
@@ -60,8 +162,13 @@
         <label>Формат листа <select class="mv-format"></select></label>
         <label class="mv-orient-box">Лист <select class="mv-orient"><option value="">Авто</option><option value="land">Горизонтальный</option><option value="port">Вертикальный</option></select></label>
         <label>Расположение разреза <select class="mv-layout"><option value="">Авто</option><option value="right">Справа от проекции</option><option value="left">Слева от проекции</option><option value="below">Под проекцией</option><option value="above">Над проекцией</option></select></label>
-        <label>Поворот разреза <select class="mv-turn"><option value="">Без поворота</option><option value="90">90° против часовой</option><option value="270">90° по часовой</option><option value="180">180°</option></select></label>
-        <label class="mv-quality-box">Детализация <select class="mv-quality"><option value="">Обычная</option><option value="high">Высокая (дольше)</option></select></label>
+        <label>Разрез на листе <select class="mv-turn"><option value="auto">Авто</option><option value="land">Горизонтально</option><option value="port">Вертикально</option><option value="">Без поворота</option><option value="90">На четверть влево</option><option value="270">На четверть вправо</option><option value="180">Перевернуть</option><option value="custom">Свой угол</option></select></label>
+        <label class="mv-angle-box" hidden>Угол, град. <input class="mv-angle" type="number" step="any" value="0" title="Положительный угол — против часовой стрелки"></label>
+        <div class="mv-offset" hidden>
+          <label>Сдвиг вправо, мм <input class="mv-offset-x" type="number" step="any" value="0"></label>
+          <label>Вверх, мм <input class="mv-offset-y" type="number" step="any" value="0"></label>
+          <button type="button" class="btn sm mv-reset-offset">Сбросить сдвиг</button>
+        </div>
         <button class="btn sm mv-del" type="button">Удалить разрез</button>
         <button class="btn sm mv-separate" type="button" hidden></button>
         <button class="btn sm primary mv-build" type="button">Показать результат</button>
@@ -71,9 +178,13 @@
     const el = s => host.querySelector(s);
     const parts=el('.mv-part'), views=el('.mv-view'), axes=el('.mv-axis'), dest=el('.mv-target');
     const paper=el('.mv-paper'), drawing=el('.mv-drawing'), overlay=el('.mv-pointer');
-    const range=el('[type=range]'), number=el('[type=number]'), clip=el('.mv-clip input');
+    const range=el('[type=range]'), number=el('.mv-number input'), clip=el('.mv-clip input');
+    const turn=el('.mv-turn'), angle=el('.mv-angle'), handle=el('.mv-drag');
+    const offsetX=el('.mv-offset-x'), offsetY=el('.mv-offset-y');
     const build=el('.mv-build'), save=el('.mv-save'), del=el('.mv-del'), status=el('.mv-status');
     const scale=el('.mv-scale'), format=el('.mv-format'), tabs=el('.mv-list');
+    const scopeList=el('.mv-scope'), picker=el('.mv-picker');
+    let scope, selectedIds, missingScope=false;
     const separate=el('.mv-separate');
     const before=el('.mv-before'), after=el('.mv-after'), limit=el('.mv-limit');
     for (const [,s] of cuts.scales) scale.add(new Option(s,s));
@@ -96,7 +207,7 @@
     let part, b, d, view, axis, at, result, ref, generation=0, dragging=false;
     let page, crop, detail, zoomed=false;
     let active, list, uid, main, previewList, side=1;
-    let draftFormats, placement, pending=false;
+    let draftFormats, placement, scaleEdited, pending=false;
     function message(text,error=false) {
       separate.hidden=true;
       status.textContent=text;
@@ -127,6 +238,12 @@
       overlay.setAttribute('viewBox',bounds.join(' '));
       paper.style.aspectRatio=w+'/'+h;
       paper.style.maxWidth='min(100%,'+(61*w/h)+'vh)';
+      handle.hidden=!result || !!result.target;
+      if (!handle.hidden) {
+        const [x0,y0,x1,y1]=detail;
+        Object.assign(handle.style, {left:100*(x0-left)/w+'%',top:100*(H-y1-top)/h+'%',
+          width:100*(x1-x0)/w+'%',height:100*(y1-y0)/h+'%'});
+      }
     }
     function zoom(value) {
       zoomed=value;
@@ -171,9 +288,15 @@
     }
     const condition = q => 'XYZ'[q.axis]+(cuts.sideOf(q)>0?' ≤ ':' ≥ ')+fmt(q.at)+' мм';
     const current = () => ({uid,axis,at,side,view:d?Number(views.value):-1,scale:scale.value,format:format.value,
-      layout:el('.mv-layout').value,turn:+el('.mv-turn').value,orient:el('.mv-orient').value,quality:el('.mv-quality').value,
+      ...(selectedIds ? {components:selectedIds} : {}),
+      layout:el('.mv-layout').value,orient:el('.mv-orient').value,
+      turn:turn.value==='custom' ? +angle.value : ['auto','port','land'].includes(turn.value) ? turn.value : +turn.value,
+      ...(dest.value==='album' ? {offsetX:+offsetX.value,offsetY:+offsetY.value} : {}),
       ...(d && dest.value==='here'?{target:d.id,letter:active?.letter}:{})});
     function formats() {
+      // На свободном листе можно показать разрез крупнее основной проекции.
+      // Сохранённый или заданный вручную масштаб при переключении не меняем.
+      if (!scaleEdited) scale.value=dest.value==='album' ? 'max' : '';
       const base=d && dest.value==='here' ? cuts.source(main) : null;
       const auto=base?.fmt || (part.id==='@motor'?'A3':part.assembly?'A1':'A3');
       const available=cuts.formats(base,part);
@@ -192,7 +315,7 @@
     function update(value,typing=false) {
       restore();
       const valid=Number.isFinite(value) && value>=+range.min && value<=+range.max;
-      build.disabled=!valid;
+      build.disabled=!valid || missingScope;
       if (!valid) {
         message('Плоскость должна проходить внутри проекции, от '+range.min+' до '+range.max+' мм.',true);
         return;
@@ -202,7 +325,10 @@
       if (!typing) number.value=at;
       render.plane(clip.checked ? current() : null);
       mark();
-      el('.mv-orient-box').hidden=dest.value!=='album';
+      el('.mv-orient-box').hidden=dest.value!=='album' || format.value==='A4';
+      el('.mv-angle-box').hidden=turn.value!=='custom';
+      el('.mv-offset').hidden=dest.value!=='album';
+      if (missingScope) { message('Часть выбранных деталей отключена. Уточните состав разреза.',true); return; }
       if (dest.value==='album') message('На отдельном листе будут исходная проекция и разрез.');
       else if (list.some(q=>q.uid!==uid && q.target)) message('Формат листа общий для всех разрезов на этом чертеже.');
       else message(active?'Изменяется только выбранный разрез.':'');
@@ -217,10 +343,23 @@
       el('.mv-number span').textContent='XYZ'[axis];
       const center=fmt((+range.min + +range.max)/2);
       let value=saved ?? cuts.initialAt(view,axis);
-      if (saved==null && list.some(q=>q.axis===axis && Math.abs(q.at-value)<0.01)) {
+      if (selectedIds && (value<+range.min || value>+range.max)) value=center;
+      if (saved==null && !selectedIds && list.some(q=>q.axis===axis && Math.abs(q.at-value)<0.01)) {
         const span=+range.max - +range.min;
         value=[-0.18,0.18,-0.32,0.32,-0.08,0.08].map(f=>fmt(center+span*f))
           .find(x=>!list.some(q=>q.axis===axis && Math.abs(q.at-x)<0.01)) ?? center;
+      }
+      if (saved==null && selectedIds) {
+        // Центр общей рамки пары колёс или подшипников может лежать
+        // между ними. Ищем плоскость через ближайшую из выбранных деталей.
+        const spans=scope.items.map(item=>{
+          const limits=root.KOMPAS.asmBox({parts:[scope.byFile.get(item.file)],asm:{items:[item]}});
+          return [Math.max(+range.min,limits[axis]),Math.min(+range.max,limits[axis+3])];
+        }).filter(([lo,hi])=>lo<hi);
+        if (spans.length && !spans.some(([lo,hi])=>lo<value && value<hi)) {
+          value=spans.map(([lo,hi])=>fmt((hi+lo)/2))
+            .sort((a,b)=>Math.abs(a-value)-Math.abs(b-value))[0];
+        }
       }
       update(value);
     }
@@ -242,13 +381,75 @@
         view=d.sh.cutViews[+views.value];
         axes.add(new Option('Вертикальная · '+'XYZ'[view.u],view.u));
         axes.add(new Option('Горизонтальная · '+'XYZ'[view.v],view.v));
-        if (!choice) choice=cuts.initialPosition(d,view,list,part.kind==='bevel' && view.u===0?view.v:view.u,side);
+        if (!choice && !selectedIds) choice=cuts.initialPosition(d,view,list,part.kind==='bevel' && view.u===0?view.v:view.u,side);
       } else {
         ['X','Y','Z'].forEach((a,i)=>axes.add(new Option('Поперёк '+a,i)));
       }
       if (choice && Array.from(axes.options).some(o=>+o.value===choice.axis)) axes.value=choice.axis;
       changeAxis(choice?.axis===+axes.value ? choice.at : undefined);
     }
+    function setScope(ids) {
+      scope=cuts.selected(part,{components:ids});
+      missingScope=!scope;
+      if (missingScope) scope=part;
+      selectedIds=scope===part ? null : ids;
+      b=cuts.box(scope);
+      const editable=['@drive','@assembly'].includes(part.id);
+      el('.mv-components').hidden=!editable;
+      if (editable) {
+        const {groups}=cuts.components(part);
+        scopeList.replaceChildren(new Option(part.id==='@drive'?'Весь привод':'Весь редуктор',''));
+        for (const g of groups) scopeList.add(new Option(g.name,g.key));
+        if (missingScope) {
+          const unavailable=new Option('Уточните состав','missing');
+          unavailable.disabled=true;
+          scopeList.add(unavailable);
+          scopeList.value='missing';
+        }
+        if (selectedIds) {
+          const set=new Set(ids);
+          const preset=groups.find(g=>g.rows.length===set.size && g.rows.every(r=>set.has(r.id)));
+          if (!preset) scopeList.add(new Option(scope.name,'custom'));
+          scopeList.value=preset?.key || 'custom';
+        }
+        el('.mv-count').textContent='В составе '+scope.items.length+' из '+part.items.length;
+      }
+      el('.mv-motor').hidden=!(part.id==='@motor' || editable && scopeList.value==='motor');
+      if (part.id==='@motor') return render.drive(scope);
+      if (part.id.startsWith('@drive')) return render.drive(null,scope);
+      render.select(part.assembly ? null:part,part.assembly ? scope:null);
+      return true;
+    }
+    // У отдельного двигателя ось вала X, в составе привода она может
+    // идти вдоль −X или −Z. Точную координату берём по центру ротора.
+    function motorPlane(transverse) {
+      const rotor=scope.items.find(i=>i.file==='drive_air_rotor.m3d');
+      const along=Math.abs(rotor.axes[0])>0.5 ? 0 : 2;
+      const axis=transverse ? along : 2-along;
+      const limits=geometry.box(scope.byFile.get(rotor.file));
+      return {axis,at:fmt(rotor.pos[axis]+rotor.axes[axis]*(limits[0]+limits[3])/2)};
+    }
+    function changeScope(ids) {
+      restore();
+      zoom(false);
+      if (!setScope(ids)) { message('Проверьте состав модели привода.',true); return; }
+      clip.checked=true;
+      // На отдельном листе исходный вид тоже строится только по выбранным
+      // деталям. К исходному сборочному чертежу можно вернуться через проекции.
+      placement=dest.value='album';
+      if (main) {
+        const independent=Array.from(views.options).find(o=>o.value==='-1');
+        if (independent) independent.textContent=selectedIds ? 'Выбранные детали' : 'Другая плоскость';
+      }
+      views.value=-1;
+      if (!selectedIds && main) views.selectedIndex=0;
+      switchView(scopeList.value==='motor' ? motorPlane(false) : undefined);
+    }
+    scopeList.onchange=()=>{
+      const preset=cuts.components(part).groups.find(g=>g.key===scopeList.value);
+      changeScope(preset?.rows.map(r=>r.id));
+    };
+    el('.mv-custom').onclick=()=>chooseComponents(picker,part,selectedIds,changeScope);
     function select(id,preferred) {
       if (id) parts.value=id;
       restore();
@@ -256,20 +457,11 @@
       part=assemblies.find(p=>p.id===parts.value) || model.parts.find(p=>p.id===parts.value);
       if (!part) return;
       const motor=part.id==='@motor';
-      el('.mv-motor').hidden=!motor;
-      if ((motor || part.id==='@drive') && !render.drive(motor ? part : null)) {
-        parts.value='@assembly';
-        render.select(null);
-        message('Сборка привода не полностью доступна. Проверьте состав модели.',true);
-        el('.mv-edit').hidden=el('.mv-controls').hidden=el('.mv-clip').hidden=true;
-        return;
-      }
-      if (!motor && part.id!=='@drive') render.select(part.assembly ? null:part);
+      el('.mv-components').hidden=true;
       const ready=part.assembly || !!geometry.operations(part);
       el('.mv-grid').classList.toggle('mv-alone',!ready);
       tabs.hidden=el('.mv-edit').hidden=el('.mv-controls').hidden=el('.mv-clip').hidden=!ready;
       if (!ready) { message('Геометрия детали недоступна.'); return; }
-      b=cuts.box(part);
       main=targetFor(part);
       list=cuts.entries(stored[part.id]);
       for (const q of list) {
@@ -282,6 +474,11 @@
     function edit(choice) {
       restore();
       zoom(false);
+      if (!setScope(choice?.components)) {
+        message('Сборка привода не полностью доступна. Проверьте состав модели.',true);
+        el('.mv-edit').hidden=el('.mv-controls').hidden=el('.mv-clip').hidden=true;
+        return;
+      }
       active=choice;
       side=cuts.sideOf(choice);
       uid=choice?.uid ?? Math.max(0,...list.map(q=>q.uid))+1;
@@ -295,17 +492,21 @@
         btn.type='button';
         btn.setAttribute('aria-pressed',String((q?.uid || null)===(choice?.uid || null)));
         const label=q?.letter ? q.letter+'–'+q.letter : '№ '+q?.uid;
-        btn.textContent=q ? label+' · '+condition(q)+(q.target?'':' · отдельно') : '+ Новый разрез';
+        const object=q?.components ? (cuts.selected(part,q)?.name || 'Уточните состав')+' · ' : '';
+        btn.textContent=q ? label+' · '+object+condition(q)+(q.target?'':' · отдельно') : '+ Новый разрез';
         btn.onclick=()=>{clip.checked=true;edit(q);};
         tabs.append(btn);
       }
       del.hidden=!choice;
+      scaleEdited=!!choice;
       scale.value=choice?.scale || '';
       el('.mv-layout').value=choice?.layout || '';
-      el('.mv-turn').value=choice?.turn || '';
+      angle.value=Number.isFinite(choice?.turn) ? choice.turn : 0;
+      turn.value=choice ? (choice.turn || '') : 'auto';
+      if (turn.selectedIndex<0) turn.value='custom';
+      offsetX.value=choice?.offsetX || 0;
+      offsetY.value=choice?.offsetY || 0;
       el('.mv-orient').value=choice?.orient || '';
-      el('.mv-quality').value=choice?.quality || '';
-      el('.mv-quality-box').hidden=!part.assembly;
       dest.options[0].disabled=!d;
       placement=d && (!choice || choice.target) ? 'here':'album';
       dest.value=placement;
@@ -320,9 +521,9 @@
         d.sh.cutViews.forEach((v,i)=>{
           if (v.part===part.id) views.add(new Option((v.label || (i===0?'Главная':'Вид '+(i+1)))+' · '+'XYZ'[v.u]+'XYZ'[v.v],i));
         });
-        views.add(new Option('Другая плоскость',-1));
+        views.add(new Option(selectedIds ? 'Выбранные детали' : 'Другая плоскость',-1));
         if (choice && cuts.viewOf(part,choice,d)) views.value=choice.view || 0;
-        else if (choice && !choice.target) { views.value=-1; d=null; dest.options[0].disabled=true; }
+        else if (choice && !choice.target) { views.value=-1; d=null; dest.options[0].disabled=!selectedIds; }
         if (d) display(d);
       }
       views.parentElement.hidden=views.length<2;
@@ -352,12 +553,58 @@
     paper.onpointerdown=e=>{if(e.button===0 && !result) point(e);};
     paper.onpointermove=e=>{if(dragging && paper.hasPointerCapture(e.pointerId)) point(e);};
     paper.onlostpointercapture=()=>{dragging=false;};
+    // Угол и положение меняют только вид на листе. При переносе двигаем
+    // рамку, а на отпускании проверяем границы и сохраняем сдвиг в мм.
+    function moveSection(dx,dy) {
+      offsetX.value=dx; offsetY.value=dy;
+      if (!result || result.target) { refresh(()=>update(at)); return; }
+      const choice={...result,offsetX:dx,offsetY:dy};
+      const moved=cuts.build(part,choice,null,cuts.source(page));
+      if (!moved.sheet) {
+        offsetX.value=result.offsetX || 0;
+        offsetY.value=result.offsetY || 0;
+        message(moved.error+' Сохранено предыдущее положение.',true);
+        return;
+      }
+      previewList=previewList.map(q=>q.uid===uid ? choice : q);
+      result=choice;
+      detail=moved.rect;
+      display(moved.sheet);
+      message('Чтобы разрез попал в KOMPAS Build, нажмите «'+save.textContent+'».');
+    }
+    offsetX.onchange=offsetY.onchange=()=>moveSection(+offsetX.value,+offsetY.value);
+    el('.mv-reset-offset').onclick=()=>moveSection(0,0);
+    let start;
+    handle.onpointerdown=e=>{
+      if (e.button!==0 || start) return;
+      start={x:e.clientX,y:e.clientY,id:e.pointerId};
+      handle.setPointerCapture(e.pointerId);
+      handle.classList.add('mv-moving');
+    };
+    handle.onpointermove=e=>{
+      if (start?.id!==e.pointerId) return;
+      handle.style.transform='translate('+(e.clientX-start.x)+'px,'+(e.clientY-start.y)+'px)';
+    };
+    handle.onpointerup=e=>{
+      if (start?.id!==e.pointerId || !result) return;
+      const {width,height}=paper.getBoundingClientRect();
+      const dx=(e.clientX-start.x)*crop.w/width, dy=(start.y-e.clientY)*crop.h/height;
+      if (dx || dy) moveSection(fmt(+offsetX.value+dx),fmt(+offsetY.value+dy));
+    };
+    handle.onlostpointercapture=()=>{
+      start=null;
+      handle.style.transform='';
+      handle.classList.remove('mv-moving');
+    };
     for (const button of host.querySelectorAll('.mv-motor button')) button.onclick=()=>{
-      const rotor=part.byFile.get('drive_air_rotor.m3d');
-      const bounds=geometry.box(rotor);
       clip.checked=true;
       side=1;
-      projection({axis:+button.dataset.axis,at:+button.dataset.axis===0 ? fmt((bounds[0]+bounds[3])/2) : 0});
+      const next=motorPlane(+button.dataset.axis===0);
+      if (d) {
+        const i=d.sh.cutViews.findIndex(v=>v.part===part.id && [v.u,v.v].includes(next.axis));
+        views.value=i;
+        switchView(next);
+      } else projection(next);
     };
     parts.onchange=()=>select();
     function refresh(change) {
@@ -365,18 +612,19 @@
       change();
       if (rebuild && !build.disabled) build.click();
     }
-    views.onchange=()=>refresh(()=>{
+    function switchView(position) {
       restore();
       const others=list.filter(q=>q.uid!==uid && q.target);
       d=+views.value<0 ? null:cuts.source(main);
       if (d && others.length) d=cuts.compose(part,others,d).sheet || d;
-      dest.options[0].disabled=!d;
+      dest.options[0].disabled=!d && !(selectedIds && main);
       dest.value=d?placement:'album';
       if (d) display(d);
       formats();
       clip.checked=true;
-      projection();
-    });
+      projection(position);
+    }
+    views.onchange=()=>refresh(()=>switchView());
     axes.onchange=()=>refresh(()=>{clip.checked=true; changeAxis();});
     function keep(dir) {
       side=dir===screenDirection(1)?1:-1;
@@ -385,7 +633,18 @@
     }
     before.onclick=()=>keep(-1);
     after.onclick=()=>keep(1);
-    dest.onchange=()=>refresh(()=>{placement=dest.value;formats();update(at);});
+    dest.onchange=()=>refresh(()=>{
+      placement=dest.value;
+      if (selectedIds && main && (placement==='here')!==!!d) {
+        // Если ось есть на чертеже сборки, сохраняем и линию, и сторону.
+        const original=cuts.source(main);
+        const i=original.sh.cutViews.findIndex(v=>v.part===part.id && [v.u,v.v].includes(axis));
+        if (placement==='album') views.value=-1;
+        else if (i>=0) views.value=i;
+        else views.selectedIndex=0;
+        switchView({axis,at});
+      } else { formats(); update(at); }
+    });
     separate.onclick=()=>{
       draftFormats.album=format.value;
       dest.value='album';
@@ -437,6 +696,7 @@
           display(q.sheet);
           paper.classList.add('mv-ready');
           el('.mv-tip').textContent='Разрез '+q.letter+'–'+q.letter+' · масштаб '+q.scale+' · '+root.DRWCORE.fmtName(q.sheet.fmt)+' · '+(choice.target?'исходный чертёж':'новый лист');
+          if (!choice.target) el('.mv-tip').textContent+='. Перетащите разрез по листу или укажите сдвиг в миллиметрах.';
           build.textContent='Изменить линию';
           save.textContent=active?'Сохранить изменения':choice.target?'Сохранить на чертеже':'Добавить в альбом';
           const warning=q.sheet.sectionWarning;
@@ -450,9 +710,9 @@
         finally {pending=false;build.disabled=false;}
       },0));
     };
-    scale.onchange=()=>refresh(()=>update(at));
+    scale.onchange=()=>{scaleEdited=true;refresh(()=>update(at));};
     // Ориентация листа нужна только отдельному листу: исходный чертёж не меняется.
-    for (const name of ['layout','turn','orient','quality']) el('.mv-'+name).onchange=()=>refresh(()=>{
+    for (const name of ['layout','turn','angle','orient']) el('.mv-'+name).onchange=()=>refresh(()=>{
       if (d) update(at);
       else changeAxis(at);
     });
@@ -467,7 +727,7 @@
     del.onclick=()=>{if(active) apply(part,list.filter(q=>q.uid!==uid),null);};
     const events=new AbortController();
     document.addEventListener('keydown',e=>{
-      if (e.key==='Escape' && host.classList.contains('mv-large')) el('.mv-expand').click();
+      if (e.key==='Escape' && !picker.open && host.classList.contains('mv-large')) el('.mv-expand').click();
     },{signal:events.signal});
     const cleanup=new MutationObserver(()=>{
       if (!host.isConnected) {

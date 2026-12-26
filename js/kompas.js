@@ -486,7 +486,9 @@
   }
   function sheetData(d) {
     if (d.sh.finalize) d.sh.finalize();
-    const r2 = x => Math.round(x * 100) / 100;
+    // У разрезов не округляем соседние кромки до одной сотой миллиметра.
+    const hasSections = !!d.sections?.length, precision = hasSections ? 1e6 : 100;
+    const r2 = x => Math.round(x * precision) / precision;
     const P = [];
     // В КОМПАС уходит лист без разрывов осевых и штриховки под надписями: фон под текстом очищает сам КОМПАС.
     const src = d.sh._pre || d.sh.p;
@@ -529,7 +531,7 @@
       const e = enc(q); if (e) P.push(e);
     }
     const SPEC = { reduktor_sb: 'spec_reduktor.spw', obshiy_vid: 'spec_privod.spw', rama_sb: 'spec_rama.spw', zazhim_sb: 'spec_zazhim.spw', val_baraban_sb: 'spec_val_baraban.spw' };
-    return { file: d.file, spec: SPEC[d.id] || '', fmt: d.fmt, land: !!d.landscape, code: d.code, name: d.name, material: d.material || '', mass: d.mass || '', scale: d.scale || '', p: P, dims: [...DG.values()].filter(m => m.p.length) };
+    return { file: d.file, spec: SPEC[d.id] || '', fmt: d.fmt, land: !!d.landscape, code: d.code, name: d.name, material: d.material || '', mass: d.mass || '', scale: d.scale || '', p: P, dims: [...DG.values()].filter(m => m.p.length), ...(hasSections ? {hasSections} : {}) };
   }
   /* спецификации для предпросмотра: листы А4 по ГОСТ 2.106 (форматы документов — как у построенных листов) */
   function specSheets(R, P, T) {
@@ -813,6 +815,9 @@
     exported.task=P.task;
     const M=model3d(R,P,T,specs(R,P,T)[0]);
     const enabled=new Set(exported.parts.map(p=>p.file));
+    // В экспортной сборке шпонки добавляются после поворота осей. Для
+    // проекций редуктора повторяем их построение в исходных координатах.
+    if (!offSet(T).has('g:fasteners')) reducerKeys(M,P.task);
     const parts=M.parts.filter(p=>enabled.has(p.file));
     const asm={items:exported.asm.off ? [] : M.asm.items.filter(it=>enabled.has(it.file))};
     const model={task:P.task,parts,asm,exported};
@@ -830,13 +835,23 @@
     }));
     if (sectionSheets.length) M.sectionSheets = sectionSheets;
     // Сборки, которых нет в 20_assembly: двигатель и отдельные узлы.
-    const wanted=new Set(sh.map(d=>d.native3d?.source).filter(s=>s?.startsWith('razrez_')));
+    const wanted=new Map(sh.map(d=>d.native3d).filter(n=>n?.source.startsWith('razrez_')).map(n=>[n.source,n]));
     if (wanted.size) {
-      const model=sectionModel(R,P,T);
-      M.sectionAssemblies=root.MODEL_CUTS.assemblies(model)
-        .filter(p=>wanted.has('razrez_'+p.target+'.a3d'))
-        .map(p=>({ file:'razrez_'+p.target+'.a3d', code:p.code || p.target, name:p.name, items:p.items,
-          bbox:asmBox({parts:[...p.byFile.values()],asm:{items:p.items}}) }));
+      const cuts=root.MODEL_CUTS, assemblies=cuts.assemblies(sectionModel(R,P,T));
+      M.sectionAssemblies=Array.from(wanted,([file,n])=>{
+        const p=cuts.selected(assemblies.find(a=>a.id===n.part),n);
+        // Координаты узла остаются как на исходной проекции. Для деталей,
+        // чьи локальные операции повёрнуты в yUp, новая ось Y совпадает
+        // с прежней осью Z. Шпонки уже построены в локальных осях вала.
+        const items=P.task===1 || !p.id.startsWith('@assembly') ? p.items : p.items.map(it=>{
+          if (p.byFile.get(it.file).kind!=='ops' || it.file.startsWith('key_')) return it;
+          const [a,b,c,x,y,z]=it.axes;
+          return {...it,axes:[a,b,c,b*z-c*y,c*x-a*z,a*y-b*x]};
+        });
+        // Поворот локальных координат не меняет габарит фрагмента.
+        // Повторное округление после смены знака сдвигает его на 0,1 мм.
+        return {file,code:p.code || p.target,name:p.name,items,bbox:p.bounds};
+      });
     }
     const sp = specs(R, P, T, { formats: SH.formats }).filter(s => !off.has('c:' + s.file));
     const check = chk ? { clashes: chk.clashes, drawingMismatch: chk.drawingMismatch, lines: (chk.lines || []).map(l => (l.ok ? 'OK ' : '!! ') + l.msg), error: chk.error } : null;

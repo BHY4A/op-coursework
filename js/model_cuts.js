@@ -3,12 +3,76 @@
 (function (root) {
   'use strict';
   const C = root.DRWCORE;
-  const { operations } = root.MODEL_GEOMETRY;
+  const { drawingOperations:operations } = root.MODEL_GEOMETRY;
   const box = p => p.assembly ? p.bounds : root.MODEL_GEOMETRY.box(p);
   // side задаёт сторону наблюдателя. У старых разрезов это всегда +axis.
   const sideOf = q => q?.side === -1 ? -1 : 1;
   const direction = (view,q) => -sideOf(q)*Math.sign(q.axis===view.u ? view.ku : view.kv);
   const models = new WeakMap(), projections = new WeakMap();
+  // В одной сборке один файл может встречаться сотни раз (например, ролики
+  // цепи). Номер считаем внутри файла, чтобы отключение других деталей не
+  // сместило выбор. Группы и индивидуальный выбор используют одни вхождения.
+  const catalogs=new WeakMap(), subsets=new WeakMap();
+  function components(part) {
+    if (catalogs.has(part)) return catalogs.get(part);
+    const drive=part.id==='@drive';
+    const titles=drive ? {
+      reducer:'Редуктор', motor:'Электродвигатель АИР', coupling:'Муфта',
+      frame:'Рама с крепежом двигателя', output:'Выходной узел'
+    } : {
+      shafts:'Валы', wheels:'Колёса и звёздочки', bearings:'Подшипники',
+      keys:'Шпонки и распорные детали', housing:'Корпус и крышки', fasteners:'Крепёж и арматура'
+    };
+    const counts=new Map();
+    const rows=part.items.map(item=>{
+      const file=item.file, p=part.byFile.get(file);
+      const index=(counts.get(file)||0)+1;
+      counts.set(file,index);
+      let group;
+      if (drive) {
+        if (/^drive_air_(?!mount_)/.test(file)) group='motor';
+        else if (/^drive_(muvp_|key_(input|motor))/.test(file)) group='coupling';
+        else if (/^drive_(frame_|air_mount_)/.test(file)) group='frame';
+        else if (/^(drive_out_|zvezdochka_vedomaya\.|val_(zazhima|barabana)\.)/.test(file)) group='output';
+        else group='reducer';
+      } else {
+        if (p.kind==='shaft') group='shafts';
+        else if (['bevel','wheel','sprocket','wormwheel'].includes(p.kind)) group='wheels';
+        else if (p.kind==='bearing') group='bearings';
+        else if (/^(vtulka_|input(Washer|Nut)|key_)/.test(file)) group='keys';
+        else if (p.kind==='cover' || /^(korpus|kryshka_|inputSeal)/.test(file)) group='housing';
+        else group='fasteners';
+      }
+      return {id:file.replace(/\.m3d$/,'')+'#'+index,name:p.name,group,index,item};
+    });
+    const groups=Object.entries(titles).map(([key,name])=>({key,name,rows:rows.filter(r=>r.group===key)}))
+      .filter(g=>g.rows.length);
+    const catalog={rows,groups};
+    catalogs.set(part,catalog);
+    return catalog;
+  }
+  function selected(part,choice) {
+    const ids=choice?.components;
+    if (ids==null) return part;
+    if (!Array.isArray(ids) || !ids.length || !['@drive','@assembly'].includes(part.id)) return null;
+    const parent=part.parent || part;
+    const catalog=components(parent), wanted=new Set(ids);
+    const rows=catalog.rows.filter(r=>wanted.has(r.id));
+    if (rows.length!==wanted.size) return null;
+    if (rows.length===catalog.rows.length) return parent;
+    if (!subsets.has(parent)) subsets.set(parent,new Map());
+    const cache=subsets.get(parent), key=rows.map(r=>r.id).join('/');
+    if (cache.has(key)) return cache.get(key);
+    const items=rows.map(r=>r.item);
+    const bounds=root.KOMPAS.asmBox({parts:[...parent.byFile.values()],asm:{items}});
+    if (!bounds) return null;
+    const group=catalog.groups.find(g=>g.rows.length===items.length && g.rows.every(r=>wanted.has(r.id)));
+    const label=group?.name || (rows.length===1 ? rows[0].name : 'Выбранные детали ('+items.length+')');
+    const result={...parent,parent,items,bounds,name:label,componentKey:key};
+    if (cache.size>=12) cache.delete(cache.keys().next().value);
+    cache.set(key,result);
+    return result;
+  }
   function assemblies(model) {
     if (models.has(model)) return models.get(model);
     const result=[];
@@ -36,31 +100,26 @@
     }
     // Отдельные узлы: тот же набор деталей, отобранный по именам файлов.
     // У них нет своего чертежа, поэтому разрез идёт на отдельный лист.
-    const name = i => i.file.replace('.m3d','');
-    const driveGroups = [
-      ['coupling','muft','Муфта',/^drive_(muvp_|key_(input|motor))/],
-      ['frame','rama','Рама с крепежом двигателя',/^drive_(frame_|air_mount_)/],
-      ['output','vyhod','Выходной узел',/^(drive_out_|zvezdochka_vedomaya|val_(zazhima|barabana))/]
-    ];
-    const rest = i => !/^drive_air_/.test(i.file) && !driveGroups.some(g=>g[3].test(name(i)));
-    const shafts = i => /^(val_|koleso|podsh|vtulka|input(Washer|Nut)|key_|zvezdochka)/.test(i.file);
-    function node(base,key,file,title,filter) {
+    function node(base,key,file,title,keys) {
       const whole=result.find(p=>p.id===base);
       if (!whole) return;
+      const items=components(whole).rows.filter(r=>keys.includes(r.group)).map(r=>r.item);
       add(base+'_'+key, whole.target+'_'+file, title,
-        {items:whole.items.filter(filter)}, [...whole.byFile.values()]);
+        {items}, [...whole.byFile.values()]);
       const made=result.find(p=>p.id===base+'_'+key);
       if (made) Object.assign(made,{node:true,code:whole.code});
     }
-    node('@drive','reducer','reduktor','Привод: только редуктор',rest);
-    for (const [key,file,title,re] of driveGroups) node('@drive',key,file,'Привод: только '+title.toLowerCase(),i=>re.test(name(i)));
-    node('@assembly','shafts','valy','Редуктор: только валы, колёса и подшипники',shafts);
-    node('@assembly','housing','korpus','Редуктор: только корпус, крышки и крепёж',i=>!shafts(i));
+    node('@drive','reducer','reduktor','Привод: только редуктор',['reducer']);
+    node('@drive','coupling','muft','Привод: только муфта',['coupling']);
+    node('@drive','frame','rama','Привод: только рама с крепежом двигателя',['frame']);
+    node('@drive','output','vyhod','Привод: только выходной узел',['output']);
+    node('@assembly','shafts','valy','Редуктор: только валы, колёса и подшипники',['shafts','wheels','bearings','keys']);
+    node('@assembly','housing','korpus','Редуктор: только корпус, крышки и крепёж',['housing','fasteners']);
     models.set(model,result);
     return result;
   }
 
-  function assemblyProjection(part,U,V,step,choice,high) {
+  function assemblyProjection(part,U,V,choice) {
     const items=[];
     for (const {file,pos,axes} of part.items) {
       const p=part.byFile.get(file), ops=p && operations(p), bounds=p && box(p);
@@ -70,31 +129,44 @@
       const longitudinal=choice && Math.abs(axes[choice.axis])<1e-6;
       const whole=['nut','washer'].includes(p.kind) || (longitudinal &&
         (p.id==='drive_air_shaft' || ['shaft','bolt','pin'].includes(p.kind) || /^key_|^drive_.*_key/.test(p.id)));
-      const item={pos,axes,ops,box:bounds,whole,rgb:[0,0,0]};
-      if (choice && p.kind==='bearing' && !p.geom.roller) {
-        items.push({...item,ops:ops.slice(0,4)});
-        const balls=ops.slice(4);
-        for (let j=0;j<balls[0].loops.length;j++) {
-          const [y,z]=balls[0].loops[j].c, r=balls.at(-1).b;
-          items.push({...item,whole:true,box:[-r,y-r,z-r,r,y+r,z+r],
-            ops:balls.map(o=>({...o,loops:[o.loops[j]]}))});
-        }
-      } else items.push(item);
+      const item={pos,axes,ops,box:bounds,whole:whole && part.items.length>1};
+      if (p.kind==='bearing' && !p.geom.roller) bearing(items,item);
+      else items.push(item);
     }
-    return root.M3D.assemblyView(root.MODEL_RENDER.project(items,U,V,step,choice,high));
+    // У выбранного набора из одних продольных валов или крепежа нет
+    // окружающего корпуса, по которому можно было бы показать сечение.
+    if (part.parent && items.every(i=>i.whole)) for (const i of items) i.whole=false;
+    return root.SECTION_VECTOR.project(items,U,V,choice);
   }
 
-  function project(part,U,V,step,choice,high) {
+  function bearing(items,item) {
+    const {ops}=item, r=ops.at(-1).b;
+    items.push({...item,ops:ops.slice(0,4)});
+    // В объёмной модели шарик набран из слоёв. Его очерк в любом
+    // ортогональном виде — одна окружность, а не срезы этих слоёв.
+    for (const {c:[y,z]} of ops[4].loops) {
+      items.push({...item,ops:[],whole:true,box:[-r,y-r,z-r,r,y+r,z+r],ball:[0,y,z,r]});
+    }
+  }
+
+  function singleProjection(part,U,V,choice) {
+    const item={pos:[0,0,0],axes:[1,0,0,0,1,0],ops:operations(part),box:box(part)};
+    const items=[];
+    if (part.kind==='bearing' && !part.geom.roller) bearing(items,item);
+    else items.push(item);
+    return root.SECTION_VECTOR.project(items,U,V,choice);
+  }
+
+  function project(part,U,V,choice) {
     // При изменении только масштаба или соседнего разреза уже построенный
     // контур используется повторно. Размер кэша ограничен на каждую модель.
-    const key=[...U,...V,step,choice?.axis,choice?.at,sideOf(choice),high].join('/');
+    const key=[...U,...V,choice?.axis,choice?.at,sideOf(choice)].join('/');
     if (!projections.has(part)) projections.set(part,new Map());
     const cache=projections.get(part);
     if (!cache.has(key)) {
-      const data=part.assembly ? assemblyProjection(part,U,V,step,choice,high)
+      const data=part.assembly ? assemblyProjection(part,U,V,choice)
         : (choice && root.BEVEL_SECTION?.project(part,U,V,choice)) ||
-          // rayView измеряет глубину вдоль U × V, не вдоль положительной оси детали.
-          root.M3D.rayView(operations(part),U,V,step,{cutAt:choice && sideOf(choice)*choice.at,max:2500000,smooth:true});
+          singleProjection(part,U,V,choice);
       if (cache.size>=16) cache.delete(cache.keys().next().value);
       cache.set(key,data);
     }
@@ -144,18 +216,28 @@
   }
 
   // У самостоятельного листа проекцию строим по тем же операциям, что и срез.
-  const turnOf = q => [90,180,270].includes(+q?.turn) ? +q.turn : 0;
+  // В старых записях отсутствие поворота означает исходную ориентацию.
+  // Быстрый выбор задаёт направление длинной стороны, а не угол плоскости.
+  const turnOf = q => ['auto','land','port'].includes(q?.turn) ? q.turn
+    : Number.isFinite(+q?.turn) ? (+q.turn%360+360)%360 : 0;
+  function turns(q,w,h) {
+    const turn=turnOf(q);
+    if (turn==='auto') return [0,90];
+    if (turn==='land') return [w>=h ? 0 : 90];
+    if (turn==='port') return [h>=w ? 0 : 90];
+    return [turn];
+  }
+  const trig = turn => [Math.cos(turn*C.D2R),Math.sin(turn*C.D2R)].map(v=>Math.abs(v)<1e-12 ? 0:v);
   const layoutOf = q => ['right','left','below','above'].includes(q?.layout) ? q.layout : '';
-  const pageKey = q => [layoutOf(q),turnOf(q),q?.orient||'',q?.quality||''].join('/');
-  // Сетка сборки вдвое гуще только по запросу: расчёт заметно дольше.
-  const assemblyStep = q => q?.quality==='high' ? 0.03 : 0.06;
+  const pageKey = q => [layoutOf(q),turnOf(q),q?.orient||''].join('/');
 
   function reference(part, axis, format, opts) {
+    part=selected(part,opts);
+    if (!part) throw new Error('В выбранном составе есть недоступные детали.');
     const b = box(part), v = (axis+2)%3, u = (axis+1)%3;
     const length = i => b[i+3]-b[i];
     const fmt = format || (part.id==='@motor'?'A3':part.assembly?'A1':'A3');
-    const turned = turnOf(opts)%180 !== 0;
-    const cw = length(turned?v:u), ch = length(turned?u:v);
+    const angles=turns(opts,length(u),length(v));
     const wanted = layoutOf(opts);
     // Рядом или друг над другом. Рамка, штамп, буквы и стрелки занимают
     // постоянное место в миллиметрах, независимо от масштаба модели.
@@ -167,36 +249,69 @@
       const left=sh.frame.x1+8, bottom=sh.stamp.y2+8;
       const right=(sh.landscape?sh.frame.x2:rev.x1)-8, top=(sh.landscape?rev.y1:sh.frame.y2)-8;
       const w=right-left, h=top-bottom;
-      const row=Math.min((w-38)/(length(axis)+cw),(h-44)/Math.max(length(v),ch));
-      const stack=Math.min((w-30)/length(axis),(w-12)/cw,(h-74)/(length(v)+ch));
-      for (const [mode,fit] of [['row',row],['stack',stack]]) {
-        if (wanted && (mode==='row') !== (wanted==='left' || wanted==='right')) continue;
-        const [k,scale] = scales.find(([s]) => s<=fit) || scales.at(-1);
-        if (!best || k>best.k) best={sh,mode,k,scale,left,right,bottom,top};
+      for (const turn of angles) {
+        const [c,s]=trig(turn).map(Math.abs);
+        const cw=length(u)*c+length(v)*s, ch=length(u)*s+length(v)*c;
+        const row=Math.min((w-38)/(length(axis)+cw),(h-44)/Math.max(length(v),ch));
+        const stack=Math.min((w-30)/length(axis),(w-12)/cw,(h-74)/(length(v)+ch));
+        for (const [mode,fit] of [['row',row],['stack',stack]]) {
+          if (wanted && (mode==='row') !== (wanted==='left' || wanted==='right')) continue;
+          const [k,scale] = scales.find(([s]) => s<=fit) || scales.at(-1);
+          if (!best || k>best.k || (angles.length>1 && k===best.k && sh.landscape===best.sh.landscape && fit>best.fit))
+            best={sh,mode,k,scale,left,right,bottom,top,fit,cw,ch};
+        }
       }
     }
     const {sh,mode,k,scale,left,right,bottom,top} = best;
     const place = wanted || (mode==='row' ? 'left' : 'below');
     const half = i => k*length(i)/2;
-    const cx = place==='left' ? right-14-half(axis) : place==='right' ? left+14+half(axis) : (left+right)/2;
-    const cy = place==='below' ? top-20-half(v) : place==='above' ? bottom+20+half(v) : (bottom+top)/2;
+    // Остаток поля после выбора стандартного масштаба делим между полями
+    // и промежутком, иначе оба вида прижимались к одной стороне листа.
+    const padX=Math.max(14,(right-left-k*(length(axis)+best.cw))/4);
+    const padY=Math.max(20,(top-bottom-k*(length(v)+best.ch))/4);
+    const cx = place==='left' ? right-padX-half(axis) : place==='right' ? left+padX+half(axis) : (left+right)/2;
+    const cy = place==='below' ? top-padY-half(v) : place==='above' ? bottom+padY+half(v) : (bottom+top)/2;
     const x = cx-k*mid(b,axis), y = cy-k*mid(b,v);
     const bounds = [x+k*b[axis],y+k*b[v],x+k*b[axis+3],y+k*b[v+3]];
-    // Шаг сетки на листе: 0,05 мм для детали, 0,06 или 0,03 мм для сборки.
-    const data = project(part,unit(axis),unit(v),(part.assembly ? assemblyStep(opts) : 0.05)/k,undefined,opts?.quality==='high');
+    const data = project(part,unit(axis),unit(v));
     render(sh,data,k,x,y);
     sh.cutViews = [{part:part.id,x,y,u:axis,v,ku:k,kv:k,bounds,place}];
     const id = 'section_' + (part.target || part.id);
-    return { sh, pageKey:pageKey(opts), id, file:id+'.cdw', name:part.name+'\nРазрез А–А', code:part.code || part.id,
+    return { sh, pageKey:pageKey(opts), componentKey:part.componentKey, id, file:id+'.cdw', name:part.name+'\nРазрез А–А', code:part.code || part.id,
       fmt:sh.fmt, landscape:sh.landscape, scale, material:part.material || '' };
   }
 
+  // Короткое скругление или видимая часть обода могут иметь большой
+  // радиус. Для компоновки нужны только концы и экстремумы самой дуги.
+  const sweep = (a,b) => ((b-a)%360+360)%360;
+  const onArc = (a,b,t) => sweep(a,t) <= (sweep(a,b)||360)+1e-8;
+  function arcBox([x,y,r,a,b]) {
+    const points=[a,b,...[0,90,180,270].filter(t=>onArc(a,b,t))].map(trig);
+    const xs=points.map(([c])=>x+r*c), ys=points.map(([,s])=>y+r*s);
+    return {x1:Math.min(...xs),y1:Math.min(...ys),x2:Math.max(...xs),y2:Math.max(...ys)};
+  }
+  function extent(sh) {
+    let start=0;
+    const rect={x1:Infinity,y1:Infinity,x2:-Infinity,y2:-Infinity};
+    function include(b) {
+      rect.x1=Math.min(rect.x1,b.x1); rect.y1=Math.min(rect.y1,b.y1);
+      rect.x2=Math.max(rect.x2,b.x2); rect.y2=Math.max(rect.y2,b.y2);
+    }
+    sh.p.forEach((q,i)=>{
+      if (q.t!=='A') return;
+      if (start<i) include(sh.bbox(start,i));
+      include(arcBox(q.a));
+      start=i+1;
+    });
+    if (start<sh.p.length) include(sh.bbox(start));
+    return rect;
+  }
   function occupied(sh) {
     const blocks = [sh.stamp,sh.reserved()];
     sh.p.forEach((q,i) => {
       if (q.t === 'B') blocks.push({x1:q.a[0],y1:q.a[1],x2:q.a[2],y2:q.a[3]});
       else if (q.t !== 'D' && q.t !== 'K') {
-        const b = sh.bbox(i,i+1);
+        const b = q.t==='A' ? arcBox(q.a) : sh.bbox(i,i+1);
         if (b.x1 <= b.x2) blocks.push({...b,q});
       }
     });
@@ -247,7 +362,10 @@
       const [x1,y1,x2,y2]=horizontal ? q.a : [q.a[1],q.a[0],q.a[3],q.a[2]];
       if (q.t==='C' || q.t==='A') {
         const radius=q.a[2], dy=Math.sqrt(radius*radius-(x-x1)**2);
-        if (Number.isFinite(dy)) { include(y1-dy); include(y1+dy); }
+        if (Number.isFinite(dy)) for (const delta of [-dy,dy]) {
+          const a=horizontal ? Math.atan2(delta,x-x1) : Math.atan2(x-x1,delta);
+          if (q.t==='C' || onArc(q.a[3],q.a[4],a/C.D2R)) include(y1+delta);
+        }
         continue;
       }
       if (q.t!=='L') continue;
@@ -353,29 +471,48 @@
     const forced = layoutOf(choice), wanted = forced || view.place;
     function find(width,height,side) {
       const w=Math.ceil(width/step), h=Math.ceil(height/step);
+      let cx=(l+r)/2, cy=(t+b)/2;
+      if (!choice.target && side) {
+        const f=sh.frame, rev=sh.reserved();
+        if (side==='left') cx=(f.x1+8+l)/2;
+        if (side==='right') cx=(r+(sh.landscape?f.x2:rev.x1)-8)/2;
+        if (side==='below') cy=(sh.stamp.y2+8+b)/2;
+        if (side==='above') cy=(t+(sh.landscape?rev.y1:f.y2)-8)/2;
+      }
       let best, cost=Infinity;
       for (let y=5; (y+h)*step<=sh.H-10; y++) for (let x=13; (x+w)*step<=sh.W-10; x++) {
         const i=y*nx+x;
         if (grid[i+h*nx+w]-grid[i+h*nx]-grid[i+w]+grid[i]) continue;
         if (!fits(side,x*step,y*step,w*step,h*step)) continue;
-        const dx=(x+w/2)*step-(l+r)/2, dy=(y+h/2)*step-7-(t+b)/2;
+        const dx=(x+w/2)*step-cx, dy=(y+h/2)*step-7-cy;
         const along=horizontal?dx:dy, across=horizontal?dy:dx;
         const score=side ? Math.hypot(dx,dy) : Math.abs(across)*3+Math.abs(along)+(along*dir<=0?sh.W:0);
         if (score<cost) { best=[x*step,y*step]; cost=score; }
       }
       return best;
     }
-    // Выбранная вручную сторона обязательна, автоматическая — предпочтительна.
-    return (width,height) => find(width,height,wanted) || (forced ? undefined : find(width,height));
+    // Сдвиг задаётся в миллиметрах от рассчитанной позиции. Не пересчитываем
+    // масштаб при ручном переносе, иначе вид изменится при перетаскивании.
+    return (width,height) => {
+      const base=find(width,height,wanted) || (!forced && find(width,height));
+      if (!base || choice.target || !(choice.offsetX || choice.offsetY)) return base;
+      const x=base[0]+Number(choice.offsetX||0), y=base[1]+Number(choice.offsetY||0);
+      const moved={x1:x,y1:y,x2:x+width,y2:y+height};
+      if (!fits(forced,x,y,width,height)) return {error:'Оставьте разрез с выбранной стороны проекции или укажите расположение «Авто».'};
+      if (!inside(moved,sh.frame) || blocks.some(b=>near(moved,b,3)))
+        return {error:'При таком сдвиге разрез заходит на рамку, штамп или другой вид. Уменьшите сдвиг или верните автоматическое положение.'};
+      return [x,y];
+    };
   }
 
-  // Поворот готового разреза против часовой стрелки на 90, 180 или 270°.
+  // Поворачиваем геометрию в миллиметрах, не меняя плоскость среза.
+  // Подпись остаётся горизонтальной при любом угле.
   function rotate(data,turn) {
     if (!turn) return data;
-    const c=Math.round(Math.cos(turn*C.D2R)), s=Math.round(Math.sin(turn*C.D2R));
+    const [c,s]=trig(turn);
     const point=([x,y])=>[x*c-y*s,x*s+y*c];
     const lines=list=>list?.map(line=>line.map(point));
-    const angle=a=>((a+turn+90)%180)-90;
+    const angle=a=>(((a??45)+turn+270)%180)-90;
     return {...data,lines:lines(data.lines),axes:lines(data.axes),thin:lines(data.thin),
       rings:undefined,
       hatches:[...(data.hatches||[]).map(h=>({...h,rings:lines(h.rings),ang:angle(h.ang)})),
@@ -383,12 +520,22 @@
       arcs:data.arcs.map(([x,y,r,l,h])=>[...point([x,y]),r,l+turn,h+turn])};
   }
 
-  // Знак «повёрнуто» после обозначения разреза (ГОСТ 2.305).
-  function turnMark(sh,x,y,turn) {
-    const cw=turn>180, r=3, a=cw?150:30;
-    sh.arc(x,y,r,cw?150:120,cw?60:30,2);
-    const t=a*C.D2R;
-    sh.arrow(x+r*Math.cos(t),y+r*Math.sin(t),cw?a-90:a+90,2.5,0.9);
+  // Габарит берём по вершинам и дугам, пока штриховка ещё не разбита на
+  // отрезки. Это не требует повторной проекции модели при выборе угла.
+  function sectionBox(data) {
+    let x1=Infinity, y1=Infinity, x2=-Infinity, y2=-Infinity;
+    function point([x,y]) {
+      x1=Math.min(x1,x); y1=Math.min(y1,y);
+      x2=Math.max(x2,x); y2=Math.max(y2,y);
+    }
+    const add=list=>list?.forEach(line=>line.forEach(point));
+    add(data.lines); add(data.axes); add(data.thin); add(data.rings);
+    data.hatches?.forEach(h=>add(h.rings));
+    for (const arc of data.arcs) {
+      const b=arcBox(arc);
+      point([b.x1,b.y1]); point([b.x2,b.y2]);
+    }
+    return {x1,y1,x2,y2};
   }
 
   // Предпочитаем начальную линию, у которой стрелки поместятся с обеих
@@ -469,9 +616,12 @@
     const jobs=[];
     for (const q of choices) {
       const {axis,at}=q;
+      const scope=selected(part,q);
+      if (!scope) return message(q,'Проверьте состав разреза. Выбранные детали недоступны.');
+      const bounds=box(scope);
       const view=viewOf(part,q.target?q:{axis},d);
       if (!view || (q.target && q.target!==d.id)) return message(q,'Укажите плоскость на доступном виде.');
-      if (!Number.isFinite(at) || at<=b[axis] || at>=b[axis+3]) return message(q,'Выберите точку внутри модели.');
+      if (!Number.isFinite(at) || at<=bounds[axis] || at>=bounds[axis+3]) return message(q,'Выберите точку внутри модели.');
       if (jobs.some(j=>j.q.axis===axis && sideOf(j.q)===sideOf(q) && Math.abs(j.q.at-at)<0.001)) {
         return message(q,'Такой разрез уже есть на листе. Сместите линию.');
       }
@@ -480,7 +630,7 @@
       used.add(letter);
       if (!arrows(d,sheet,view,q,letter,blocks)) return message(q,
         'Нет места для стрелок. Сместите линию или выберите другую проекцию.');
-      jobs.push({q,letter,view});
+      jobs.push({q,letter,view,scope});
     }
     for (const {bounds:[x1,y1,x2,y2]} of sheet.cutViews) blocks.push({x1,y1,x2,y2});
     sheet._pre=[...(d.sh._pre || d.sh.p),...sheet.p.slice(d.sh.p.length)];
@@ -490,16 +640,20 @@
       const fixed=scales.find(s=>s[1]===q.scale);
       job.scales=fixed ? [fixed] : scales.filter(([k])=>q.scale==='max' || k<=base+1e-6);
       if (!job.scales.length) job.scales=[scales.at(-1)];
-      const detail=fixed?.[0] || (q.scale==='max'?Math.max(1,base):base);
-      // Сборка строится по сетке, поэтому ей нужен более мелкий шаг.
-      const data=project(part,U,V,part.assembly ? assemblyStep(q)/detail : Math.max(0.01,0.05/detail),q,q.quality==='high');
+      const data=project(job.scope,U,V,q);
       if (!data.rings?.length && !data.hatches?.length) return message(q,'Плоскость проходит мимо материала. Сместите линию.');
-      job.data=rotate(data,turnOf(q));
-      const face=blank(d);
-      render(face,job.data,1,0,0);
-      const area=face.bbox();
-      job.area=area;
-      job.size=Math.max(area.x2-area.x1,area.y2-area.y1)*job.scales[0][0];
+      const area=sectionBox(data);
+      const angles=turns(q,area.x2-area.x1,area.y2-area.y1);
+      // При равном масштабе развернём длинную сторону вдоль листа.
+      // На исходном чертеже сначала пробуем проекционную связь без поворота.
+      const aspect=(area.x2-area.x1)-(area.y2-area.y1);
+      if (angles.length>1 && !q.target && (d.landscape ? aspect<-.01 : aspect>.01)) angles.reverse();
+      job.options=angles.map(turn=>{
+        const rotated=rotate(data,turn);
+        return {turn,data:rotated,area:turn ? sectionBox(rotated) : area};
+      });
+      const first=job.options[0].area;
+      job.size=Math.max(first.x2-first.x1,first.y2-first.y1)*job.scales[0][0];
     }
     // В первую очередь резервируем место под разрезы с указанным вручную масштабом.
     jobs.sort((a,b)=>Number(b.scales.length===1)-Number(a.scales.length===1) || b.size-a.size);
@@ -509,7 +663,7 @@
   // На увеличенном формате смещаем весь комплект как единое целое,
   // включая размеры КОМПАС и координаты, по которым ставят следующий разрез.
   function centerGroup(sh,results) {
-    const b=sh.bbox(), f=sh.frame;
+    const b=extent(sh), f=sh.frame;
     const dx=(f.x1+f.x2-b.x1-b.x2)/2, dy=(f.y1+f.y2-b.y1-b.y2)/2;
     const keep=[sh.stamp,sh.reserved()];
     const safe=(x,y)=>occupied(sh).slice(2).every(r=>{
@@ -538,34 +692,35 @@
     blocks.push(sh.stamp,sh.reserved());
     const results=[];
     for (const job of jobs) {
-      const {q,letter,view,data,area}=job;
+      const {q,letter,view}=job;
       const find=space(sh,blocks,view,q);
       let placed=false;
-      for (const [k,scale] of job.scales.slice(Math.min(reduce,job.scales.length-1))) {
-        const w=(area.x2-area.x1)*k, h=(area.y2-area.y1)*k;
-        if (Math.max(w,h)<12 && k<job.scales[0][0]) break;
-        const caption=letter+'–'+letter+(scale===d.scale?'':' ('+scale+')');
-        const turn=turnOf(q);
-        const width=Math.max(w,C.tw(caption,7)+(turn?18:0));
-        const place=find(width+8,h+22);
-        if (!place) continue;
-        const x=place[0]+4+width/2, y=place[1]+4;
-        const extra=blank(d);
-        extra.hatchN=sh.hatchN;
-        render(extra,data,k,x-k*(area.x1+area.x2)/2,y-k*area.y1);
-        extra.text(x,y+h+6,caption,{h:7,anchor:'cb'});
-        if (turn) turnMark(extra,x+C.tw(caption,7)/2+6,y+h+9.5,turn);
-        extra.finalize();
-        const rect=[x-width/2,y,x+width/2,y+h+13];
-        const reserved={x1:place[0],y1:place[1],x2:place[0]+width+8,y2:place[1]+h+22};
-        if (!inside(extra.bbox(),reserved)) continue;
-        blocks.push(reserved);
-        sh._pre.push(...extra._pre);
-        sh.p.push(...extra.p);
-        sh.hatchN=extra.hatchN;
-        results.push({uid:q.uid,letter,caption,scale,rect});
-        placed=true;
-        break;
+      sizes: for (const [k,scale] of job.scales.slice(Math.min(reduce,job.scales.length-1))) {
+        for (const {turn,data,area} of job.options) {
+          const w=(area.x2-area.x1)*k, h=(area.y2-area.y1)*k;
+          if (Math.max(w,h)<12 && k<job.scales[0][0]) break sizes;
+          const caption=letter+'–'+letter+(scale===d.scale?'':' ('+scale+')');
+          const width=Math.max(w,C.tw(caption,7));
+          const place=find(width+8,h+22);
+          if (place?.error) return message(q,place.error);
+          if (!place) continue;
+          const x=place[0]+4+width/2, y=place[1]+4;
+          const extra=blank(d);
+          extra.hatchN=sh.hatchN;
+          render(extra,data,k,x-k*(area.x1+area.x2)/2,y-k*area.y1);
+          extra.text(x,y+h+6,caption,{h:7,anchor:'cb'});
+          extra.finalize();
+          const rect=[x-width/2,y,x+width/2,y+h+13];
+          const reserved={x1:place[0],y1:place[1],x2:place[0]+width+8,y2:place[1]+h+22};
+          if (!inside(extent(extra),reserved)) continue;
+          blocks.push(reserved);
+          sh._pre.push(...extra._pre);
+          sh.p.push(...extra.p);
+          sh.hatchN=extra.hatchN;
+          results.push({uid:q.uid,letter,caption,scale,rect,turn});
+          placed=true;
+          break sizes;
+        }
       }
       if (!placed) return message(q,'Не хватает места для разреза '+letter+'–'+letter+
         '. Выберите меньший масштаб, больший формат или отдельный лист.');
@@ -633,9 +788,11 @@
   function native(part,choice,page,placed) {
     const view=page.sh.cutViews[0], a=choice.axis, [x1,y1,x2,y2]=view.bounds, r=placed.rect;
     const k=scales.find(s=>s[1]===placed.scale)[0], side=sideOf(choice);
-    const source=!part.assembly ? part.file : part.id==='@assembly' ? 'reduktor.a3d'
+    const source=part.parent ? 'razrez_'+albumId(part,choice)+'.a3d'
+      : !part.assembly ? part.file : part.id==='@assembly' ? 'reduktor.a3d'
       : part.id==='@drive' ? 'privod.a3d' : 'razrez_'+part.target+'.a3d';
-    return { source, part:part.id, axis:a, at:choice.at, side, turn:turnOf(choice),
+    return { source, part:part.id, axis:a, at:choice.at, side, turn:placed.turn,
+      ...(part.parent ? {components:choice.components} : {}),
       projection:['#Снизу','#Сзади','#Слева'][a], angle:a===1?-90:0,
       letter:placed.letter, scale:placed.scale, sheetScale:page.scale,
       base:{x:view.x,y:view.y,k:view.ku,bounds:[x1,y1,x2,y2]},
@@ -643,11 +800,13 @@
   }
   function build(part,choice,target,ref) {
     if (!choice.target) {
+      part=selected(part,choice);
+      if (!part) return {error:'Проверьте состав разреза. Выбранные детали недоступны.'};
       const b=box(part);
       if (!b || ![0,1,2].includes(choice.axis) || !Number.isFinite(choice.at) ||
           choice.at<=b[choice.axis] || choice.at>=b[choice.axis+3]) return {error:'Выберите точку внутри модели.'};
       if (choice.format && !formats().includes(choice.format)) return {error:'Недоступный формат листа.'};
-      target=ref && ref.sh.cutViews?.[0]?.u===choice.axis && ref.pageKey===pageKey(choice) &&
+      target=ref && ref.sh.cutViews?.[0]?.u===choice.axis && ref.pageKey===pageKey(choice) && ref.componentKey===part.componentKey &&
         (!choice.format || ref.fmt===choice.format) ? ref : reference(part,choice.axis,choice.format,choice);
     }
     const group=compose(part,[choice],target);
@@ -660,5 +819,5 @@
     return {sheet:group.sheet,...group.results[0]};
   }
 
-  root.MODEL_CUTS={source,reference,viewOf,sideOf,direction,initialAt,initialPosition,build,compose,entries,box,assemblies,albumId,scales,formats,bindSource};
+  root.MODEL_CUTS={source,reference,viewOf,sideOf,direction,initialAt,initialPosition,build,compose,entries,box,assemblies,components,selected,albumId,scales,formats,bindSource};
 })(window);

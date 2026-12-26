@@ -139,6 +139,8 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail, R, P, T) {
     }
   }
   if (no === 4) {
+    require('./section_vector')(ctx);
+    require('./section_placement')(ctx);
     require('./section_export')(ctx,R,P,T,fail);
     // Разрез на X=12 проходит по тонкой части вала. В одном направлении
     // за плоскостью видна ступень ⌀28, в другом только торец ⌀12.

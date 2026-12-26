@@ -15,6 +15,34 @@ body:has(#model-view .mv-large) { overflow:hidden }
 #model-view .mv-controls label:last-of-type { margin-right:auto }
 #model-view .mv-controls .mv-del { color:var(--bad) }
 #model-view .mv-list { display:flex; flex-wrap:wrap; gap:7px; padding:2px 0 15px }
+#model-view .mv-components, #model-view .mv-pickbar {
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px;
+}
+#model-view .mv-components { margin-bottom:15px }
+#model-view .mv-picker {
+  width:min(660px,94vw); max-height:90dvh; padding:15px;
+  background:var(--sheet); color:var(--fg); border:1px solid var(--line); border-radius:10px;
+}
+#model-view .mv-picker::backdrop { background:rgb(14 24 39 / .5) }
+#model-view .mv-picker input[type=search] {
+  flex:1; min-width:110px; padding:6px; border:1px solid var(--line-strong);
+  border-radius:6px; color:inherit; background:var(--sheet); font:inherit;
+}
+#model-view .mv-total { flex:1; font-variant-numeric:tabular-nums }
+#model-view .mv-tree {
+  max-height:57dvh; min-height:100px; overflow:auto; overscroll-behavior:contain;
+  border-block:1px solid var(--line); margin:14px 0;
+}
+#model-view .mv-tree .mv-group {
+  position:sticky; top:0; z-index:1; font-weight:600; padding:4px;
+  background:var(--accent-soft); color:var(--fg);
+}
+#model-view .mv-tree label { padding:5px 0; cursor:pointer; font-size:14px }
+#model-view .mv-tree input[type=checkbox] { margin:0; width:17px; height:17px; flex:none; accent-color:var(--accent) }
+#model-view .mv-item { padding:3px 6px 3px 26px; border-top:1px solid var(--line) }
+#model-view .mv-item details { margin-left:24px; font-size:13px }
+#model-view .mv-item summary { color:var(--accent); cursor:pointer }
+#model-view .mv-item details label { font-variant-numeric:tabular-nums; font-size:13px }
 #model-view .mv-tab {
   padding:7px 12px; font:inherit; font-size:14px; line-height:1.35;
   background:var(--sheet); border:1px solid var(--line); color:var(--fg);
@@ -50,6 +78,15 @@ body:has(#model-view .mv-large) { overflow:hidden }
 }
 #model-view .mv-paper.mv-ready { cursor:auto; touch-action:auto }
 #model-view .mv-ready .mv-pointer { display:none }
+#model-view .mv-drag { position:absolute; cursor:grab; touch-action:none }
+#model-view .mv-drag:hover, #model-view .mv-drag.mv-moving {
+  outline:2px dashed #087b62; outline-offset:2px; background:#087b6212;
+}
+#model-view .mv-drag.mv-moving { cursor:grabbing; background:#087b6226 }
+#model-view .mv-offset { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center }
+#model-view :is(.mv-offset,.mv-angle-box) input { width:6.5em; text-align:right }
+#model-view .mv-angle { appearance:textfield }
+#model-view .mv-angle::-webkit-inner-spin-button { appearance:none }
 #model-view .mv-paper svg { display:block; position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
 #model-view .mv-sides { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin-top:9px; font-size:14px }
 #model-view .mv-switch { display:flex }

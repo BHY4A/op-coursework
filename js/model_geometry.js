@@ -16,6 +16,7 @@
   const slab = (a, b, loops, cut = false, base = 'YOZ') =>
     ({ base, a, b, cut, loops: Array.isArray(loops) ? loops : [loops] });
   const cyl = (a, b, r, cut = false) => slab(a, b, circle(r), cut);
+  const drawingProfiles = new WeakSet();
   const split = (lo, hi, n, fn) => {
     for (let i=0; i<n; i++) fn(lo + (hi-lo)*i/n, lo + (hi-lo)*(i+1)/n);
   };
@@ -23,13 +24,14 @@
   // Вращение ломаного профиля. Уступы остаются на точных координатах.
   // При наклонных образующих шаг по меньшей из проекций не более 0,5 мм.
   function revolve(ops, points) {
+    const vector = drawingProfiles.has(ops);
     const edges = [], xs = new Set();
     points.forEach(([x, r], i) => {
       const [u, h] = points[(i+1) % points.length];
       xs.add(x);
       if (x === u) return;
       edges.push({x, r, u, h});
-      const n = Math.ceil(2*Math.min(Math.abs(u-x), Math.abs(h-r)));
+      const n = vector ? 1 : Math.ceil(2*Math.min(Math.abs(u-x), Math.abs(h-r)));
       for (let j=1; j<n; j++) xs.add(x + (u-x)*j/n);
     });
     const grid = [...xs].sort((a,b) => a-b), layers = [];
@@ -38,14 +40,19 @@
       if (b-a < 1e-8) continue;
       const rs = [];
       for (const {x,r,u,h} of edges) {
-        if ((x > mid) !== (u > mid)) rs.push(r + (h-r)*(mid-x)/(u-x));
+        if ((x > mid) !== (u > mid)) rs.push({radius:r + (h-r)*(mid-x)/(u-x), slope:(h-r)/(u-x)});
       }
-      rs.sort((a,b) => b-a);
+      rs.sort((a,b) => b.radius-a.radius);
       for (let j=0; j<rs.length; j++) {
-        const radius = rs[j];
+        const {radius,slope} = rs[j];
         if (radius <= 1e-8) continue;
         const row = layers[j] ||= [], prev = row.at(-1);
-        if (prev && prev.b === a && prev.loops[0].c[2] === radius) prev.b = b;
+        if (vector && Math.abs(slope)>1e-10) {
+          // На чертеже задаём усечённый конус радиусами торцов, без набора
+          // узких цилиндров, используемых в интерактивном просмотре 3D.
+          const r0=Math.max(0,radius+slope*(a-mid)), r1=Math.max(0,radius+slope*(b-mid));
+          row.push(slab(a,b,{c:[0,0,Math.max(r0,r1)],radii:[r0,r1]},j%2===1));
+        } else if (prev && !prev.loops[0].radii && prev.b === a && prev.loops[0].c[2] === radius) prev.b = b;
         else row.push(cyl(a, b, radius, j%2 === 1));
       }
     }
@@ -61,6 +68,13 @@
       }
     }
     return poly(points);
+  }
+
+  function slotProfile(ops,center,k) {
+    if (!drawingProfiles.has(ops)) return slot(center,k);
+    const d=(k.l-k.b)/2, r=k.b/2;
+    if (d<=0) return circle(r,center);
+    return [circle(r,center-d),rect(center-d,-r,center+d,r),circle(r,center+d)];
   }
 
   // Копии одной впадины вокруг оси. Каждый ряд задаёт левую и правую
@@ -143,9 +157,12 @@
       }
       const k = s.key;
       if (k) for (const mid of s.keyCenters || [(x+end)/2]) {
-        const loop = slot(mid,k);
-        cuts.push(slab(r-k.t1,r+2,loop,true,'XOZ'));
-        if (k.two) cuts.push(slab(-r-2,-r+k.t1,loop,true,'XOZ'));
+        const loop = slotProfile(ops,mid,k);
+        for (const sign of k.two ? [1,-1] : [1]) {
+          const op=sign>0 ? slab(r-k.t1,r+2,loop,true,'XOZ') : slab(-r-2,-r+k.t1,loop,true,'XOZ');
+          if (drawingProfiles.has(ops)) op.slot={mid,r,sign,half:(k.l-k.b)/2,w:k.b/2};
+          cuts.push(op);
+        }
       }
       x = end;
     }
@@ -288,8 +305,9 @@
     }
   }
 
-  function build(kind,g) {
+  function build(kind,g,vector=false) {
     const ops = [];
+    if (vector) drawingProfiles.add(ops);
     switch (kind) {
       case 'shaft': shaft(ops,g.segs); break;
       case 'bevel': bevel(ops,g); break;
@@ -367,5 +385,11 @@
     return root.KOMPAS.partBox(part);
   }
 
-  root.MODEL_GEOMETRY = { operations, box };
+  const drawingCache=new WeakMap();
+  function drawingOperations(part) {
+    if (!part?.geom || part.kind==='ops' || part.geom.driveOps) return operations(part);
+    if (!drawingCache.has(part)) drawingCache.set(part,build(part.kind,part.geom,true));
+    return drawingCache.get(part);
+  }
+  root.MODEL_GEOMETRY = { operations, drawingOperations, box };
 })(typeof window !== 'undefined' ? window : globalThis);

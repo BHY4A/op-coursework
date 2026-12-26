@@ -407,9 +407,9 @@
       faceCut();
       update();
     }
-    function select(part) {
+    function select(part,assembly) {
       const items=part ? [instance(part,[0,0,0],identity)] :
-        (model.asm?.items || []).map(it=>instance(parts.get(it.file),it.pos,it.axes));
+        (assembly?.items || model.asm?.items || []).map(it=>instance(parts.get(it.file),it.pos,it.axes));
       const underside=!part && vertical;
       const wheel=part && ['bevel','wheel','sprocket','wormwheel','bearing','cover','washer','nut'].includes(part.kind);
       scene={items:items.filter(Boolean),upZ:!vertical && (!part || part.kind==='ops'),
@@ -419,13 +419,13 @@
       cut=null;
       reset();
     }
-    function drive(motor) {
+    function drive(motor,assembly) {
       // В privod.a3d уже входят и редуктор с подъёмом до оси двигателя,
       // и оборудование. Берём обе группы в единой экспортной системе Y вверх.
       const m=model.exported;
       if (!m?.drive?.items?.length || !m.parts?.length) return false;
       const files=new Map(m.parts.map(p=>[p.file,p]));
-      const items=(motor?.items || m.drive.items).map(it=>instance(files.get(it.file),it.pos,it.axes));
+      const items=(motor?.items || assembly?.items || m.drive.items).map(it=>instance(files.get(it.file),it.pos,it.axes));
       if (items.some(it=>!it)) return false;
       scene=motor ? {items,motor:true,upZ:false,yaw:0.31,pitch:0.22} : {items,upZ:false,yaw:m.task===3 ? Math.PI-0.52 : 0.48,
         pitch:m.task===1 ? -0.15 : m.task===3 ? 0.25 : 0.58};

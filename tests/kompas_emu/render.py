@@ -15,6 +15,33 @@ def _font(h):
         return ImageFont.load_default()
 
 
+def hatch_segments(edges, angle, step):
+    """Штрихи ksHatch по всем петлям одного объекта, с пропусками в отверстиях."""
+    if not edges or step <= 0:
+        return
+    c, s = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+
+    def rotate(x, y):
+        return x * c + y * s, y * c - x * s
+
+    # Не обходить весь профиль для каждого штриха большой сборки.
+    rows = {}
+    for _, x, y, u, v, _ in edges:
+        a, b = rotate(x, y), rotate(u, v)
+        if a[1] > b[1]:
+            a, b = b, a
+        # Один конец включён, другой нет. Иначе вершина посчитается дважды.
+        for i in range(math.ceil(a[1] / step), math.ceil(b[1] / step)):
+            t = (step * i - a[1]) / (b[1] - a[1])
+            rows.setdefault(i, []).append(a[0] + t * (b[0] - a[0]))
+    for i, xs in sorted(rows.items()):
+        xs.sort()
+        y = i * step
+        for left, right in zip(xs[::2], xs[1::2]):
+            if right - left > 0.3:
+                yield left * c - y * s, left * s + y * c, right * c - y * s, right * s + y * c
+
+
 def save(sheet, path):
     from PIL import Image, ImageDraw
     W, H = sheet.W, sheet.H
@@ -40,8 +67,8 @@ def save(sheet, path):
             a1, a2 = q[4], q[5]
             dr.arc([X(q[1] - q[3]), Y(q[2] + q[3]), X(q[1] + q[3]), Y(q[2] - q[3])], -a2, -a1, fill=col, width=1)
         elif t == 'H':
-            for s in q[1]:
-                dr.line([X(s[1]), Y(s[2]), X(s[3]), Y(s[4])], fill=(120, 120, 120), width=1)
+            for x1, y1, x2, y2 in hatch_segments(q[1], q[2], q[3]):
+                dr.line([X(x1), Y(y1), X(x2), Y(y2)], fill=(120, 120, 120), width=1)
         elif t == 'T':
             _text(im, q, X, Y, col)
     os.makedirs(os.path.dirname(os.path.abspath(path)) or '.', exist_ok=True)
