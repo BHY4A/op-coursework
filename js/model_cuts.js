@@ -17,7 +17,7 @@
       const byFile=new Map(parts.map(p=>[p.file,p]));
       const bounds=root.KOMPAS.asmBox({parts,asm});
       if (!bounds) return;
-      const code=id==='@motor' ? 'АИР' : target==='obshiy_vid' ? model.exported?.drive?.code : model.exported?.asm?.code;
+      const code=id==='@motor' ? 'АИР' : id.startsWith('@drive') ? model.exported?.drive?.code : model.exported?.asm?.code;
       result.push({id,target,name,code,assembly:true,bounds,items:asm.items,byFile});
     }
     add('@assembly','reduktor_sb','Редуктор в сборе',model.asm,model.parts);
@@ -34,11 +34,33 @@
       });
       add('@motor','air_motor','Электродвигатель АИР', {items},model.exported.parts);
     }
+    // Отдельные узлы: тот же набор деталей, отобранный по именам файлов.
+    // У них нет своего чертежа, поэтому разрез идёт на отдельный лист.
+    const name = i => i.file.replace('.m3d','');
+    const driveGroups = [
+      ['coupling','muft','Муфта',/^drive_(muvp_|key_(input|motor))/],
+      ['frame','rama','Рама с крепежом двигателя',/^drive_(frame_|air_mount_)/],
+      ['output','vyhod','Выходной узел',/^(drive_out_|zvezdochka_vedomaya|val_(zazhima|barabana))/]
+    ];
+    const rest = i => !/^drive_air_/.test(i.file) && !driveGroups.some(g=>g[3].test(name(i)));
+    const shafts = i => /^(val_|koleso|podsh|vtulka|input(Washer|Nut)|key_|zvezdochka)/.test(i.file);
+    function node(base,key,file,title,filter) {
+      const whole=result.find(p=>p.id===base);
+      if (!whole) return;
+      add(base+'_'+key, whole.target+'_'+file, title,
+        {items:whole.items.filter(filter)}, [...whole.byFile.values()]);
+      const made=result.find(p=>p.id===base+'_'+key);
+      if (made) Object.assign(made,{node:true,code:whole.code});
+    }
+    node('@drive','reducer','reduktor','Привод: только редуктор',rest);
+    for (const [key,file,title,re] of driveGroups) node('@drive',key,file,'Привод: только '+title.toLowerCase(),i=>re.test(name(i)));
+    node('@assembly','shafts','valy','Редуктор: только валы, колёса и подшипники',shafts);
+    node('@assembly','housing','korpus','Редуктор: только корпус, крышки и крепёж',i=>!shafts(i));
     models.set(model,result);
     return result;
   }
 
-  function assemblyProjection(part,U,V,step,choice) {
+  function assemblyProjection(part,U,V,step,choice,high) {
     const items=[];
     for (const {file,pos,axes} of part.items) {
       const p=part.byFile.get(file), ops=p && operations(p), bounds=p && box(p);
@@ -59,20 +81,20 @@
         }
       } else items.push(item);
     }
-    return root.M3D.assemblyView(root.MODEL_RENDER.project(items,U,V,step,choice));
+    return root.M3D.assemblyView(root.MODEL_RENDER.project(items,U,V,step,choice,high));
   }
 
-  function project(part,U,V,step,choice) {
+  function project(part,U,V,step,choice,high) {
     // При изменении только масштаба или соседнего разреза уже построенный
     // контур используется повторно. Размер кэша ограничен на каждую модель.
-    const key=[...U,...V,step,choice?.axis,choice?.at,sideOf(choice)].join('/');
+    const key=[...U,...V,step,choice?.axis,choice?.at,sideOf(choice),high].join('/');
     if (!projections.has(part)) projections.set(part,new Map());
     const cache=projections.get(part);
     if (!cache.has(key)) {
-      const data=part.assembly ? assemblyProjection(part,U,V,step,choice)
+      const data=part.assembly ? assemblyProjection(part,U,V,step,choice,high)
         : (choice && root.BEVEL_SECTION?.project(part,U,V,choice)) ||
           // rayView измеряет глубину вдоль U × V, не вдоль положительной оси детали.
-          root.M3D.rayView(operations(part),U,V,step,{cutAt:choice && sideOf(choice)*choice.at});
+          root.M3D.rayView(operations(part),U,V,step,{cutAt:choice && sideOf(choice)*choice.at,max:2500000,smooth:true});
       if (cache.size>=16) cache.delete(cache.keys().next().value);
       cache.set(key,data);
     }
@@ -122,29 +144,50 @@
   }
 
   // У самостоятельного листа проекцию строим по тем же операциям, что и срез.
-  function reference(part, axis, format) {
+  const turnOf = q => [90,180,270].includes(+q?.turn) ? +q.turn : 0;
+  const layoutOf = q => ['right','left','below','above'].includes(q?.layout) ? q.layout : '';
+  const pageKey = q => [layoutOf(q),turnOf(q),q?.orient||'',q?.quality||''].join('/');
+  // Сетка сборки вдвое гуще только по запросу: расчёт заметно дольше.
+  const assemblyStep = q => q?.quality==='high' ? 0.03 : 0.06;
+
+  function reference(part, axis, format, opts) {
     const b = box(part), v = (axis+2)%3, u = (axis+1)%3;
     const length = i => b[i+3]-b[i];
-    const sh = new C.Sheet(format || (part.id==='@motor'?'A3':part.assembly?'A1':'A3'),true);
+    const fmt = format || (part.id==='@motor'?'A3':part.assembly?'A1':'A3');
+    const turned = turnOf(opts)%180 !== 0;
+    const cw = length(turned?v:u), ch = length(turned?u:v);
+    const wanted = layoutOf(opts);
     // Рядом или друг над другом. Рамка, штамп, буквы и стрелки занимают
     // постоянное место в миллиметрах, независимо от масштаба модели.
-    const rev=sh.reserved(), left=sh.frame.x1+8, bottom=sh.stamp.y2+8;
-    const right=(sh.landscape?sh.frame.x2:rev.x1)-8, top=(sh.landscape?rev.y1:sh.frame.y2)-8;
-    const w=right-left, h=top-bottom;
-    const row=Math.min((w-38)/(length(axis)+length(u)),(h-44)/length(v));
-    const stack=Math.min((w-30)/length(axis),(w-12)/length(u),(h-74)/(2*length(v)));
-    const [k,scale] = scales.find(([s]) => s<=Math.max(row,stack)) || scales.at(-1);
-    const across=k<=row;
-    const cx=across ? right-14-k*length(axis)/2 : (left+right)/2;
-    const cy=across ? (bottom+top)/2 : top-20-k*length(v)/2;
+    // Без явного выбора берём ориентацию листа и расположение с самым
+    // крупным масштабом; при равенстве остаётся горизонтальный лист.
+    let best;
+    for (const land of opts?.orient==='port' ? [false] : opts?.orient==='land' ? [true] : [true,false]) {
+      const sh = new C.Sheet(fmt,land), rev=sh.reserved();
+      const left=sh.frame.x1+8, bottom=sh.stamp.y2+8;
+      const right=(sh.landscape?sh.frame.x2:rev.x1)-8, top=(sh.landscape?rev.y1:sh.frame.y2)-8;
+      const w=right-left, h=top-bottom;
+      const row=Math.min((w-38)/(length(axis)+cw),(h-44)/Math.max(length(v),ch));
+      const stack=Math.min((w-30)/length(axis),(w-12)/cw,(h-74)/(length(v)+ch));
+      for (const [mode,fit] of [['row',row],['stack',stack]]) {
+        if (wanted && (mode==='row') !== (wanted==='left' || wanted==='right')) continue;
+        const [k,scale] = scales.find(([s]) => s<=fit) || scales.at(-1);
+        if (!best || k>best.k) best={sh,mode,k,scale,left,right,bottom,top};
+      }
+    }
+    const {sh,mode,k,scale,left,right,bottom,top} = best;
+    const place = wanted || (mode==='row' ? 'left' : 'below');
+    const half = i => k*length(i)/2;
+    const cx = place==='left' ? right-14-half(axis) : place==='right' ? left+14+half(axis) : (left+right)/2;
+    const cy = place==='below' ? top-20-half(v) : place==='above' ? bottom+20+half(v) : (bottom+top)/2;
     const x = cx-k*mid(b,axis), y = cy-k*mid(b,v);
     const bounds = [x+k*b[axis],y+k*b[v],x+k*b[axis+3],y+k*b[v+3]];
-    // Сборка строится по сетке: шаг 0,06 мм на листе вместо 0,12.
-    const data = project(part,unit(axis),unit(v),(part.assembly ? 0.06 : 0.12)/k);
+    // Шаг сетки на листе: 0,05 мм для детали, 0,06 или 0,03 мм для сборки.
+    const data = project(part,unit(axis),unit(v),(part.assembly ? assemblyStep(opts) : 0.05)/k,undefined,opts?.quality==='high');
     render(sh,data,k,x,y);
-    sh.cutViews = [{part:part.id,x,y,u:axis,v,ku:k,kv:k,bounds}];
+    sh.cutViews = [{part:part.id,x,y,u:axis,v,ku:k,kv:k,bounds,place}];
     const id = 'section_' + (part.target || part.id);
-    return { sh, id, file:id+'.cdw', name:part.name+'\nРазрез А–А', code:part.code || part.id,
+    return { sh, pageKey:pageKey(opts), id, file:id+'.cdw', name:part.name+'\nРазрез А–А', code:part.code || part.id,
       fmt:sh.fmt, landscape:sh.landscape, scale, material:part.material || '' };
   }
 
@@ -305,19 +348,47 @@
     }
     const [l,b,r,t] = view.bounds;
     const horizontal = choice.axis === view.u, dir = direction(view,choice);
-    return function find(width,height) {
+    const fits = (side,x,y,w,h) => !side || (side==='right' ? x>=r : side==='left' ? x+w<=l
+      : side==='above' ? y>=t : y+h<=b);
+    const forced = layoutOf(choice), wanted = forced || view.place;
+    function find(width,height,side) {
       const w=Math.ceil(width/step), h=Math.ceil(height/step);
       let best, cost=Infinity;
       for (let y=5; (y+h)*step<=sh.H-10; y++) for (let x=13; (x+w)*step<=sh.W-10; x++) {
         const i=y*nx+x;
         if (grid[i+h*nx+w]-grid[i+h*nx]-grid[i+w]+grid[i]) continue;
+        if (!fits(side,x*step,y*step,w*step,h*step)) continue;
         const dx=(x+w/2)*step-(l+r)/2, dy=(y+h/2)*step-7-(t+b)/2;
         const along=horizontal?dx:dy, across=horizontal?dy:dx;
-        const score=Math.abs(across)*3+Math.abs(along)+(along*dir<=0?sh.W:0);
+        const score=side ? Math.hypot(dx,dy) : Math.abs(across)*3+Math.abs(along)+(along*dir<=0?sh.W:0);
         if (score<cost) { best=[x*step,y*step]; cost=score; }
       }
       return best;
-    };
+    }
+    // Выбранная вручную сторона обязательна, автоматическая — предпочтительна.
+    return (width,height) => find(width,height,wanted) || (forced ? undefined : find(width,height));
+  }
+
+  // Поворот готового разреза против часовой стрелки на 90, 180 или 270°.
+  function rotate(data,turn) {
+    if (!turn) return data;
+    const c=Math.round(Math.cos(turn*C.D2R)), s=Math.round(Math.sin(turn*C.D2R));
+    const point=([x,y])=>[x*c-y*s,x*s+y*c];
+    const lines=list=>list?.map(line=>line.map(point));
+    const angle=a=>((a+turn+90)%180)-90;
+    return {...data,lines:lines(data.lines),axes:lines(data.axes),thin:lines(data.thin),
+      rings:undefined,
+      hatches:[...(data.hatches||[]).map(h=>({...h,rings:lines(h.rings),ang:angle(h.ang)})),
+        ...(data.rings?.length ? [{rings:lines(data.rings),ang:angle(45)}] : [])],
+      arcs:data.arcs.map(([x,y,r,l,h])=>[...point([x,y]),r,l+turn,h+turn])};
+  }
+
+  // Знак «повёрнуто» после обозначения разреза (ГОСТ 2.305).
+  function turnMark(sh,x,y,turn) {
+    const cw=turn>180, r=3, a=cw?150:30;
+    sh.arc(x,y,r,cw?150:120,cw?60:30,2);
+    const t=a*C.D2R;
+    sh.arrow(x+r*Math.cos(t),y+r*Math.sin(t),cw?a-90:a+90,2.5,0.9);
   }
 
   // Предпочитаем начальную линию, у которой стрелки поместятся с обеих
@@ -421,12 +492,12 @@
       if (!job.scales.length) job.scales=[scales.at(-1)];
       const detail=fixed?.[0] || (q.scale==='max'?Math.max(1,base):base);
       // Сборка строится по сетке, поэтому ей нужен более мелкий шаг.
-      const data=project(part,U,V,part.assembly ? 0.06/detail : Math.max(0.04,0.12/detail),q);
+      const data=project(part,U,V,part.assembly ? assemblyStep(q)/detail : Math.max(0.01,0.05/detail),q,q.quality==='high');
       if (!data.rings?.length && !data.hatches?.length) return message(q,'Плоскость проходит мимо материала. Сместите линию.');
+      job.data=rotate(data,turnOf(q));
       const face=blank(d);
-      render(face,data,1,0,0);
+      render(face,job.data,1,0,0);
       const area=face.bbox();
-      job.data=data;
       job.area=area;
       job.size=Math.max(area.x2-area.x1,area.y2-area.y1)*job.scales[0][0];
     }
@@ -474,7 +545,8 @@
         const w=(area.x2-area.x1)*k, h=(area.y2-area.y1)*k;
         if (Math.max(w,h)<12 && k<job.scales[0][0]) break;
         const caption=letter+'–'+letter+(scale===d.scale?'':' ('+scale+')');
-        const width=Math.max(w,C.tw(caption,7));
+        const turn=turnOf(q);
+        const width=Math.max(w,C.tw(caption,7)+(turn?18:0));
         const place=find(width+8,h+22);
         if (!place) continue;
         const x=place[0]+4+width/2, y=place[1]+4;
@@ -482,6 +554,7 @@
         extra.hatchN=sh.hatchN;
         render(extra,data,k,x-k*(area.x1+area.x2)/2,y-k*area.y1);
         extra.text(x,y+h+6,caption,{h:7,anchor:'cb'});
+        if (turn) turnMark(extra,x+C.tw(caption,7)/2+6,y+h+9.5,turn);
         extra.finalize();
         const rect=[x-width/2,y,x+width/2,y+h+13];
         const reserved={x1:place[0],y1:place[1],x2:place[0]+width+8,y2:place[1]+h+22};
@@ -555,20 +628,34 @@
     return last || {error:'Исходный чертёж не помещается на '+C.fmtName(fmt)+
       '. Выберите отдельный лист для разреза или больший формат.'};
   }
+  // Что нужно КОМПАСу, чтобы построить тот же лист из 3D-модели: проекция,
+  // линия разреза и положение обоих видов в миллиметрах листа.
+  function native(part,choice,page,placed) {
+    const view=page.sh.cutViews[0], a=choice.axis, [x1,y1,x2,y2]=view.bounds, r=placed.rect;
+    const k=scales.find(s=>s[1]===placed.scale)[0], side=sideOf(choice);
+    const source=!part.assembly ? part.file : part.id==='@assembly' ? 'reduktor.a3d'
+      : part.id==='@drive' ? 'privod.a3d' : 'razrez_'+part.target+'.a3d';
+    return { source, part:part.id, axis:a, at:choice.at, side, turn:turnOf(choice),
+      projection:['#Снизу','#Сзади','#Слева'][a], angle:a===1?-90:0,
+      letter:placed.letter, scale:placed.scale, sheetScale:page.scale,
+      base:{x:view.x,y:view.y,k:view.ku,bounds:[x1,y1,x2,y2]},
+      section:{x:(r[0]+r[2])/2,y:(r[1]+r[3]-13)/2,k} };
+  }
   function build(part,choice,target,ref) {
     if (!choice.target) {
       const b=box(part);
       if (!b || ![0,1,2].includes(choice.axis) || !Number.isFinite(choice.at) ||
           choice.at<=b[choice.axis] || choice.at>=b[choice.axis+3]) return {error:'Выберите точку внутри модели.'};
       if (choice.format && !formats().includes(choice.format)) return {error:'Недоступный формат листа.'};
-      target=ref && ref.sh.cutViews?.[0]?.u===choice.axis && (!choice.format || ref.fmt===choice.format)
-        ? ref : reference(part,choice.axis,choice.format);
+      target=ref && ref.sh.cutViews?.[0]?.u===choice.axis && ref.pageKey===pageKey(choice) &&
+        (!choice.format || ref.fmt===choice.format) ? ref : reference(part,choice.axis,choice.format,choice);
     }
     const group=compose(part,[choice],target);
     if (group.error) return group;
     if (!choice.target) {
       const id=albumId(part,choice);
-      Object.assign(group.sheet,{id,file:id+'.cdw',sectionUid:choice.uid || 1});
+      Object.assign(group.sheet,{id,file:id+'.cdw',sectionUid:choice.uid || 1,
+        native3d:native(part,choice,target,group.results[0])});
     }
     return {sheet:group.sheet,...group.results[0]};
   }

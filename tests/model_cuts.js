@@ -106,6 +106,16 @@ module.exports = function checkCuts(ctx, no, model, sheets, fail, R, P, T) {
       }
       continue;
     }
+    if (part.node) {
+      // Узел режется на отдельном листе, а КОМПАС получает его 3D-модель.
+      const b=cuts.box(part);
+      const q=cuts.build(part,{axis:2,at:(b[2]+b[5])/2,uid:1,side:1});
+      const m=q.sheet?.native3d;
+      if (!m || m.source!=='razrez_'+part.target+'.a3d' || !inside(q.rect,q.sheet.sh.frame)) {
+        fail(part.id+': не построен разрез узла '+(q.error || ''));
+      }
+      continue;
+    }
     const d = sheets.find(s => s.id === part.target), v = d.sh.cutViews?.[0];
     if (!v) continue;
     const { axis, at } = cuts.initialPosition(d, v);

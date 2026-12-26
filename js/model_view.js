@@ -58,6 +58,10 @@
         <label>Размещение <select class="mv-target"><option value="here">На исходном чертеже</option><option value="album">Отдельный лист</option></select></label>
         <label>Масштаб разреза <select class="mv-scale"><option value="">Авто</option><option value="max">Наибольший</option></select></label>
         <label>Формат листа <select class="mv-format"></select></label>
+        <label class="mv-orient-box">Лист <select class="mv-orient"><option value="">Авто</option><option value="land">Горизонтальный</option><option value="port">Вертикальный</option></select></label>
+        <label>Расположение разреза <select class="mv-layout"><option value="">Авто</option><option value="right">Справа от проекции</option><option value="left">Слева от проекции</option><option value="below">Под проекцией</option><option value="above">Над проекцией</option></select></label>
+        <label>Поворот разреза <select class="mv-turn"><option value="">Без поворота</option><option value="90">90° против часовой</option><option value="270">90° по часовой</option><option value="180">180°</option></select></label>
+        <label class="mv-quality-box">Детализация <select class="mv-quality"><option value="">Обычная</option><option value="high">Высокая (дольше)</option></select></label>
         <button class="btn sm mv-del" type="button">Удалить разрез</button>
         <button class="btn sm mv-separate" type="button" hidden></button>
         <button class="btn sm primary mv-build" type="button">Показать результат</button>
@@ -167,6 +171,7 @@
     }
     const condition = q => 'XYZ'[q.axis]+(cuts.sideOf(q)>0?' ≤ ':' ≥ ')+fmt(q.at)+' мм';
     const current = () => ({uid,axis,at,side,view:d?Number(views.value):-1,scale:scale.value,format:format.value,
+      layout:el('.mv-layout').value,turn:+el('.mv-turn').value,orient:el('.mv-orient').value,quality:el('.mv-quality').value,
       ...(d && dest.value==='here'?{target:d.id,letter:active?.letter}:{})});
     function formats() {
       const base=d && dest.value==='here' ? cuts.source(main) : null;
@@ -197,6 +202,7 @@
       if (!typing) number.value=at;
       render.plane(clip.checked ? current() : null);
       mark();
+      el('.mv-orient-box').hidden=dest.value!=='album';
       if (dest.value==='album') message('На отдельном листе будут исходная проекция и разрез.');
       else if (list.some(q=>q.uid!==uid && q.target)) message('Формат листа общий для всех разрезов на этом чертеже.');
       else message(active?'Изменяется только выбранный разрез.':'');
@@ -223,7 +229,7 @@
       axis=+axes.value;
       if (d) view=d.sh.cutViews[+views.value];
       else {
-        ref=cuts.reference(part,axis,format.value || undefined);
+        ref=cuts.reference(part,axis,format.value || undefined,current());
         view=ref.sh.cutViews[0];
         display(ref);
       }
@@ -295,6 +301,11 @@
       }
       del.hidden=!choice;
       scale.value=choice?.scale || '';
+      el('.mv-layout').value=choice?.layout || '';
+      el('.mv-turn').value=choice?.turn || '';
+      el('.mv-orient').value=choice?.orient || '';
+      el('.mv-quality').value=choice?.quality || '';
+      el('.mv-quality-box').hidden=!part.assembly;
       dest.options[0].disabled=!d;
       placement=d && (!choice || choice.target) ? 'here':'album';
       dest.value=placement;
@@ -440,6 +451,11 @@
       },0));
     };
     scale.onchange=()=>refresh(()=>update(at));
+    // Ориентация листа нужна только отдельному листу: исходный чертёж не меняется.
+    for (const name of ['layout','turn','orient','quality']) el('.mv-'+name).onchange=()=>refresh(()=>{
+      if (d) update(at);
+      else changeAxis(at);
+    });
     format.onchange=()=>refresh(()=>{
       // При первом переходе на другой способ размещения сохраняем явный
       // выбор пользователя, если там ещё нет собственного формата.

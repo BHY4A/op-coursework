@@ -803,6 +803,18 @@
     }
     return loops;
   }
+  // Контур с сетки идёт по сторонам клеток и даёт «лесенку». Середины сторон
+  // лежат в пределах половины клетки от истинной границы, поэтому после
+  // упрощения наклонные линии и дуги получаются гладкими.
+  function smooth(P, closed) {
+    if (P.length < 3) return P;
+    const mids = [];
+    for (let i = 0; i + 1 < P.length; i++) mids.push([(P[i][0] + P[i + 1][0]) / 2, (P[i][1] + P[i + 1][1]) / 2]);
+    if (!closed) return [P[0], ...mids, P[P.length - 1]];
+    const a = P[P.length - 1], b = P[0];
+    mids.push([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]);
+    return mids;
+  }
   function simplify(loop, tol) {
     const dp = (P) => { if (P.length < 3) return P; const a = P[0], b = P[P.length - 1]; let im = 0, dm = 0; const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9;
       for (let i = 1; i < P.length - 1; i++) { const d = Math.abs((b[0] - a[0]) * (a[1] - P[i][1]) - (a[0] - P[i][0]) * (b[1] - a[1])) / L; if (d > dm) { dm = d; im = i; } }
@@ -945,7 +957,7 @@
     });
     const pos = P.filter(q => !q.cut);
     const s0 = Math.floor(Math.min(...pos.map(q => q.b[0]))) - 2, t0 = Math.floor(Math.min(...pos.map(q => q.b[1]))) - 2, s1 = Math.ceil(Math.max(...pos.map(q => q.b[2]))) + 2, t1 = Math.ceil(Math.max(...pos.map(q => q.b[3]))) + 2;
-    h = Math.max(h, Math.sqrt((s1 - s0) * (t1 - t0) / 450000));       // не более ~450 тыс. точек на вид
+    h = Math.max(h, Math.sqrt((s1 - s0) * (t1 - t0) / (o.max || 450000)));   // предел точек на вид
     const nx = Math.ceil((s1 - s0) / h), ny = Math.ceil((t1 - t0) / h), D = new Float32Array(nx * ny).fill(-1e9), D2 = o.hidden ? new Float32Array(nx * ny).fill(-1e9) : null;
     // В разрезе оставляем материал за плоскостью. Контур штриховки и
     // видимые за срезом рёбра получаем из одних и тех же интервалов луча.
@@ -979,12 +991,15 @@
     }
     const circles = [];
     ops.forEach(op => { const n = NORM[op.base], c = CAN[op.base]; if (Math.abs(N[n]) < 0.9) return; const E0 = e(c[0]), E1 = e(c[1]); op.loops.forEach(l => { if (l.c) circles.push([dot(E0, U) * l.c[0] + dot(E1, U) * l.c[1], dot(E0, V) * l.c[0] + dot(E1, V) * l.c[1], l.c[2], !!op.cut]); }); });
-    const result = edgesOf(D, nx, ny, s0, t0, h, circles, mask);
-    if (mask) result.rings = traceGrid(mask, nx, ny, s0, t0, h).map(l => simplify(l, h * 0.75));
+    const result = edgesOf(D, nx, ny, s0, t0, h, circles, mask, o.smooth);
+    if (mask) result.rings = traceGrid(mask, nx, ny, s0, t0, h).map(l => simplify(o.smooth ? smooth(l, true) : l, h * 0.75));
     return Object.assign(result, { depth: (s, t) => { const i = Math.floor((s - s0) / h), j = Math.floor((t - t0) / h); return (i < 0 || j < 0 || i >= nx || j >= ny) ? -1e9 : D[j * nx + i]; } });
   }
   // рёбра по карте глубины (скачки, изломы, граница) — общая часть depthView / rayView
-  function edgesOf(D, nx, ny, s0, t0, h, circles, mask) {
+  function edgesOf(D, nx, ny, s0, t0, h, circles, mask, fine) {
+    // Излом виден по разности глубин соседних клеток, а она убывает вместе с
+    // шагом. На мелкой сетке уменьшаем порог, чтобы не терять грани.
+    const crease = fine ? 0.3 * Math.min(1, h / 0.5) : 0.3;
     const thr = 0.8, at = (i, j) => (i < 0 || j < 0 || i >= nx || j >= ny) ? -1e9 : D[j * nx + i];
     const ok = v => v > -1e8;
     const sharp = q => {
@@ -996,7 +1011,7 @@
       if (!(ok(p0) && ok(p3) && ok(p1) && ok(p4))) return false;
       const g0 = p0 - p1, g1 = a - p0, g2 = b - a, g3 = p3 - b, g4 = p4 - p3;
       const ch = Math.max(Math.abs(g2 - g1), Math.abs(g3 - g2));
-      return ch > 0.3 && ch > 3 * Math.max(Math.abs(g1 - g0), Math.abs(g4 - g3)) && d <= thr * 4;
+      return ch > crease && ch > 3 * Math.max(Math.abs(g1 - g0), Math.abs(g4 - g3)) && d <= thr * 4;
     };
     const adj = new Map(), key = (i, j) => i * 100003 + j, link = (p, q) => { [[p, q], [q, p]].forEach(([a, b]) => { const kk = key(a[0], a[1]); const arr = adj.get(kk); if (arr) arr.push(b); else adj.set(kk, [b]); }); };
     // У касательного перехода за границей разреза перепад глубины может быть
@@ -1037,14 +1052,14 @@
     });
     // то, что видно сквозь отверстие (дно, нижележащие детали), не изображается
     const inHole = P2 => (circles || []).some(([cx, cy, r, cut]) => cut && r > 1.5 && P2.every(q => Math.hypot(q[0] - cx, q[1] - cy) < r - 1.2 * h));
-    const out = rest.filter(p => mask || !inHole(p)).map(p => dpOpen(p, h * 0.75)).filter(p => p.length >= 2 && !(p.length === 2 && Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) < (mask ? h*0.9 : 0.6)));
+    const out = rest.filter(p => mask || !inHole(p)).map(p => dpOpen(fine ? smooth(p) : p, h * 0.75)).filter(p => p.length >= 2 && !(p.length === 2 && Math.hypot(p[1][0] - p[0][0], p[1][1] - p[0][1]) < (mask ? h*0.9 : 0.6)));
     return { lines: out, arcs, box: { x1: s0, y1: t0, x2: s0 + nx * h, y2: t0 + ny * h } };
   }
 
   // Границы деталей остаются видимыми даже на одной глубине. Штриховку
   // соседних деталей различаем углом, а при необходимости ещё и шагом.
   function assemblyView({depth,owners,w,h,x0,y0,step}) {
-    const view=edgesOf(depth,w,h,x0,y0,step,[],owners);
+    const view=edgesOf(depth,w,h,x0,y0,step,[],owners,true);
     const areas=new Map();
     for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
       const idx=j*w+i, id=owners[idx];
@@ -1066,7 +1081,7 @@
       const used=new Set([...a.adj].map(other=>areas.get(other).style));
       a.style=0;
       while (used.has(a.style)) a.style++;
-      const rings=traceGrid(mask,nx,ny,x0+a.l*step,y0+a.b*step,step).map(l=>simplify(l,step*0.68)).filter(r=>r.length>=3);
+      const rings=traceGrid(mask,nx,ny,x0+a.l*step,y0+a.b*step,step).map(l=>simplify(smooth(l,true),step*0.68)).filter(r=>r.length>=3);
       if (rings.length) hatches.push({rings,ang:a.style%2 ? -45 : 45,step:2.5+Math.floor(a.style/2)});
     }
     return {...view,hatches};

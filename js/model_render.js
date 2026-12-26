@@ -237,7 +237,8 @@
         return {...item,basis,o,x1,x2,y1,y2,near,far,instance:index+1};
       });
       if (projection) {
-        const step=Math.max(projection.step,Math.sqrt((right-left)*(high-low)/6000000), (right-left)/5000, (high-low)/5000);
+        const [pixels_,side_]=projection.high ? [12000000,7000] : [6000000,5000];
+        const step=Math.max(projection.step,Math.sqrt((right-left)*(high-low)/pixels_), (right-left)/side_, (high-low)/side_);
         w=Math.ceil((right-left)/step)+8;
         h=Math.ceil((high-low)/step)+8;
       }
@@ -484,8 +485,8 @@
     select(null);
     return {select,drive,plane,destroy};
   }
-  function project(items,U,V,step,cut) {
-    return renderer()({model:{items},projection:{U,V,step},cut});
+  function project(items,U,V,step,cut,high) {
+    return renderer()({model:{items},projection:{U,V,step,high},cut});
   }
   root.MODEL_RENDER={mount,project};
 })(typeof window !== 'undefined' ? window : globalThis);

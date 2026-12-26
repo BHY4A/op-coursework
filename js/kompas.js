@@ -829,10 +829,19 @@
       file:d.file, fmt:d.fmt, captions:d.sections.map(q => q.caption)
     }));
     if (sectionSheets.length) M.sectionSheets = sectionSheets;
+    // Сборки, которых нет в 20_assembly: двигатель и отдельные узлы.
+    const wanted=new Set(sh.map(d=>d.native3d?.source).filter(s=>s?.startsWith('razrez_')));
+    if (wanted.size) {
+      const model=sectionModel(R,P,T);
+      M.sectionAssemblies=root.MODEL_CUTS.assemblies(model)
+        .filter(p=>wanted.has('razrez_'+p.target+'.a3d'))
+        .map(p=>({ file:'razrez_'+p.target+'.a3d', code:p.code || p.target, name:p.name, items:p.items,
+          bbox:asmBox({parts:[...p.byFile.values()],asm:{items:p.items}}) }));
+    }
     const sp = specs(R, P, T, { formats: SH.formats }).filter(s => !off.has('c:' + s.file));
     const check = chk ? { clashes: chk.clashes, drawingMismatch: chk.drawingMismatch, lines: (chk.lines || []).map(l => (l.ok ? 'OK ' : '!! ') + l.msg), error: chk.error } : null;
     const tw35 = t => Math.round(root.DRWCORE.tw(t, 3.5) * 100) / 100;
-    return Object.assign({ task: P.task, v: P.v, kdims: T.kompasDims === 'lines' ? 'lines' : 'native', calw: { '8': tw35('8'), '88888888': tw35('88888888') } }, stampInfo(T), M, { specs: sp, sheets: sh.map(sheetData), check });
+    return Object.assign({ task: P.task, v: P.v, kdims: T.kompasDims === 'lines' ? 'lines' : 'native', calw: { '8': tw35('8'), '88888888': tw35('88888888') } }, stampInfo(T), M, { specs: sp, sheets: sh.map(d=>d.native3d ? {...sheetData(d),model3d:d.native3d} : sheetData(d)), check });
   }
   function py(body, d, run) {
     const K = root.KPY || {};
