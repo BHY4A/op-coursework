@@ -186,20 +186,26 @@
     const uwr = uo / O.uChain;
     const uw = O.uw || near(uwr, D.STD.uw);
     rep.eq({ lhs: 'u_{ч}', f: '\\dfrac{u_{общ}}{u_{цеп}}', s: `\\dfrac{${n(uo)}}{${nx(O.uChain)}}`, v: uwr, raw: `${n(uwr)}\\ \\Rightarrow\\ ${nx(uw)}`, d: 'Передаточное отношение червячного редуктора, округляется до стандартного по ГОСТ 2144-76.' });
-    const uc = uo / uw;
-    rep.eq({ lhs: "u_{цеп}'", f: '\\dfrac{u_{общ}}{u_{ч}}', s: `\\dfrac{${n(uo)}}{${nx(uw)}}`, v: uc, d: 'Уточнённое передаточное отношение цепной передачи.' });
+    const pair = W.teeth(uw, O), uc = uo / pair.uf;
+    const uWorm = pair.uf === uw ? 'u_{ч}' : 'u_{ч.факт}';
+    if (pair.uf !== uw) {
+      rep.p(`При числе заходов червяка ${pair.z1} и числе зубьев колеса ${pair.z2} фактическое передаточное отношение равно ${fnum(pair.uf)} (п. 1.4.1). По нему определяем передаточное отношение цепи, частоты вращения и моменты на валах.`);
+    }
+    rep.eq({ lhs: "u_{цеп}'", f: `\\dfrac{u_{общ}}{${uWorm}}`, s: `\\dfrac{${n(uo)}}{${nx(pair.uf)}}`, v: uc, d: 'Уточнённое передаточное отношение цепной передачи.' });
     rep.check(`1{,}5\\le u_{цеп}'=${n(uc)}\\le 3{,}5`, uc >= 1.5 && uc <= 3.5, uc >= 1.5 && uc <= 3.5 ? 'Значение в рекомендуемом интервале.' : 'Значение вне рекомендуемого интервала — измените uцеп или двигатель.');
     rep.h('1.2.4', 'Расчёт частот вращения и крутящих моментов на валах', 3);
-    const kin = (Preq) => {
-      const nI = mo.n, nII = nI / uw, nIII = nII / uc;
-      const PI_ = Preq * O.etaM * O.etaB, PII = PI_ * etaCur * O.etaB, PIII = PII * O.etaCh * O.etaB;
+    const kin = (Preq, chainRatio) => {
+      // До подбора звёздочек используем заданную частоту, после — фактическую.
+      // Выходная мощность задана и не зависит от округления чисел зубьев.
+      const nI = mo.n, nII = nI / pair.uf, nIII = chainRatio === undefined ? P.nout : nII / chainRatio;
+      const PI_ = Preq * O.etaM * O.etaB, PII = PI_ * etaCur * O.etaB, PIII = P.Pout;
       const Tq = (p, nn) => 9550 * p / nn;
       return { nI, nII, nIII, wI: PI * nI / 30, wII: PI * nII / 30, wIII: PI * nIII / 30, PI: PI_, PII, PIII, TI: Tq(PI_, nI), TII: Tq(PII, nII), TIII: Tq(PIII, nIII) };
     };
     let etaCur = etaW0;
     let K = kin(k0.Preq);
     rep.eq({ lhs: 'n_{I}', f: 'n_{эд}', v: K.nI, u: 'мин⁻¹', d: 'Частоты вращения валов определяются последовательным делением на передаточные отношения.' });
-    rep.eq({ lhs: 'n_{II}', f: '\\dfrac{n_{I}}{u_{ч}}', s: `\\dfrac{${n(K.nI)}}{${nx(uw)}}`, v: K.nII, u: 'мин⁻¹' });
+    rep.eq({ lhs: 'n_{II}', f: `\\dfrac{n_{I}}{${uWorm}}`, s: `\\dfrac{${n(K.nI)}}{${nx(pair.uf)}}`, v: K.nII, u: 'мин⁻¹' });
     rep.eq({ lhs: 'n_{III}', f: "\\dfrac{n_{II}}{u_{цеп}'}", s: `\\dfrac{${n(K.nII)}}{${n(uc)}}`, v: K.nIII, u: 'мин⁻¹' });
     rep.eq({ lhs: '\\omega_{I}', f: '\\dfrac{\\pi\\cdot n_{I}}{30}', s: `\\dfrac{\\pi\\cdot ${n(K.nI)}}{30}`, v: K.wI, u: 'рад/с', d: 'Угловые скорости валов.' });
     rep.eq({ lhs: 'P_{I}', f: 'P_{расч}\\cdot \\eta_{м}\\cdot \\eta_{подш}', s: `${n(k0.Preq)}\\cdot ${nx(O.etaM)}\\cdot ${nx(O.etaB)}`, v: K.PI, u: 'кВт', d: 'Мощности на валах с учётом потерь в муфте, передачах и подшипниках.' });
@@ -243,7 +249,7 @@
       rep.eq({ lhs: 'F_{t1}=F_{a2}', f: '\\dfrac{2000\\cdot T_{I}}{d_{1}}', s: `\\dfrac{2000\\cdot ${n(K2.TI)}}{${n(g.d1)}}`, v: Ft1, u: 'Н' });
       rep.eq({ lhs: 'F_{r}', f: 'F_{t2}\\cdot \\dfrac{\\operatorname{tg}\\alpha_{n}}{\\cos\\gamma}', s: `${n(Ft2)}\\cdot \\dfrac{\\operatorname{tg}20^{\\circ}}{\\cos ${F.deg(g.gam)}}`, v: Fr, u: 'Н' });
     }
-    R.K = K2; R.Ft1 = Ft1; R.Ft2 = Ft2; R.Fr = Fr; R.Preq = Preq2; R.eta = eta2; R.etaW = etaCur;
+    R.Ft1 = Ft1; R.Ft2 = Ft2; R.Fr = Fr; R.Preq = Preq2; R.eta = eta2; R.etaW = etaCur;
     const xL = O.xLoad === 'load' ? P.load.reduce((s, [k, t]) => s + k * t, 0) : 0.6;
     if (O.xLoad === 'load') rep.eq({ lhs: 'x', f: '\\dfrac{\\sum T_{i}t_{i}n_{i}}{T_{max}\\sum t_{i}n_{i}}', s: P.load.map(([k, t]) => `${nx(k)}\\cdot ${nx(t)}`).join('+'), v: xL, sig: 3, d: 'Коэффициент, учитывающий характер изменения нагрузки (формула 4.27 [Ч], частота вращения постоянна).', ref: ['ch', 'формула (4.27)'] });
     const st = W.stress(rep, g, { TII: K2.TII, x: xL, Ft2 }, O, mt, ck);
@@ -254,10 +260,11 @@
     rep.p(`Принимается приводная роликовая однорядная цепь типа ПР по ГОСТ 13568-75; ведущая звёздочка устанавливается на тихоходном валу редуктора (вал II) [[met|п. 1.6]]. Коэффициенты эксплуатации [[ch|с. 130]]: <i>K</i><sub>д</sub> = ${fnum(O.Kd, 0)} (${O.Kd === 1 ? 'спокойная нагрузка' : 'нагрузка с толчками'}), <i>K</i><sub>а</sub> = ${fnum(O.Ka, 0)} (<i>a</i> = (30…50)<i>t</i>), <i>K</i><sub>нак</sub> = ${fnum(O.Kn, 0)} (наклон линии центров ${O.chainAngle}°), <i>K</i><sub>рег</sub> = ${fnum(O.Kreg, 0)} (регулировка перемещением опоры), <i>K</i><sub>смаз</sub> = ${fnum(O.Ksm, 0)} (${O.Ksm >= 1.3 ? 'периодическое смазывание' : O.Ksm === 1 ? 'непрерывное смазывание' : 'картерное смазывание'}), <i>K</i><sub>см</sub> = ${fnum(shiftsK(P.Kc), 0)} (${Math.ceil(P.Kc * 3 - 1e-9)}-сменная работа при <i>K</i><sub>сут</sub> = ${fnum(P.Kc, 0)}).`);
     const chn = M.chainCalc(rep, { T: K2.TII, n1: K2.nII, u: uc, Tsym: 'T_{II}', Kd: O.Kd, Ka: O.Ka, Kn: O.Kn, Kreg: O.Kreg, Ksm: O.Ksm, Kp: shiftsK(P.Kc), aRatio: O.aRatio, angle: O.chainAngle, Kv1: O.Kv1, Kv2: O.Kv2 });
     R.chn = chn;
-    const nOut = K2.nII / chn.uf, dn = Math.abs(P.nout - nOut) / P.nout * 100;
-    rep.eq({ lhs: 'n_{вых.факт}', f: '\\dfrac{n_{эд}}{u_{ч.факт}\\cdot u_{цеп.факт}}', s: `\\dfrac{${mo.n}}{${n(g.uf)}\\cdot ${n(chn.uf)}}`, v: mo.n / (g.uf * chn.uf), u: 'мин⁻¹', d: 'Фактическая частота вращения вала зажима.' });
-    rep.check(`\\Delta n=\\dfrac{|n_{вых}-n_{вых.факт}|}{n_{вых}}\\cdot 100\\%=${n(Math.abs(P.nout - mo.n / (g.uf * chn.uf)) / P.nout * 100, 2)}\\%\\ \\le\\ 5\\%`, Math.abs(P.nout - mo.n / (g.uf * chn.uf)) / P.nout * 100 <= 5, '');
-    R.nOut = mo.n / (g.uf * chn.uf);
+    R.K = kin(Preq2, chn.uf);
+    R.nOut = R.K.nIII;
+    const dn = Math.abs(P.nout - R.nOut) / P.nout * 100;
+    rep.eq({ lhs: 'n_{вых.факт}', f: '\\dfrac{n_{эд}}{u_{ч.факт}\\cdot u_{цеп.факт}}', s: `\\dfrac{${mo.n}}{${n(g.uf)}\\cdot ${n(chn.uf)}}`, v: R.nOut, u: 'мин⁻¹', d: 'Фактическая частота вращения вала зажима.' });
+    rep.check(`\\Delta n=\\dfrac{|n_{вых}-n_{вых.факт}|}{n_{вых}}\\cdot 100\\%=${n(dn, 2)}\\%\\ ${dn <= 5 ? '\\le' : '>'}\\ 5\\%`, dn <= 5, '');
     // 1.7 тепловой
     rep = sec('s17', 'gear', 'Тепловой расчёт');
     rep.h('1.7', 'Тепловой расчёт червячного редуктора');
@@ -521,11 +528,11 @@
   // Вал III не входит в редуктор. Координата вдоль него отсчитывается
   // от средней плоскости ведомой звёздочки в сторону траверсы.
   function clampDesign(rep, R, P) {
-    const O = P.O, actual = 9550 * P.Pout / R.nOut, T = Math.max(actual, R.K.TIII);
+    const O = P.O, actual = R.K.TIII, nominal = R.kin0.TIII, T = Math.max(actual, nominal);
     rep.h('1.12.3', 'Приводной вал ведущего зажима кантователя', 3);
     rep.p('Ведомая звёздочка и траверса установлены на противоположных концах вала III. Для выбора диаметра принимаем больший из моментов при заданной и фактической частотах вращения.');
     rep.eq({ lhs:'T_{III.ф}', f:'9550\\cdot P_{т}/n_{вых.факт}', s:'9550\\cdot '+n(P.Pout)+'/'+n(R.nOut), v:actual, u:'Н·м', d:'Момент при фактической частоте вращения зажима.' });
-    rep.eq({ lhs:'T_{III.max}', f:'\\max(T_{III};\\ T_{III.ф})', s:'\\max('+n(R.K.TIII)+';\\ '+n(actual)+')', v:T, u:'Н·м' });
+    rep.eq({ lhs:'T_{III.max}', f:'\\max(T_{III};\\ T_{III.ф})', s:'\\max('+n(nominal)+';\\ '+n(actual)+')', v:T, u:'Н·м' });
     const min = M.torsionD(rep, {lhs:'d_{в3}',T,Tsym:'T_{III.max}',tau:O.tauIII});
     const opt = { T, Tsym:'T_{III.max}', sig:O.sCmRev, exact:O.keyExact };
     const stress = d => 1000*T/M.Wnet(d,M.key(d)).Wp;

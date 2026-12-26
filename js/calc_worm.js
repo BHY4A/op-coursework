@@ -6,6 +6,11 @@
   const PI = Math.PI;
 
   function z1ByU(u) { return u <= 14 ? 4 : u <= 30 ? 2 : 1; }
+  // Одно и то же целое число зубьев нужно уже при расчёте частот и нагрузок.
+  function teeth(u, O) {
+    const z1 = O.z1 || z1ByU(u), z2r = z1 * u, z2 = Math.round(z2r);
+    return { z1, z2r, z2, uf: z2 / z1 };
+  }
   function fPrime(vs, O) {
     const lo = interp(D.WORM_F.vs, D.WORM_F.lo, vs), hi = interp(D.WORM_F.vs, D.WORM_F.hi, vs);
     let f = O.wormGround ? lo : hi;
@@ -75,12 +80,10 @@
     // o: { u, TII, TI, Kpre }
     const R = {};
     rep.h('1.4.1', 'Выбор числа заходов червяка и числа зубьев червячного колеса', 3);
-    const z1 = O.z1 || z1ByU(o.u);
+    const { z1, z2r, z2, uf } = teeth(o.u, O);
     rep.p(`При <i>u</i><sub>ч</sub> = ${fnum(o.u, 0)} принимаем число заходов червяка <i>z</i><sub>1</sub> = ${z1} [[met|п. 1.4.1]].`);
-    const z2r = z1 * o.u, z2 = Math.round(z2r);
     rep.eq({ lhs: 'z_{2}', f: 'z_{1}\\cdot u_{ч}', s: `${z1}\\cdot ${n(o.u)}`, v: z2r, raw: z2r === z2 ? undefined : `${n(z2r)}\\ \\Rightarrow\\ ${z2}`, d: 'Число зубьев червячного колеса (рекомендуется 28…80).' });
     rep.check(`28\\le z_{2}=${z2}\\le 80`, z2 >= 28 && z2 <= 80, '');
-    const uf = z2 / z1;
     rep.eq({ lhs: 'u_{ч.факт}', f: '\\dfrac{z_{2}}{z_{1}}', s: `\\dfrac{${z2}}{${z1}}`, v: uf, d: 'Фактическое передаточное отношение червячной пары.' });
     rep.h('1.4.2', 'Выбор коэффициента диаметра червяка и определение межосевого расстояния', 3);
     let q = O.q || near(0.25 * z2, [8, 10, 12.5, 16, 20]);
@@ -223,5 +226,5 @@
     return R;
   }
 
-  root.WORM = { z1ByU, materials, geometry, check, stress, thermal, fPrime };
+  root.WORM = { z1ByU, teeth, materials, geometry, check, stress, thermal, fPrime };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -147,7 +147,21 @@ svg.fg g[data-tip]:hover .bx2, svg.fg g[data-tip]:hover .bx, svg.fg rect[data-ti
 :root[data-theme="dark"] .dw-img > svg, :root[data-theme="dark"] .dw-big svg { filter: invert(.9) hue-rotate(180deg); }
 .dw-big { display: flex; align-items: flex-start; }
 .dw-big.zoom { display: block; }
+.dl-grid .btn { white-space: normal; text-align: center; line-height: 1.25; }
+.dl-grid .btn svg { flex: none; }
+@media (min-width: 641px) and (max-width: 1280px) {
+  .dl-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 @media (max-width: 640px) {
+  .top .brand > div { min-width: 0; }
+  .top .brand b { overflow-wrap: anywhere; }
+  .form-grid.fg3 { grid-template-columns: repeat(auto-fill, minmax(min(280px, 100%), 1fr)); }
+  .set-rep .form-grid.fg4 { grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); }
+  .opt.has-seg { grid-template-columns: minmax(0, 1fr); }
+  .opt-c, .seg { max-width: 100%; }
+  .seg button { white-space: normal; }
+  .ex-paper pre, .steps-n .btn { overflow-wrap: anywhere; }
+  .steps-n .btn { white-space: normal; max-width: 100%; }
   .dw-bar { position:relative; padding:8px 10px; flex-wrap:wrap; gap:6px; }
   .dw-bar b { font-size:14px; line-height:var(--ctl-h-sm); width:calc(100% - 78px); }
   .dw-bar > span { flex-wrap:wrap; width:100%; }
@@ -156,9 +170,21 @@ svg.fg g[data-tip]:hover .bx2, svg.fg g[data-tip]:hover .bx, svg.fg rect[data-ti
   .dw-bar #dwzoom { right:48px; }
   .dw-bar .dw-png svg, .dw-bar .dw-pdf svg { display:none; }
   .dw-big { padding: 8px; }
-  .data-page .dact .btn, .dl-grid .btn { white-space: normal; text-align: center; line-height: 1.25; }
+  .data-page .dact .btn { white-space: normal; text-align: center; line-height: 1.25; }
   .dl-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .file-row > .btn.sm { justify-self: start; min-height: 30px; }
+}
+@media (max-width: 440px) {
+  .stamp td { white-space: normal; padding-inline: 4px; }
+  .seg button { padding-inline: 6px; }
+  .dl-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 390px) {
+  .top .brand > svg { display: none; }
+  .top .brand b { font-size: 14px; }
+  .opt.has-seg .opt-c { justify-self: stretch; }
+  .seg:is([data-key="awT6"], [data-key="headLine"]) { width: 100%; flex-direction: column; }
+  .seg:is([data-key="awT6"], [data-key="headLine"]) button + button { border-left: 0; border-top: 1px solid var(--line); }
 }
 .file-row > span b { word-break: normal; overflow-wrap: anywhere; }
 .kcat-i:hover { color: var(--accent); }
@@ -201,7 +227,7 @@ svg.fg g[data-tip]:hover .bx2, svg.fg g[data-tip]:hover .bx, svg.fg rect[data-ti
 /* раздел «Чертежи и спецификации»: настройки карточкой, виды — переключаемые метки */
 .dw-opts { margin: 14px 0 16px; }
 .opt-views { grid-template-columns: minmax(0, 1fr); }
-.vgroups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 24px; }
+.vgroups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 12px 24px; }
 .vgroup { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .vgroup-t { font: 600 11px/1.2 var(--f-body); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
 .vgroup small { font-size: 12px; color: var(--muted); }

@@ -318,6 +318,16 @@
       & .st-illustration { display: none; }
       & .dl-grid { grid-template-columns: 1fr; }
     }
+    @media (max-width: 640px) {
+      & .top-in { padding: 8px 12px; }
+      & .var-ctl { margin-right: 0; }
+      & .var-box select { min-width: 0; }
+      & .st-logo { flex: none; }
+    }
+    @media (max-width: 390px) {
+      & .brand .st-logo { display: none; }
+      & .st-name b { font-size: 14px; }
+    }
   }
   @keyframes st-arrive { from { opacity: 0; translate: 0 14px; } }
   @keyframes st-select { from { scale: .94; } }

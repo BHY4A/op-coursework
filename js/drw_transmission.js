@@ -5,6 +5,43 @@
   'use strict';
   const tau = 2 * Math.PI;
   const mark = root.DRWCORE.markDrivePart;
+  // Центры шарниров по дугам обхвата и двум общим касательным.
+  // Отсчёт углов — от первой впадины ведущей звёздочки в КОМПАС.
+  function joints(ch) {
+    const { z1,z2,Lp,a }=ch, r=ch.dd1/2, R=ch.dd2/2;
+    const phi=Math.acos((r-R)/a), start=Math.round(phi*z1/tau);
+    const n1=z1-2*start, parity=(Lp-n1)%2;
+    const n2=2*Math.round((phi*z2/Math.PI-parity)/2)+parity;
+    const n=(Lp-n1-n2)/2, alpha=tau*start/z1, beta=Math.PI*n2/z2;
+    if(!Number.isInteger(n) || n<1)throw Error('Неверное число звеньев цепи');
+    const arc=(x,r,t)=>[x+r*Math.cos(t),r*Math.sin(t)];
+    const p=arc(0,r,alpha),q=arc(a,R,beta), path=[];
+    // Lp округлено до чётного, а размер a соответствует чертежу.
+    // Остаток длины распределяется поровну между свободными ветвями.
+    const free=(i,sign)=>[p[0]+(q[0]-p[0])*i/n,sign*(p[1]+(q[1]-p[1])*i/n)];
+    for(let i=0;i<n;i++)path.push(free(i,1));
+    for(let i=0;i<n2;i++)path.push(arc(a,R,beta-tau*i/z2));
+    for(let i=n;i>0;i--)path.push(free(i,-1));
+    for(let i=0;i<n1;i++)path.push(arc(0,r,-alpha-tau*i/z1));
+    return {path,beta,n,n2};
+  }
+
+  // Профиль звёздочки без ступицы, в координатах плоскости цепи.
+  function sprocket(z,pitch,roller,outer,phase,driven=true) {
+    const points=[], step=tau/z, rr=(0.5025*roller+0.05)/Math.cos(0.165);
+    for(let i=0;i<z;i++) {
+      const t=phase+i*step, c=Math.cos(t), s=Math.sin(t);
+      for(let j=-4;j<=4;j++) {
+        const u=pitch-rr*Math.cos(j*0.33), v=rr*Math.sin(j*0.33)*(driven ? 1+0.003*j*j : 1);
+        points.push([u*c-v*s,u*s+v*c]);
+      }
+      for(const f of [0.405,0.5,0.595])
+        points.push([outer*Math.cos(t+step*f),outer*Math.sin(t+step*f)]);
+    }
+    const web=pitch-rr-Math.min(0.45*roller,0.1*pitch);
+    return {points,web};
+  }
+
   function scene(R, sp, spIt, W2F) {
     const {fx,fy,fz} = W2F(spIt.pos), ax = Math.abs(spIt.axes[0]) > 0.9 ? 0 : 1;
     const ch = R.chn, c1 = [fx,fy,fz], c2 = c1.slice();
@@ -145,19 +182,8 @@
       mask.circle(...pt(a,0),Db*k/2);
     }
     function wheel(center,pitch,maxR,z,shaft,hub,phase,key) {
-      const rootR=pitch-chain.d1*0.52, web=rootR-Math.min(t*0.48,rootR*0.12);
-      const points=[];
-      for(let j=0;j<z;j++) {
-        const d=tau/z;
-        // Впадина повторяет нижнюю часть ролика, угловая привязка
-        // к первому пальцу на дуге исключает смещение на ползуба.
-        for(const [a,r] of [[-0.25,rootR+t*0.13],[-0.14,rootR+t*0.03],[0,rootR],
-            [0.14,rootR+t*0.03],[0.25,rootR+t*0.13],[0.41,maxR],[0.59,maxR]]) {
-          const theta=(j+a)*d+phase;
-          points.push([center+r*Math.cos(theta),r*Math.sin(theta)]);
-        }
-      }
-      poly(points,2);disc(center,0,web);
+      const {points,web}=sprocket(z,pitch,chain.d1,maxR,phase,center!==0);
+      poly(points.map(([x,y])=>[center+x,y]),2);disc(center,0,web);
       disc(center,0,pitch,3);
       if(!mask.inside(...pt(center,0))) {
         disc(center,0,hub/2);disc(center,0,hub/2-3,2);
@@ -168,37 +194,24 @@
       axes(center,0,maxR+pad);
     }
     function chainFace() {
-      // Две внешние касательные к делительным окружностям и дуги обхвата.
-      // Число звеньев замкнутого контура определяется расчётом цепи.
-      const th=Math.acos((f-s)/a), x=Math.cos(th), y=Math.sin(th);
-      const stride=Math.sqrt(a*a-(s-f)**2);
-      const wrap2=2*s*th, wrap1=2*f*(Math.PI-th), total=2*stride+wrap2+wrap1;
-      const link=i=>{
-        let u=i*total/ch.Lp;
-        if(u<=stride)return [f*x+y*u, f*y-x*u];
-        u-=stride;
-        if(u<=wrap2)return [a+s*Math.cos(th-u/s),s*Math.sin(th-u/s)];
-        u-=wrap2;
-        if(u<=stride)return [a+s*x-y*u,-s*y-x*u];
-        u-=stride;
-        return [f*Math.cos(-th-u/f),f*Math.sin(-th-u/f)];
-      };
+      // Пальцы на общем виде совпадают со сборкой и впадинами обоих венцов.
+      const {path,beta,n,n2}=joints(ch);
       // Общая нормаль смежных звеньев замыкает контур на обеих дугах.
-      const joints=Array.from({length:ch.Lp},(_,i)=>{
-        const [x,y]=link(i),[x0,y0]=link((i+ch.Lp-1)%ch.Lp),[x1,y1]=link((i+1)%ch.Lp);
+      const normals=path.map(([x,y],i)=>{
+        const [x0,y0]=path[(i+ch.Lp-1)%ch.Lp],[x1,y1]=path[(i+1)%ch.Lp];
         const norm=pad/Math.hypot(x1-x0,y1-y0);
         return sign=>[x-sign*(y1-y0)*norm,y+sign*(x1-x0)*norm];
       });
       const strips=[];
       for(let i=0;i<ch.Lp;i++){
         const j=(i+1)%ch.Lp;
-        const [u,v]=link(i),[w,h]=link(j),len=Math.hypot(w-u,h-v);
+        const [u,v]=path[i],[w,h]=path[j],len=Math.hypot(w-u,h-v);
         const ux=(w-u)/len,uy=(h-v)/len;
         const rad=pad*(i%2 ? 0.85 : 1), sides=[];
         for(const sign of [-1,1]){
           const p=(a,b)=>[u+ux*a-uy*sign*b,v+uy*a+ux*sign*b];
-          const side=[joints[i](sign),p(len*0.20,rad*0.92),p(len*0.38,rad*0.77),
-            p(len*0.62,rad*0.77),p(len*0.80,rad*0.92),joints[j](sign)];
+          const side=[normals[i](sign),p(len*0.20,rad*0.92),p(len*0.38,rad*0.77),
+            p(len*0.62,rad*0.77),p(len*0.80,rad*0.92),normals[j](sign)];
           poly(side,2,false);
           sides.push(side);
         }
@@ -211,12 +224,10 @@
       // а не на пересечение контуров ролика и пальца.
       // У барабана середину пролёта занимает надпись габаритного
       // размера. Отводим позицию цепи в сторону ведомой звёздочки.
-      const m=link(Math.round((stride*(dr ? 1.30 : 1.5)+wrap2)/total*ch.Lp)-0.5);
-      add('chain',...m);
-      const entry=link(Math.ceil(stride/total*ch.Lp));
-      wheel(0,f,r1,ch.z1,g.dbore,g.dst,th,g.key);
-      wheel(a,s,r2,ch.z2,dr?dr.dr.dv:cl.d,dr?dr.sp.hubD:cl.hubD,
-        Math.atan2(entry[1],entry[0]-a),dr ? (dr.dr.keys || []).find(key=>key.joint==='sprocket2') : cl.key);
+      const i=n+n2+Math.floor(n*(dr ? 0.30 : 0.50));
+      add('chain',(path[i][0]+path[i+1][0])/2,(path[i][1]+path[i+1][1])/2);
+      wheel(0,f,r1,ch.z1,g.dbore,g.dst,0,g.key);
+      wheel(a,s,r2,ch.z2,dr?dr.dr.dv:cl.d,dr?dr.sp.hubD:cl.hubD,beta,dr ? (dr.dr.keys || []).find(key=>key.joint==='sprocket2') : cl.key);
       mask.circle(...pt(0,0),r1*k);
       mask.circle(...pt(a,0),r2*k);
     }
@@ -459,5 +470,5 @@
     }
     return cut;
   }
-  root.DRWTRANSMISSION = { scene, draw, shortenPair };
+  root.DRWTRANSMISSION = { scene, draw, shortenPair, joints, sprocket };
 })(typeof window !== 'undefined' ? window : globalThis);

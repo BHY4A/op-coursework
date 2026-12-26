@@ -42,23 +42,22 @@
     };
     const gearTable = (m, z, d, extra) => [['Модуль', 'm', fnum(m, 0)], ['Число зубьев', 'z', String(z)], ['Тип зуба', '—', 'прямой'], ['Исходный контур', '—', 'ГОСТ 13755-2015'], ['Коэффициент смещения', 'x', '0'], ['Степень точности', '—', '8-B ГОСТ 1643-81'], ['Делительный диаметр', 'd', fnum(d, 4)]].concat(extra || []);
     const dShaft = (pd, segs) => { const L = sumL(segs); const sc = L <= 330 ? 1 : L <= 600 ? 0.5 : 0.4; drawings.push({ part: pd.id, file: pd.id + '.cdw', format: 'A1', landscape: true, scale: sc, scaleText: sc === 1 ? '1:1' : sc === 0.5 ? '1:2' : '1:2,5', vx: 40, vy: 160, notes: notesShaft(segs), tx: 25, ty: 70 }); };
-    const dWheel = (pd, table) => { const da = pd.geom.da || pd.geom.De || 200; const sc = da <= 230 ? 1 : da <= 460 ? 0.5 : 0.4; drawings.push({ part: pd.id, file: pd.id + '.cdw', format: 'A1', landscape: true, scale: sc, scaleText: sc === 1 ? '1:1' : sc === 0.5 ? '1:2' : '1:2,5', vx: 140, vy: 150, notes: ['1. 240…280 HB.', '2. *Размеры для справок.', '3. Неуказанные радиусы скруглений 2 мм max.', '4. Неуказанные предельные отклонения размеров: отверстий +t2, валов −t2, остальных ±t2/2.'], tx: 25, ty: 70, table, tabX: 300, tabY: 275 }); };
+    const dWheel = (pd, table, notes) => { const da = pd.geom.da || pd.geom.De || 200; const sc = da <= 230 ? 1 : da <= 460 ? 0.5 : 0.4; drawings.push({ part: pd.id, file: pd.id + '.cdw', format: 'A1', landscape: true, scale: sc, scaleText: sc === 1 ? '1:1' : sc === 0.5 ? '1:2' : '1:2,5', vx: 140, vy: 150, notes: notes || ['1. 240…280 HB.', '2. *Размеры для справок.', '3. Неуказанные радиусы скруглений 2 мм max.', '4. Неуказанные предельные отклонения размеров: отверстий +t2, валов −t2, остальных ±t2/2.'], tx: 25, ty: 70, table, tabX: 300, tabY: 275 }); };
     const H = R.H || {};
     const box = (L, B, Hh, bores, up) => add('korpus', 'Корпус', 'housing', { L: r1(L), B: r1(B), H: r1(Hh), del: H.del || 8, flange: Math.round((H.K2 || 30) * 0.8), p: H.p || 20, up: up || 'z', bores }, 'СЧ15 ГОСТ 1412-85', { density: 7.1 });
     if (R.task === 3) {
       const g = R.g, w = R.wheel, kW = keyOf(R, 'wheel'), kS = keyOf(R, 'sprocket'), chn = R.chn, dims = R.dims, L = R.L;
-      const sI = segsOut(sh.I), sII = segsOut(sh.II);
+      // Дробные длины опор складываются до вычисления положения ступиц.
+      const sI = segsOut(sh.I,true), sII = segsOut(sh.II,true);
       const xw = midOf(sI, s => s.gear), xh = midOf(sII, s => /ступиц/.test(s.name)), xs = midOf(sII, s => /звёздочк/.test(s.name));
       const zb = -(g.da1 / 2 + (H.gapBot || 30)), Hh = g.aw + g.daM2 / 2 + (H.gap || 10) + (H.del || 8) - zb;
       const pk = box(L.l1c + 2 * (H.del || 8) + 20, L.l2c + 2 * (H.del || 8), Hh, [{ axis: 'x', y: 0, z: r1(-zb - Hh / 2), D: R.b1.D }, { axis: 'y', x: 0, z: r1(g.aw - zb - Hh / 2), D: R.b2.D }]);
       const p1 = add('val_cherv', 'Червяк', 'shaft', { segs: sI }, 'Сталь 45 ГОСТ 1050-2013');
       const p2_ = add('val_kolesa', 'Вал червячного колеса', 'shaft', { segs: sII });
       const p3 = add('koleso_cherv', 'Колесо червячное', 'wormwheel', wheelGeom({ da: g.da2, daM: g.daM2, z1: g.z1, df: g.df2, d: g.d2, b: g.b2, aw: g.aw, Ra: g.Ra, z: g.z2, m: g.m, dbore: w.dpos, dst: w.dst, lst: w.lst, e: w.e, d0: w.del0, key: keyDim(kW) }), R.mt.mat.name + (R.mt.mat.type === 'ci' ? '' : ' / СЧ15'), { density: 7.6 });
-      const p4 = add('zvezdochka', 'Звёздочка ведущая', 'sprocket', { z: chn.z1, t: chn.t, dd: r1(chn.dd1), De: r1(chn.De1), d1: chn.chain.d1, b: r1(0.93 * chn.chain.Bvn - 0.15), dbore: dims.dv2, dst: Math.round(1.6 * dims.dv2), lst: dims.lv2, key: keyDim(kS) });
+      const p4 = add('zvezdochka', 'Звёздочка ведущая', 'sprocket', { z: chn.z1, t: chn.t, dd: chn.dd1, De: chn.De1, d1: chn.chain.d1, b: 0.93 * chn.chain.Bvn - 0.15, dbore: dims.dv2, dst: Math.round(1.6 * dims.dv2), lst: dims.lv2, key: keyDim(kS) });
       asm.push({ file: pk.file, pos: [xw, 0, zb + Hh / 2], axes: AX_X }, { file: p1.file, pos: [0, 0, 0], axes: AX_X }, { file: p2_.file, pos: [xw, -xh, g.aw], axes: AX_Y }, { file: p3.file, pos: [xw, 0, g.aw], axes: AX_Y }, { file: p4.file, pos: [xw, xs - xh, g.aw], axes: AX_Y });
       dShaft(p1, sI); dShaft(p2_, sII);
-      dWheel(p3, gearTable(g.m, g.z2, g.d2, [['Коэф. диаметра червяка', 'q', fnum(g.q, 0)], ['Число витков червяка', 'z1', String(g.z1)], ['Межосевое расстояние', 'aw', fnum(g.aw, 4)]]));
-      dWheel(p4, [['Шаг цепи', 't', fnum(chn.t, 0)], ['Число зубьев', 'z', String(chn.z1)], ['Диаметр ролика', 'd1', fnum(chn.chain.d1, 0)], ['Делительный диаметр', 'dд', fnum(chn.dd1, 4)], ['Цепь', '—', chn.code + ' ГОСТ 13568-75']]);
       const {d,D:neck,hubL,hubD,bar,key} = R.clamp;
       const segs = [
         {d,l:hubL,name:'под ступицу ведомой звёздочки',key:keyDim(key)},
@@ -67,15 +66,19 @@
       ];
       const shaft = add('val_zazhima','Вал приводной зажима','shaft',{segs});
       shaft.code = code + ' 03.00.01';
-      dShaft(shaft,segs);
       const star = add('zvezdochka_vedomaya','Звёздочка ведомая','sprocket',{
         z:chn.z2,t:chn.t,dd:chn.dd2,De:chn.De2,d1:chn.chain.d1,b:0.93*chn.chain.Bvn-0.15,
         dbore:d,dst:hubD,lst:hubL,key:keyDim(key)
       });
       star.code = code + ' 03.00.02';
-      dWheel(star,[['Шаг цепи','t',fnum(chn.t,2)],['Число зубьев','z',String(chn.z2)],
-        ['Диаметр ролика','d1',fnum(chn.chain.d1,2)],['Делительный диаметр','dд',fnum(chn.dd2,4)],
-        ['Цепь','—',chn.code+' ГОСТ 13568-75']]);
+      // В params.json сохраняем таблицы и требования рабочих чертежей.
+      // У червячного колеса свой стандарт, у обеих звёздочек один шаг и ролик.
+      const addWheel = pd => {
+        const info = root.DRAWINGS.partInfo(R,{parts},pd);
+        dWheel(pd,info.table,info.notes);
+      };
+      addWheel(p3); addWheel(p4);
+      dShaft(shaft,segs); addWheel(star);
     } else if (R.task === 6) {
       const gB = R.gB, gT = R.gT, w2 = R.w2, w4 = R.w4, L = R.L, chn = R.chn, dims = R.dims;
       const sI = segsOut(sh.I), sII = segsOut(sh.II), sIII = segsOut(sh.III).reverse();
@@ -930,7 +933,7 @@
         h += `<h3>${p.code ? esc(p.code) + ' — ' : ''}${esc(p.name)}${p.file ? ' <small>(' + esc(p.file) + ')</small>' : ''}</h3>` + tbl('Размеры крышки (полупрофиль для «Вращения»)', ['Параметр', 'Значение'], [['Диаметр центрирующего пояска D', fnum(g.D, 4)], ['Диаметр фланца', fnum(g.Df, 4)], ['Толщина фланца', fnum(g.tf, 4)], ['Длина пояска', fnum(g.ls, 4)], ['Отверстие под манжету', g.dSeal ? fnum(g.dSeal, 4) : '—'], ['Винты', `${g.n} × М${g.dks}`]]);
       } else {
         const rows = [['Число зубьев z', g.z], ['Модуль / шаг', fnum(g.m || g.mte || g.t, 4)], ['Диаметр вершин', fnum(g.da || g.dae || g.De, 4)], ['Диаметр впадин', g.df || g.dfe ? fnum(g.df || g.dfe, 4) : '—'], ['Ширина венца b', fnum(g.b, 4)], ['Отверстие ступицы', fnum(g.dbore, 4)], ['Диаметр ступицы', fnum(g.dst, 4)], ['Длина ступицы', fnum(g.lst, 4)], ['Толщина диска e', g.e ? fnum(g.e, 4) : '—'], ['Шпоночный паз ступицы b×t₂', g.key ? `${g.key.b}×${fnum(g.key.t2, 0)}` : '—']];
-        if (p.kind === 'wormwheel') rows.push(['Наибольший диаметр daM2', fnum(g.daM, 4)], ['Радиус выемки Ra (центр на оси червяка, aw = ' + fnum(g.aw, 4) + ')', fnum(g.Ra, 4)]);
+        if (p.kind === 'wormwheel') rows.push(['Наибольший диаметр daM2', fnum(g.daM, 4)], ['Радиус выемки Ra (центр на оси червяка, aw = ' + fnum(g.aw, 0) + ')', fnum(g.Ra, 4)]);
         if (p.kind === 'bevel') rows.push(['Угол делительного конуса δ', F.degTxt(g.delta)], ['Внешнее конусное расстояние Re', fnum(g.Re, 4)]);
         if (p.kind === 'sprocket') rows.push(['Делительный диаметр dд', fnum(g.dd, 4)], ['Диаметр ролика цепи d₁', fnum(g.d1, 4)]);
         h += `<h3>${p.code ? esc(p.code) + ' — ' : ''}${esc(p.name)}${p.file ? ' <small>(' + esc(p.file) + ')</small>' : ''}</h3>` + tbl('Размеры (полупрофиль для «Вращения»: ступица → диск → обод)', ['Параметр', 'Значение'], rows);

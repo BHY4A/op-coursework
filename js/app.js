@@ -27,7 +27,7 @@
     org: 'МИНОБРНАУКИ РОССИИ\nФедеральное государственное бюджетное образовательное учреждение\nвысшего образования\n«Казанский национальный исследовательский технологический университет»\n(ФГБОУ ВО «КНИТУ»)',
     dept: 'ОКПМ', discipline: 'Основы проектирования', topic: '', group: '', student: '', teacher: '', normo: '', city: 'Казань', year: String(new Date().getFullYear()),
     code: '', logo: true, explain: true, watermark: false, frame: true, readable: true, codePlain: true, listings: false, intro: true,
-    eqNum: true, numSec: false, where: true, refs: 'num', headLine: 'single', line1: false
+    eqNum: true, numSec: false, where: true, refs: 'num', headLine: 'single', line1: false, compact: true
   };
   const KEY = { st: 'op-state', auto: 'op-autosave', slots: 'op-slots', title: 'op-title', check: 'op-check', theme: 'op-theme' };
   const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
@@ -278,6 +278,7 @@
   const DPV = {
     frame: { vals: [[false, 'Без рамки'], [true, 'С рамкой (ГОСТ 2.104)']], page: v => v ? dPaper(`<p>…расчёт тихоходного вала.</p><div class="ex-stamp"><span>Изм.</span><span>Лист</span><span>${esc(S.T.code || codeDefault())} 00.00.00 ПЗ</span><span>7</span></div>`, 'framed') : dPaper('<p>…расчёт тихоходного вала.</p><p class="foot">7</p>') },
     logo: { vals: [[false, 'Без логотипа'], [true, 'С логотипом']], page: v => dPaper(`${v ? '<b class="ex-logo">КНИТУ</b>' : ''}<p>МИНОБРНАУКИ РОССИИ</p><p>Федеральное государственное бюджетное образовательное учреждение высшего образования</p><p>«Казанский национальный исследовательский технологический университет»</p>`, 'title') },
+    compact: { vals: [[true, 'Компактная'], [false, 'Развёрнутая']], page: v => dPaper(v ? '<p>Окружная сила на колесе &nbsp; ' + DEQ + '</p>' : '<p>Окружная сила на колесе</p><div class="ex-math">' + DEQ + '</div>') },
     explain: { vals: [[false, 'Только формулы'], [true, 'С пояснениями']], page: v => dPaper(`${v ? '<p>Окружная сила на колесе определяется передаваемым моментом и делительным диаметром:</p>' : ''}<div class="ex-math">${DEQ}</div>`) },
     where: { vals: [[false, 'Без расшифровки'], [true, 'С «где …» (как в методичке)']], page: v => dPaper(`<div class="ex-math">F<sub>t2</sub> = 2·10³·T<sub>II</sub>/d<sub>2</sub></div>${v ? '<p class="where">где T<sub>II</sub> – момент на тихоходном валу, Н·м; d<sub>2</sub> – делительный диаметр колеса, мм.</p>' : ''}`) },
     eqNum: { vals: [[false, 'Без номеров'], [true, 'С номерами']], page: v => dPaper(`<div class="ex-math">${DEQ}${v ? '<span class="ex-no">(12)</span>' : ''}</div>`) },
@@ -519,13 +520,14 @@
           <div class="opts">
             ${docRow('Рамка с основной надписью', 'По ГОСТ 2.104: на первом листе «Содержание» — форма 2 (40 мм), на остальных — форма 2а (15 мм). Без рамки — номер страницы внизу по центру (КНИТУ 2023).', sw('frame'))}
             ${docRow('Логотип КНИТУ', 'Над шапкой титульного листа.', sw('logo'))}
-            ${docRow('Пояснения к формулам', 'Перед формулой — абзац о том, что считается и зачем.', sw('explain'))}
+            ${docRow('Вёрстка полной записки', 'Ориентир в Word — 30–40 страниц при стандартных настройках без листингов. В компактной версии расчёты набраны с одинарным интервалом, 11–12 пт. Все формулы и подстановки сохранены.', seg('T', 'compact', S.T.compact !== false, [[true, 'Компактная'], [false, 'Развёрнутая']], 'bool'))}
+            ${docRow('Пояснения к формулам', 'Краткое описание рассчитываемой величины рядом с формулой или перед ней.', sw('explain'))}
             ${docRow('Расшифровка обозначений «где …»', 'Под формулой — значения новых символов с единицами.', sw('where'))}
             ${docRow('Номера формул', '(1), (2)… у правого края строки. Выключено — формулы без номеров.', sw('eqNum'))}
             ${docRow('Нумерация формул, таблиц и рисунков', 'Сквозная — 1, 2, 3…; в пределах раздела — 1.1, 1.2, 2.1… (ГОСТ 2.105 допускает обе).', seg('T', 'numSec', !!S.T.numSec, [[false, 'Сквозная'], [true, 'По разделам']], 'bool'))}
             ${docRow('Ссылки на источники в тексте', 'Только номер — [1], как в примере методички; с местом — [1, с. 5]; без ссылок — убираются из текста, список источников остаётся.', seg('T', 'refs', S.T.refs || 'num', [['num', '[1]'], ['full', '[1, с. 5]'], ['none', 'Нет']], 'str'))}
             ${docRow('Линия под шапкой таблицы', 'ГОСТ 2.105 требует только отделить шапку линией — обычно одинарной. Двойная или утолщённая — если так принято у преподавателя.', seg('T', 'headLine', S.T.headLine || 'single', [['single', 'Одинарная'], ['double', 'Двойная'], ['thick', 'Толстая']], 'str'))}
-            ${docRow('Межстрочный интервал', 'Основной текст записки; обычно требуется полуторный.', seg('T', 'line1', !!S.T.line1, [[false, '1,5'], [true, '1,0']], 'bool'))}
+            ${docRow('Межстрочный интервал', 'В компактной версии влияет на текст введения и заключения. В развёрнутой — также на текст расчётных разделов.', seg('T', 'line1', !!S.T.line1, [[false, '1,5'], [true, '1,0']], 'bool'))}
             ${docRow('Подложка на рисунках', '«Замените рисунком из КОМПАС» — что вставить и откуда взять (какой файл, вид, разрез).', sw('watermark'))}
             ${docRow('Улучшение читаемости', 'Не разрывать формулу с поясняющим абзацем, таблицы и подписи рисунков между страницами.', sw('readable'))}
             ${docRow('Листинги макросов КОМПАС в приложении', 'Тексты Python-макросов — приложением к записке.', sw('listings'))}
@@ -1437,6 +1439,7 @@
     $('#theme').onclick = themeToggle;
     const setTopH = () => document.documentElement.style.setProperty('--top-h', $('.top').offsetHeight + 'px');
     window.addEventListener('resize', setTopH); setTopH();
+    if (window.ResizeObserver) new ResizeObserver(setTopH).observe($('.top'));
     window.addEventListener('suite:style', () => { window.OP_STUDIO?.render(S, go); setTopH(); });
     load(); loadT();
     const au = lsGet(KEY.auto);

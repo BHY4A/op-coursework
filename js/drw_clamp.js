@@ -28,6 +28,9 @@
     const {d,D,hubL,hubD,bar,center,supportL,bossD,sleeveD,sleeveL,key,
       w,b,tb,hx,hy,h,j}=g;
     const H=f.tr+f.Hin+R.g.aw, r=ch.De2/2, step=ch.dd2/2;
+    // Вид А со стороны траверсы зеркален виду со стороны цепи.
+    const {beta}=root.DRWTRANSMISSION.joints(ch);
+    const {points:tooth,web}=root.DRWTRANSMISSION.sprocket(ch.z2,step,ch.chain.d1,r,Math.PI-beta);
     const rr=hubD/2, edge=hubL/2, boss=bossD/2, rs=sleeveD/2, ra=d/2;
     const sides=[-1,1], Half=(0.93*ch.chain.Bvn-0.15)/2;
     const items=sp.sections.flatMap(s=>s.items).filter(it=>it.pos);
@@ -57,7 +60,6 @@
       // В осевом разрезе вал, шпонки и крепёж не рассекаются.
       for(const sign of sides) {
         const bottom=sign<0 ? -ra : ra+key.t2;
-        const web=step-(0.5025*ch.chain.d1+0.05)/Math.cos(0.165)-0.45*ch.chain.d1;
         const rim=Half, thin=0.66*rim;
         area([[-edge,bottom],[-edge,sign*rr],[-thin,sign*rr],[-thin,sign*web],
           [-rim,sign*web],[-rim,sign*(r-3)],[-rim+3,sign*r],[rim-3,sign*r],
@@ -128,14 +130,7 @@
         }
       };
       arc(step,3);
-      arc(step-ch.chain.d1,1);
-      const tooth=[];
-      const diff=2*Math.PI/ch.z2, foot=step-ch.chain.d1/2;
-      for(let i=0;i<ch.z2;i++)for(const [angle,radius] of [[-0.26,foot+ch.t*0.15],[-0.14,foot+ch.t*0.04],
-        [0,foot],[0.14,foot+ch.t*0.04],[0.26,foot+ch.t*0.15],[0.39,r],[0.61,r]]) {
-        const t=(angle+i)*diff;
-        tooth.push([radius*Math.cos(t),radius*Math.sin(t)]);
-      }
+      arc(web,1);
       tooth.forEach((v,i)=>cover.clip(...v,...tooth[(i+1)%tooth.length]).forEach(q=>L(...q)));
       mark('star');
       sh.rect(F(-w),Y(-H),F(w),Y(plate));

@@ -21,17 +21,7 @@
   // соответствуют центрам роликов, кромки зубьев ограничены De.
   function wheel(g,phase=0) {
     const { z, pitch, roller, outer, hub, d, b, lo, hi, key }=g;
-    const points=[], step=tau/z, rr=(0.5025*roller+0.05)/Math.cos(0.165);
-    for(let i=0;i<z;i++) {
-      const t=phase+i*step, c=Math.cos(t), s=Math.sin(t);
-      for(let j=-4;j<=4;j++) {
-        const u=pitch-rr*Math.cos(j*0.33), v=rr*Math.sin(j*0.33)*(1+0.003*j*j);
-        points.push([u*c-v*s,u*s+v*c]);
-      }
-      for(const f of [0.405,0.5,0.595])
-        points.push([outer*Math.cos(t+step*f),outer*Math.sin(t+step*f)]);
-    }
-    const web=pitch-rr-Math.min(0.45*roller,0.1*pitch);
+    const {points,web}=root.DRWTRANSMISSION.sprocket(z,pitch,roller,outer,phase);
     const ops=[op('Венец, зубьев '+z,-b/2,b/2,{p:points}),
       op('Выточка венца',-b/2-1,-b*0.33,circle(web),true),
       op('Выточка венца',b*0.33,b/2+1,circle(web),true),
@@ -67,27 +57,6 @@
       op('Шестигранная головка',-s.H,0,ngon(s.S/Math.sqrt(3))),
       cyl('Стержень',-0.3,s.Lbolt,s.bolt/2)
     ],pos(-s.tw),axes,dark);
-  }
-
-  // Центры шарниров по дугам обхвата и двум общим касательным.
-  // Отсчёт углов — от первой впадины ведущей звёздочки в КОМПАС.
-  function joints(ch) {
-    const { z1,z2,Lp,a }=ch, r=ch.dd1/2, R=ch.dd2/2;
-    const phi=Math.acos((r-R)/a), start=Math.round(phi*z1/tau);
-    const n1=z1-2*start, parity=(Lp-n1)%2;
-    const n2=2*Math.round((phi*z2/Math.PI-parity)/2)+parity;
-    const n=(Lp-n1-n2)/2, alpha=tau*start/z1, beta=Math.PI*n2/z2;
-    if(!Number.isInteger(n) || n<1)throw Error('Неверное число звеньев цепи');
-    const arc=(x,r,t)=>[x+r*Math.cos(t),r*Math.sin(t)];
-    const p=arc(0,r,alpha),q=arc(a,R,beta), path=[];
-    // Lp округлено до чётного, а размер a соответствует чертежу.
-    // Остаток длины распределяется поровну между свободными ветвями.
-    const free=(i,sign)=>[p[0]+(q[0]-p[0])*i/n,sign*(p[1]+(q[1]-p[1])*i/n)];
-    for(let i=0;i<n;i++)path.push(free(i,1));
-    for(let i=0;i<n2;i++)path.push(arc(a,R,beta-tau*i/z2));
-    for(let i=n;i>0;i--)path.push(free(i,-1));
-    for(let i=0;i<n1;i++)path.push(arc(0,r,-alpha-tau*i/z1));
-    return {path,beta};
   }
 
   function chain(ch,path,place) {
@@ -285,7 +254,7 @@
       add(id,name,seen.has(id)?null:ops,pos,X.concat(Y),color);
       seen.add(id);
     }
-    const {path,beta}=joints(R.chn);
+    const {path,beta}=root.DRWTRANSMISSION.joints(R.chn);
     chain(R.chn,path,place);
     if(R.task===3)clamp(R,q,beta,place);
     if(R.task===6)conveyor(R,q,beta,place);

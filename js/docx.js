@@ -8,7 +8,7 @@
   const tw = mm => Math.round(mm * MM);
 
   function Doc(opt) {
-    this.opt = Object.assign({ font: 'Times New Roman', size: 28, line: 360, indent: 709, margins: { top: 20, right: 15, bottom: 20, left: 30 } }, opt || {});
+    this.opt = Object.assign({ font: 'Times New Roman', size: 28, calcSize: 28, line: 360, indent: 709, margins: { top: 20, right: 15, bottom: 20, left: 30 } }, opt || {});
     this.body = []; this.media = []; this.imgId = 0; this.hf = []; this.shapeId = 0;
   }
   Doc.prototype.runs = function (segs, base) {
@@ -18,7 +18,7 @@
       const o = Object.assign({}, base, s);
       if (o.br) return '<w:r><w:br/></w:r>';
       if (o.tab) return '<w:r><w:tab/></w:r>';
-      if (o.field) return `<w:r>${o.size ? `<w:rPr><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/></w:rPr>` : ''}<w:fldChar w:fldCharType="begin"/></w:r><w:r>${o.size ? `<w:rPr><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/></w:rPr>` : ''}<w:instrText xml:space="preserve"> ${o.field} </w:instrText></w:r><w:r>${o.size ? `<w:rPr><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/></w:rPr>` : ''}<w:fldChar w:fldCharType="separate"/></w:r><w:r>${o.size ? `<w:rPr><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/></w:rPr>` : ''}<w:t>${xe(o.t || '1')}</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+      if (o.field) return `<w:r>${o.size ? `<w:rPr><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/></w:rPr>` : ''}<w:fldChar w:fldCharType="begin" w:dirty="true"/></w:r><w:r>${o.size ? `<w:rPr><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/></w:rPr>` : ''}<w:instrText xml:space="preserve"> ${o.field} </w:instrText></w:r><w:r>${o.size ? `<w:rPr><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/></w:rPr>` : ''}<w:fldChar w:fldCharType="separate"/></w:r><w:r>${o.size ? `<w:rPr><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/></w:rPr>` : ''}<w:t>${xe(o.t || '1')}</w:t></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`;
       let rpr = '';
       if (o.font) rpr += `<w:rFonts w:ascii="${o.font}" w:hAnsi="${o.font}" w:cs="${o.font}"/>`;
       if (o.b) rpr += '<w:b/><w:bCs/>';
@@ -73,6 +73,7 @@
     if (p.keepNext) s += '<w:keepNext/>';
     if (p.keepLines) s += '<w:keepLines/>';
     if (p.pageBreakBefore) s += '<w:pageBreakBefore/>';
+    else if (p.pageBreakBefore === false) s += '<w:pageBreakBefore w:val="0"/>';
     if (p.tabs) s += '<w:tabs>' + p.tabs.map(t => `<w:tab w:val="${t.val || 'left'}"${t.leader ? ` w:leader="${t.leader}"` : ''} w:pos="${t.pos}"/>`).join('') + '</w:tabs>';
     if (p.spacing) s += `<w:spacing${p.spacing.before !== undefined ? ` w:before="${p.spacing.before}"` : ''}${p.spacing.after !== undefined ? ` w:after="${p.spacing.after}"` : ''}${p.spacing.line !== undefined ? ` w:line="${p.spacing.line}" w:lineRule="${p.spacing.rule || 'auto'}"` : ''}/>`;
     if (p.indent !== undefined || p.left !== undefined || p.right !== undefined) s += `<w:ind${p.left !== undefined ? ` w:left="${p.left}"` : ''}${p.right !== undefined ? ` w:right="${p.right}"` : ''}${p.indent !== undefined ? (p.indent >= 0 ? ` w:firstLine="${p.indent}"` : ` w:hanging="${-p.indent}"`) : ''}/>`;
@@ -90,6 +91,21 @@
   Doc.prototype.pageBreak = function () { this.body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); return this; };
   Doc.prototype.math = function (omml, p) {
     this.body.push(`<w:p>${this.pPr(Object.assign({ indent: 0, align: 'center', spacing: { before: 120, after: 120 } }, p || {}))}<m:oMathPara><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>${omml}</m:oMathPara></w:p>`); return this;
+  };
+  // В одной неделимой строке помещаем название величины, расчёт и номер.
+  // Если формула широкая, название выносится над ней, освобождая левую колонку.
+  Doc.prototype.calcRow = function (caption, expressions, num, keepNext) {
+    const W = this.textW(), left = caption ? tw(51) : 0, right = num ? 900 : 0;
+    const cells = [];
+    const para = (align, content) => '<w:p>' + this.pPr({
+      style: 'Calculation', keepNext, align, spacing: { before: 10, after: 10, line: 240 }
+    }) + content + '</w:p>';
+    if (left) cells.push([left, para('left', this.runs(this.htmlSegs(caption)))]);
+    cells.push([W - left - right, expressions.map(om => para('center', om)).join('')]);
+    if (right) cells.push([right, para('right', this.runs('(' + num + ')'))]);
+    const grid = cells.map(([w]) => `<w:gridCol w:w="${w}"/>`).join('');
+    const row = cells.map(([w, p]) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${p}</w:tc>`).join('');
+    return this.raw(`<w:tbl><w:tblPr><w:tblW w:w="${W}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${grid}</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>${row}</w:tr></w:tbl>`);
   };
   /* формула по центру с номером у правого края (ГОСТ 2.105): таблица без границ */
   Doc.prototype.mathNum = function (omml, num, keepNext) {
@@ -144,7 +160,7 @@
   Doc.prototype.toc = function (entries) {
     const tabs = [{ val: 'right', leader: 'dot', pos: this.textW() }];
     const pr = (lvl) => this.pPr({ style: 'TOC' + lvl, tabs, indent: 0, left: (lvl - 1) * 280 });
-    let x = `<w:p>${pr(1)}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-3" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
+    let x = `<w:p>${pr(1)}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
     entries.forEach((e, k) => {
       if (k > 0) x += `<w:p>${pr(e.lvl)}`;
       x += this.runs(e.t) + '<w:r><w:tab/></w:r>' + this.runs(String(e.page || ''));
@@ -238,17 +254,18 @@
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${o.font}" w:eastAsia="${o.font}" w:hAnsi="${o.font}" w:cs="${o.font}"/><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/><w:lang w:val="ru-RU" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="both"/></w:pPr></w:style>
-${hd('Heading1', 'heading 1', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="360"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
-${hd('Heading2', 'heading 2', 1, `<w:spacing w:before="360" w:after="360"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
-${hd('Heading3', 'heading 3', 2, `<w:spacing w:before="240" w:after="240"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
-${hd('StructHead', 'Struct Heading', 0, '<w:pageBreakBefore/><w:spacing w:before="0" w:after="360"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>', '<w:b/><w:bCs/>')}
+${hd('Heading1', 'heading 1', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 60 : 360}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
+${hd('Heading2', 'heading 2', 1, `<w:spacing w:before="${o.compact ? 120 : 360}" w:after="${o.compact ? 60 : 360}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
+${hd('Heading3', 'heading 3', 2, `<w:spacing w:before="${o.compact ? 120 : 240}" w:after="${o.compact ? 60 : 240}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
+${hd('StructHead', 'Struct Heading', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 120 : 360}"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, '<w:b/><w:bCs/>')}
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="TocHead"><w:name w:val="Toc Heading Plain"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="360"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="toc 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:ind w:left="280" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="toc 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:ind w:left="280" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOC3"><w:name w:val="toc 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:ind w:left="560" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepLines/><w:spacing w:before="120" w:after="240" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepLines/><w:spacing w:before="${o.compact ? 60 : 120}" w:after="${o.compact ? 80 : 240}" w:line="${o.compact ? 240 : o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableCaption"><w:name w:val="Table Caption"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="60" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr><w:rPr><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="Calculation"><w:name w:val="Calculation"/><w:basedOn w:val="TableText"/><w:pPr><w:widowControl w:val="0"/></w:pPr><w:rPr><w:sz w:val="${o.calcSize}"/><w:szCs w:val="${o.calcSize}"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="Where"><w:name w:val="Where"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr><w:rPr>${o.codePlain ? '<w:sz w:val="24"/><w:szCs w:val="24"/>' : '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="20"/><w:szCs w:val="20"/>'}</w:rPr></w:style>
 <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>

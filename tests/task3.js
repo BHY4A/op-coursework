@@ -31,6 +31,31 @@ module.exports = function checkTurner(ctx, R, P, T, F, sheets, exported, fail) {
     const views=page('obshiy_vid').sh.cutViews;
     eq(views.length===2 && [1,2].every(v=>views.some(q=>q.u===0 && q.ku<0 && q.v===v && q.kv>0)),
       'ориентация двух проекций');
+    for(const [id,segments] of [['val_cherv',R.shafts.I],['val_kolesa',R.shafts.II]]) {
+      const actual=part(id).geom.segs;
+      eq(segments.length===actual.length && segments.every((s,i)=>close(s.d,actual[i].d) && close(s.l,actual[i].l)),
+        id+' — длины и диаметры ступеней до округления');
+    }
+    const front=views.find(v=>v.v===1);
+    const pins=items('drive_out_pin'), rollers=items('drive_out_roller');
+    eq(pins.length===ch.Lp && rollers.length===ch.Lp && pins.every((pin,i)=>
+      pin.pos.every((v,j)=>close(v,rollers[i].pos[j]))),'число звеньев и совмещение роликов с пальцами');
+    if (front) {
+      // Сверяем общий вид с координатами сборки, не вызывая повторно расчёт цепи.
+      const holes=page('obshiy_vid').sh.p.filter(q=>q.t==='C' && Math.abs(q.a[2]-Math.abs(front.ku)*ch.chain.d/2)<0.01);
+      eq(pins.every(({pos})=>holes.some(({a})=>Math.hypot(a[0]-front.x-pos[0]*front.ku,
+        a[1]-front.y-pos[1]*front.kv)<0.01)), 'центры шарниров на общем виде и в сборке');
+    }
+    const parameter=(id,label)=>exported.drawings.find(d=>d.part===id)?.table.find(row=>row[1]===label)?.[2];
+    const nf=ctx.DRWCORE.fmtNum;
+    eq(parameter('koleso_cherv','aw')===nf(R.g.aw,3),'межосевое расстояние червячной пары');
+    for(const [id,z,dd,De] of [['zvezdochka',ch.z1,ch.dd1,ch.De1],['zvezdochka_vedomaya',ch.z2,ch.dd2,ch.De2]]){
+      const geom=part(id).geom;
+      eq(geom.z===z && close(geom.dd,dd) && close(geom.De,De) && close(geom.b,0.93*ch.chain.Bvn-0.15),
+        id+' — геометрия венца по расчёту');
+      eq(parameter(id,'t')===nf(ch.t,3) && parameter(id,'d1')===nf(ch.chain.d1,2) && parameter(id,'dд')===nf(dd,3),
+        id+' — точность шага, диаметра ролика и делительного диаметра');
+    }
     eq(part('koleso_cherv').material.includes(R.mt.mat.name),'материал червячного венца');
     for(const [id,n] of [['zazhim_sb',8],['mufta',6]]){
       const d=page(id), file=ctx.DRIVE_GUIDE.specFile(d);

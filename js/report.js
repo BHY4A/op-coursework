@@ -23,9 +23,9 @@
     }
     out.push(cur); return out;
   }
-  function fitMath(tex, ctx) {
-    const W = x => ctx.measure(x);
-    if (W(tex) <= LIMIT) return [{ t: tex, size: 28 }];
+  function fitMath(tex, ctx, size = 28) {
+    const W = x => ctx.measure(x) * size / 28;
+    if (W(tex) <= LIMIT) return [{ t: tex, size }];
     const parts = splitTop(tex, '=');
     const lines = []; let cur = parts[0];
     for (let k = 1; k < parts.length; k++) {
@@ -33,7 +33,7 @@
       if (W(cand) <= LIMIT) cur = cand; else { lines.push(cur); cur = '=' + p; }
     }
     lines.push(cur);
-    return lines.map(t => ({ t, size: W(t) > LIMIT ? Math.max(18, Math.floor(28 * LIMIT / W(t))) : 28 }));
+    return lines.map(t => ({ t, size: W(t) > LIMIT ? Math.max(18, Math.floor(size * LIMIT / W(t))) : size }));
   }
 
   /* ---------- «где …»: пояснения новых обозначений под формулой ---------- */
@@ -99,7 +99,7 @@
     ['Лист является обязательным приложением к пояснительной записке курсового проекта.', 'Нормоконтролер имеет право возвращать документацию без рассмотрения в случаях:'].forEach((t, k) => doc.p((k + 1) + '. ' + t, { indent: 0, align: 'both', spacing: { line: 300 } }));
     ['нарушения установленной комплектности;', 'отсутствия обязательных подписей;', 'нечеткого выполнения текстового и графического материала.'].forEach(t => doc.p('– ' + t, { left: 1200, indent: 0, spacing: { line: 300 } }));
     doc.p('3. Устранение ошибок, указанных нормоконтролером, обязательно.', { indent: 0, spacing: { line: 300 } });
-    doc.p([{ t: 'ПЕРЕЧЕНЬ', b: true }], { align: 'center', indent: 0, spacing: { before: 360, line: 240 } });
+    doc.p([{ t: 'ПЕРЕЧЕНЬ', b: true }], { align: 'center', indent: 0, spacing: { before: 200, line: 240 } });
     doc.p('замечаний и предложений нормоконтролера по курсовому проекту студента:', C);
     doc.p([{ t: ((T.group ? T.group + ', ' : '') + (T.student || '')) || ' ', u: true }], C);
     doc.p([{ t: '(группа, инициалы, фамилия)', size: 16 }], Object.assign({}, C, { spacing: { line: 240, after: 120 } }));
@@ -151,24 +151,25 @@
           const style = it.lvl === 1 ? 'Heading1' : it.lvl === 3 ? 'Heading3' : 'Heading2';
           const top = String(it.no).split('.')[0];
           if (top !== st.sec) { st.sec = top; if (T.numSec) st.eq = st.tab = 0; }
-          doc.p(it.no + ' ' + it.t, { style });
+          doc.p(it.no + ' ' + it.t, { style }, doc.opt.compact && it.lvl === 3 ? { size: 24 } : undefined);
           break;
         }
         case 'p': {
           const t = st.text(it.t);
           const kn = readable && next && (next.k === 'eq' || next.k === 'list' || next.k === 'table' || next.k === 'fig') && /:\s*$/.test(plain(t));
-          doc.html(t, kn ? { keepNext: true } : undefined);
+          doc.html(t, { keepNext: kn, style: doc.opt.compact ? 'TableText' : undefined });
           break;
         }
         case 'list':
-          it.lines.forEach((l, k) => doc.html('– ' + st.text(String(l).replace(/[;.]\s*$/, '')) + (k === it.lines.length - 1 ? '.' : ';'), readable && k < it.lines.length - 1 && it.lines.length <= 8 ? { keepNext: true } : undefined));
+          it.lines.forEach((l, k) => doc.html('– ' + st.text(String(l).replace(/[;.]\s*$/, '')) + (k === it.lines.length - 1 ? '.' : ';'), { keepNext: readable && k < it.lines.length - 1 && it.lines.length <= 8, style: doc.opt.compact ? 'TableText' : undefined }));
           break;
         case 'note': break;
         case 'tex': doc.math(ctx.omml(it.t, false, 28)); break;
         case 'eq': emitEq(doc, it, ctx, T, st); break;
         case 'check': {
           const ok = it.ok, t = it.t ? lc(st.text(it.t)).replace(/\.?\s*$/, '.') : (ok ? 'условие выполняется.' : 'условие не выполняется.');
-          doc.raw(`<w:p>${doc.pPr({})}${doc.runs('Проверка: ')}${ctx.omml(it.tex, true)}${doc.runs(' – ')}${doc.runs(doc.htmlSegs(t))}</w:p>`);
+          const pr = doc.opt.compact ? { style: 'Calculation', keepLines: true, spacing: { before: 18, after: 20 } } : {};
+          doc.raw(`<w:p>${doc.pPr(pr)}${doc.runs('Проверка: ')}${ctx.omml(it.tex, true, doc.opt.calcSize)}${doc.runs(' – ')}${doc.runs(doc.htmlSegs(t))}</w:p>`);
           break;
         }
         case 'table': {
@@ -185,9 +186,9 @@
           if (!img) break;
           const n = st.figNums[it.id];
           if (!st.figRef.has(it.id)) doc.html(`${figLead(it)} представлена на рисунке ${n}.`.replace('представлена на рисунке', it.kind === 'beam' ? 'приведены на рисунке' : 'представлена на рисунке'), { keepNext: true });
-          const wmax = 16.5, hmax = 13;
+          const wmax = 16.5, hmax = doc.opt.compact ? 10.5 : 13;
           let w = wmax, h = w * img.h / img.w; if (h > hmax) { h = hmax; w = h * img.w / img.h; }
-          if (it.kind === 'scheme' || it.kind === 'load') { w = Math.min(w, 14); h = w * img.h / img.w; }
+          if (it.kind === 'scheme' || it.kind === 'load') { w = Math.min(w, doc.opt.compact ? 12 : 14); h = w * img.h / img.w; }
           doc.image(img.data, 'png', w, h);
           doc.p('Рисунок ' + n + ' – ' + plain(it.title).replace(/\.$/, ''), { style: 'Caption' });
           break;
@@ -209,30 +210,42 @@
     const hasF = !!it.f || !!it.s;
     if (!hasF) {   // табличное / принятое значение — в строку
       const val = it.raw !== undefined ? it.raw : f.n(it.v, it.sig);
-      const om = ctx.omml(it.lhs + '=' + val + (it.u ? '\\ \\text{' + it.u + '}' : ''), true);
+      const om = ctx.omml(it.lhs + '=' + val + (it.u ? '\\ \\text{' + it.u + '}' : ''), true, doc.opt.calcSize);
       const d = it.d ? ' – ' + lc(st.text(it.d)).replace(/\.?\s*$/, '.') : '.';
-      doc.raw(`<w:p>${doc.pPr({})}${doc.runs('Принимаем ')}${om}${doc.runs(doc.htmlSegs(d))}</w:p>`);
+      doc.raw(`<w:p>${doc.pPr(doc.opt.compact ? { style: 'Calculation' } : {})}${doc.runs('Принимаем ')}${om}${doc.runs(doc.htmlSegs(d))}</w:p>`);
       return;
     }
-    if (T.explain && it.d) doc.html(st.text(it.d), { keepNext: true });
-    const lines = fitMath(ctx.eqTex(it), ctx);
+    const caption = T.explain && it.d ? st.text(it.d) : '';
+    const lines = fitMath(ctx.eqTex(it), ctx, doc.opt.calcSize);
     st.eq++;
     const syms = T.where !== false ? symsIn(it.f || '', it.lhs).filter(k => !st.explained.has(k)) : [];
-    lines.forEach((l, k) => {
-      const om = ctx.omml(l.t, false, l.size || 28);
-      if (k < lines.length - 1) doc.math(om, { keepNext: true });
-      else if (T.eqNum === false) doc.math(om, syms.length ? { keepNext: true } : undefined);
-      else doc.mathNum(om, st.num(st.eq), syms.length > 0);
-    });
+    if (doc.opt.compact) {
+      // Резервируем 51 мм слева от коротких выражений. Длинные пояснения
+      // оставляем отдельным абзацем, чтобы узкая ячейка не растягивала строку.
+      const side = caption && plain(caption).length <= 50 && lines.length === 1 && ctx.measure(lines[0].t) * doc.opt.calcSize / 28 <= 330;
+      if (caption && !side) doc.html(caption, { style: 'Calculation', keepNext: true, spacing: { before: 36 } });
+      doc.calcRow(side ? caption : '', lines.map(l => ctx.omml(l.t, false, l.size)), T.eqNum === false ? '' : st.num(st.eq), syms.length > 0);
+    } else {
+      if (caption) doc.html(caption, { keepNext: true });
+      lines.forEach((l, k) => {
+        const om = ctx.omml(l.t, false, l.size || 28);
+        if (k < lines.length - 1) doc.math(om, { keepNext: true });
+        else if (T.eqNum === false) doc.math(om, syms.length ? { keepNext: true } : undefined);
+        else doc.mathNum(om, st.num(st.eq), syms.length > 0);
+      });
+    }
     if (syms.length) {
       const SYM = M().SYM;
+      const definitions = [];
       syms.forEach((k, i) => {
         st.explained.add(k);
         const [name, unit] = SYM[k];
-        const om = ctx.omml(k, true);
+        const om = ctx.omml(k, true, doc.opt.calcSize);
         const tail = ' – ' + name + (unit ? ', ' + unit : '') + (i === syms.length - 1 ? '.' : ';');
+        if (doc.opt.compact) { definitions.push(om + doc.runs(tail)); return; }
         doc.raw(`<w:p>${doc.pPr(Object.assign({ style: 'Where' }, i === 0 ? {} : { left: 600 }, i < syms.length - 1 ? { keepNext: true } : {}))}${doc.runs(i === 0 ? 'где ' : '')}${om}${doc.runs(tail)}</w:p>`);
       });
+      if (definitions.length) doc.p({ xml: doc.runs('где ') + definitions.join(doc.runs(' ')) }, { style: 'Calculation', spacing: { after: 20 } });
     }
     st.explained.add(it.lhs);
   }
@@ -254,21 +267,20 @@
     const nOut = R.nOut;
     const uDrive = R.motor.n / nOut;
     doc.html(st.text(`В курсовом проекте спроектирован ${lc(task.title)} с заданными мощностью ${ctx.F.fnum(P.Pout, 0)} кВт и частотой вращения выходного вала ${ctx.F.fnum(P.nout, 0)} мин<sup>−1</sup>. Фактическое передаточное число привода составляет ${ctx.F.fnum(uDrive)}, частота вращения выходного вала — ${ctx.F.fnum(nOut)} мин<sup>−1</sup>. Основные результаты:`), { keepNext: true });
-    (R.summary || []).forEach(([k, v], i, a) => doc.html('– ' + lc(k) + ' — ' + symHtml(v) + (i === a.length - 1 ? '.' : ';')));
+    (R.summary || []).forEach(([k, v], i, a) => doc.html('– ' + lc(k) + ' — ' + symHtml(v) + (i === a.length - 1 ? '.' : ';'), doc.opt.compact ? { style: 'TableText' } : {}));
     let bad = 0; for (const s of R.sections) for (const it of s.items) if (it.k === 'check' && !it.ok) bad++;
     doc.html(bad ? `Часть проверочных условий (${bad}) не выполняется — требуется корректировка размеров по замечаниям в соответствующих разделах.` : 'Все проверочные расчёты (контактная и изгибная выносливость передач, прочность валов, смятие шпонок, долговечность подшипников) выполняются, следовательно, принятые размеры и материалы обеспечивают работоспособность привода в течение заданного срока службы.');
   }
   function refsList(doc, ctx, st) {
     const REFS = ctx.D.REFS;
-    st.refs.forEach((k, i) => doc.p((i + 1) + ' ' + (REFS[k] || k), {}));
+    st.refs.forEach((k, i) => doc.p((i + 1) + ' ' + (REFS[k] || k), doc.opt.compact ? { style: 'TableText', keepLines: true, spacing: { after: 40 } } : {}));
   }
   function specAppendix(doc, ctx, T, letter) {
     const K = root.KOMPAS; if (!K) return false;
     const sp = K.specs(ctx.S.R, ctx.S.P, T);
     if (!sp.length) return false;
-    doc.p(`Приложение ${letter}`, { style: 'StructHead' });
-    doc.p('(обязательное)', { align: 'center', indent: 0 });
-    doc.p('Спецификации', { align: 'center', indent: 0, spacing: { after: 240 } }, { b: true });
+    doc.p(`Приложение ${letter} Спецификации`, { style: 'StructHead' });
+    doc.p('(обязательное)', { align: 'center', indent: 0, keepNext: true });
     sp.forEach((s, i) => {
       doc.p(`Таблица ${letter}.${i + 1} – Спецификация ${s.code} «${s.name}»`, { style: 'TableCaption' });
       const rows = [];
@@ -291,7 +303,10 @@
   }
 
   async function build(ctx, part, T) {
-    const doc = new DOCX.Doc({ codePlain: !!T.codePlain, headLine: T.headLine || 'single', line: T.line1 ? 240 : 360 });
+    const compact = part === 'all' && T.compact !== false;
+    // В задании 6 две ступени, цепная передача и отдельный расчёт барабана.
+    const calcSize = compact ? (ctx.S.P.task === 6 ? 22 : 24) : 28;
+    const doc = new DOCX.Doc({ compact, calcSize, codePlain: !!T.codePlain, headLine: T.headLine || 'single', line: T.line1 ? 240 : 360 });
     const R = ctx.S.R, P = ctx.S.P;
     const st = Ctx(ctx, T);
     const secs = part === 'all' ? R.sections : R.sections.filter(s => s.tab === part);
@@ -333,7 +348,7 @@
     if (part === 'all') {
       doc.p('Заключение', { style: 'StructHead' });
       conclusion(doc, ctx, st);
-      doc.p('Список использованных источников', { style: 'StructHead' });
+      doc.p('Список использованных источников', { style: 'StructHead', pageBreakBefore: !compact, spacing: compact ? { before: 180 } : undefined });
       refsList(doc, ctx, st);
       specAppendix(doc, ctx, T, 'А');
       if (T.listings) listingAppendix(doc, ctx, T, 'Б');
