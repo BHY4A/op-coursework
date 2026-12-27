@@ -52,15 +52,60 @@
     const base = fresh(p.listNo || 1, p.task, p.v);
     return { ...base, ...p, O: { ...base.O, ...p.O } };
   }
+  const record = v => !!v && typeof v === 'object' && !Array.isArray(v);
+  const validLoad = rows => Array.isArray(rows) && rows.length > 0 &&
+    rows.every(r => Array.isArray(r) && r.length === 2 && r.every(x => Number.isFinite(x) && x > 0 && x <= 1)) &&
+    Math.abs(rows.reduce((sum, r) => sum + r[1], 0) - 1) <= .005;
+  const validNumber = (key, v) => Number.isFinite(v) && v > 0 && (!['Kg', 'Kc'].includes(key) || v <= 1);
+  function validOption(k, v) {
+    if (!Number.isFinite(v) || v < 0) return false;
+    if (k.startsWith('eta')) return v > 0 && v <= 1;
+    return v > 0 || ['Db','D0','zp','dp','lvt','Cm','chainAngle','t0','betaSh'].includes(k);
+  }
+  function readParams(p) {
+    if (!record(p) || !Number.isInteger(p.listNo) || p.listNo < 1 || p.listNo > 99 ||
+        ![1,3,6].includes(p.task) || !Number.isInteger(p.v) || p.v < 1 || p.v > 10) throw Error('variant');
+    const base = defP(p);
+    for (const k of ['Pout','nout','L','Kg','Kc']) {
+      if (k in p && !validNumber(k,p[k])) throw Error('field');
+      if (k in p) base[k] = p[k];
+    }
+    if (p.load !== undefined) {
+      if (!validLoad(p.load)) throw Error('load');
+      base.load = p.load;
+    }
+    if (p.dec !== undefined) {
+      if (![-1,1,2,3,4].includes(p.dec)) throw Error('digits');
+      base.dec = p.dec;
+    }
+    if (p.O !== undefined && !record(p.O)) throw Error('options');
+    const schema = { ...base.O, Fm1:false, autoFix:true, KHLmode:'met' };
+    for (const [k,v] of Object.entries(p.O || {})) {
+      if (!Object.hasOwn(schema,k)) continue;
+      if (k === 'wormDeg' && [7,8].includes(v)) { base.O[k] = v; continue; }
+      if (typeof schema[k] !== typeof v || (typeof v === 'number' && v !== schema[k] && !validOption(k,v))) throw Error('option');
+      if (k === 'motor' && v !== 'auto' && !D.MOTORS.some(m => m.type === v)) throw Error('motor');
+      if (typeof v === 'string' && k !== 'motor' && !/^[a-zа-яё0-9._-]+$/i.test(v)) throw Error('option');
+      base.O[k] = v;
+    }
+    return base;
+  }
   function load() {
     const st = lsGet(KEY.st);
     const h = (location.hash || '').match(/^#n(\d+)(?:t(\d)v(\d+))?(?:-(\w+))?(?:&s=([\w-]+))?$/);
     if (h) {
       const no = Math.min(99, Math.max(1, +h[1]));
-      const P = h[2] ? fresh(no, +h[2], +h[3]) : fresh(no);
-      if (h[5]) { let diff = {}; try { diff = JSON.parse(decodeURIComponent(escape(atob(h[5].replace(/-/g, '+').replace(/_/g, '/'))))); } catch (e) { diff = {}; } S.P = normP(Object.assign(P, diff, { O: Object.assign({}, P.O, diff.O || {}) })); S.shared = true; }
-      else S.P = st && st.P && st.P.listNo === no && st.P.task === P.task && st.P.v === P.v ? normP(st.P) : P;
-      S.tab = h[4] || 'data';
+      const fixed = [1,3,6].includes(+h[2]) && +h[3] >= 1 && +h[3] <= 10;
+      const P = fixed ? fresh(no, +h[2], +h[3]) : fresh(no);
+      if (h[5]) {
+        try {
+          const diff = JSON.parse(decodeURIComponent(escape(atob(h[5].replace(/-/g, '+').replace(/_/g, '/')))));
+          if (!record(diff)) throw Error('link');
+          S.P = readParams({ ...diff, listNo:no, task:P.task, v:P.v });
+          S.shared = true;
+        } catch { S.P = P; toast('Не удалось прочитать параметры ссылки. Открыт исходный вариант.'); }
+      } else S.P = st && st.P && st.P.listNo === no && st.P.task === P.task && st.P.v === P.v ? normP(st.P) : P;
+      S.tab = TABS.some(t => t.id === h[4]) ? h[4] : 'data';
     } else if (st && st.P) { S.P = normP(st.P); S.tab = st.tab || 'data'; }
     else { S.P = fresh(13); S.tab = 'data'; }
   }
@@ -68,11 +113,13 @@
   function setHash() { try { history.replaceState(null, '', hashOf()); } catch (e) { /* ignore */ } }
 
   function compute(P) { return TC['task' + P.task](P); }
-  function recompute() {
+  function recompute(editing = false) {
     F.setDig(S.P.dec);
     try { S.R = compute(S.P); S.err = null; } catch (e) { console.error(e); S.err = e; }
     altCache.clear();
-    save(); setHash(); renderTop(); renderTab();
+    save(); setHash(); renderTop();
+    if (editing && !S.err && S.tab === 'data' && $('.data-page')) refreshInputs();
+    else renderTab();
   }
 
   /* ---------------- KaTeX ---------------- */
@@ -99,8 +146,13 @@
   /* ---------------- шапка ---------------- */
   function renderTop() {
     const sel = $('#var-sel');
-    if (sel.options.length !== 26) sel.innerHTML = Array.from({ length: 26 }, (x, k) => { const d = D.byListNo(k + 1); return `<option value="${k + 1}">${k + 1} · зад. ${d.task}, вар. ${d.v}</option>`; }).join('');
-    sel.value = S.P.listNo <= 26 ? S.P.listNo : '';
+    sel.innerHTML = Array.from({ length: 26 }, (x, k) => { const d = D.byListNo(k + 1); return `<option value="${k + 1}">${k + 1} · зад. ${d.task}, вар. ${d.v}</option>`; }).join('');
+    const {listNo, task, v} = S.P;
+    if (listNo > 26) sel.add(new Option('', listNo));
+    sel.value = listNo;
+    sel.selectedOptions[0].textContent = listNo + ' · зад. ' + task + ', вар. ' + v;
+    $('#var-prev').disabled = listNo <= 1;
+    $('#var-next').disabled = listNo >= 26;
     $$('nav.rail a').forEach(a => a.setAttribute('aria-current', a.dataset.tab === S.tab ? 'page' : 'false'));
     const R = S.R, foot = $('#rail-foot');
     if (R && foot) foot.innerHTML = `<b>№ ${S.P.listNo} · задание ${S.P.task}, вариант ${S.P.v}</b><br>${esc(D.TASKS[S.P.task].short)}<br>P = ${fnum(S.P.Pout, 0)} кВт, n = ${fnum(S.P.nout, 0)} мин⁻¹<br>${esc(R.motor ? R.motor.type : '')}`;
@@ -168,7 +220,7 @@
   function spy() {
     if (!tocList.length) return;
     if (tocLock) { markToc(tocLock); return; }
-    const lim = window.innerWidth <= 960 ? 150 : 110;
+    const lim = window.innerWidth <= 960 ? 150 : $('.top').offsetHeight + 68;
     let act = tocList[0].id;
     for (const it of tocList) { if (it.el.getBoundingClientRect().top - lim <= 0) act = it.id; else break; }
     if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) for (const it of tocList) { const r = it.el.getBoundingClientRect(); if (r.top < window.innerHeight * 0.6) act = it.id; }
@@ -325,10 +377,12 @@
     const key = (ctl.match(/data-t?key="(\w+)"/) || [])[1];
     return optRow(title, desc, ctl, null, key && DPV[key] ? dpvHtml(key, [...ctl.matchAll(/data-val="([^"]*)"/g)].map(m => m[1])) : '').replace('<div class="opt-ex">', `<div class="opt-ex" data-dpv="${key}">`);
   }
+  let previewVersion = 0;
   async function fillPv() {
+    const version = ++previewVersion;
     for (const el of $$('.opt-ex[data-pv]')) {
       await sleep(0);
-      if (!document.body.contains(el)) return;
+      if (version !== previewVersion || !el.isConnected) return;
       try { el.innerHTML = pvHtml(el.dataset.pv, segOrder(el.parentElement.querySelector('.seg'))); } catch (e) { console.error(e); el.innerHTML = ''; }
     }
   }
@@ -347,8 +401,11 @@
     const dO = {}; for (const k of Object.keys(S.P.O)) if (JSON.stringify(S.P.O[k]) !== JSON.stringify(base.O[k])) dO[k] = S.P.O[k];
     if (Object.keys(dO).length) diff.O = dO;
     let h = hashOf();
-    if (Object.keys(diff).length) h += '&s=' + btoa(unescape(encodeURIComponent(JSON.stringify(diff)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-    return location.href.split('#')[0] + h;
+    h += '&s=' + btoa(unescape(encodeURIComponent(JSON.stringify(diff)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const url = new URL(location.href);
+    url.searchParams.delete('style');
+    url.hash = h;
+    return url.href;
   }
   function share() { copyText(shareUrl(), 'Ссылка скопирована: по ней откроется этот же расчёт'); }
 
@@ -371,6 +428,32 @@
   function slotsHtml() {
     return autoRowHtml() + getSlots().map((sl, k) => `<div class="opt slot${sl ? '' : ' empty'}"><div class="opt-t"><b><i class="slot-no">${k + 1}</i>${sl ? esc(sl.name) : 'Пустой слот'}</b><span>${sl ? slotMeta(sl) : 'Сохраните сюда текущее состояние'}</span></div><div class="opt-c slot-act">
       <button class="btn" data-slot-save="${k}">${sl ? 'Перезаписать' : 'Сохранить'}</button>${sl ? `<button class="btn primary" data-slot-load="${k}">Загрузить</button><button class="btn icon-x" data-slot-del="${k}" title="Удалить" aria-label="Удалить слот ${k + 1}">✕</button>` : ''}</div></div>`).join('');
+  }
+  function importSlots(data) {
+    if (data?.app !== 'op-kp' || !Array.isArray(data.slots)) throw Error('format');
+    function parseSlot(sl) {
+      if (!record(sl) || !record(sl.P) || (sl.T != null && !record(sl.T))) throw Error('format');
+      const P = readParams(sl.P);
+      const T = { ...T_DEF, ...sl.T };
+      for (const k of Object.keys(T_DEF)) if (typeof T[k] !== typeof T_DEF[k]) throw Error('title');
+      const name = typeof sl.name === 'string' && sl.name.trim() ? sl.name.trim() : 'Текущий расчёт · № ' + P.listNo;
+      return { name, P, T, at:Number.isFinite(sl.at) ? sl.at : Date.now(), mo:typeof sl.mo === 'string' ? sl.mo : '' };
+    }
+    const a = getSlots(), incoming = data.slots.filter(sl => sl != null).map(parseSlot);
+    const same = (x,y) => x && JSON.stringify(x.P) === JSON.stringify(y.P) && JSON.stringify(x.T) === JSON.stringify(y.T);
+    if (data.current != null) {
+      const current = parseSlot(data.current);
+      if (![...a,...incoming].some(sl => same(sl,current))) incoming.unshift(current);
+    }
+    let count = 0, skipped = 0;
+    for (const sl of incoming) {
+      if (a.some(x => same(x,sl) && x.name === sl.name)) continue;
+      const k = a.indexOf(null);
+      if (k < 0) { skipped++; continue; }
+      a[k] = sl; count++;
+    }
+    if (count && !putSlots(a)) return;
+    toast(count || skipped ? 'Добавлено сохранений — ' + count + (skipped ? '. Не хватило места для ' + skipped : '') : 'Новых сохранений нет');
   }
   function bindSlots() {
     const box = $('#slots'); if (!box) return;
@@ -399,13 +482,12 @@
       const rd = new FileReader();
       rd.onload = () => {
         try {
-          const j = JSON.parse(rd.result); if (!j || j.app !== 'op-kp' || !Array.isArray(j.slots)) throw new Error('fmt');
-          const a = getSlots(); let n = 0;
-          j.slots.forEach(sl => { if (!sl || !sl.P) return; const k = a.findIndex(x => !x); if (k < 0) return; a[k] = sl; n++; });
-          if (putSlots(a)) { toast(n ? 'Импортировано сохранений: ' + n : 'Нет свободных слотов или пустой файл'); redraw(); }
-        } catch (e) { toast('Это не файл сохранений утилиты'); }
+          importSlots(JSON.parse(rd.result));
+          redraw();
+        } catch { toast('Проверьте файл сохранений и значения параметров'); }
         im.value = '';
       };
+      rd.onerror = () => { im.value = ''; toast('Не удалось прочитать файл'); };
       rd.readAsText(f);
     };
   }
@@ -424,12 +506,49 @@
     const li = x => `<li class="ma-${x.lvl}"><b>${x.where}:</b> ${x.text}</li>`;
     return `<div class="note ${bad.length ? 'bad' : warn.length ? 'warn' : ''} motor-audit" id="motor-audit">${head}${a.items.length ? `<ul>${bad.concat(warn, info).map(li).join('')}</ul>` : ''}<p class="hint">Рекомендуемый вариант — «Автоматически» при синхронной частоте 1500 мин⁻¹${R0 && R0.motor ? ` (${esc(R0.motor.type)})` : ''}.</p></div>`;
   }
+  function motorOptions(O, R) {
+    const mcands = D.MOTORS.filter(m => m.P >= R.Preq * 0.999).sort((a, b) => a.P - b.P || b.sync - a.sync).filter((m, i, a) => a.findIndex(x => x.sync === m.sync && x.P === m.P) === i).slice(0, 16);
+    if (O.motor && O.motor !== 'auto' && !mcands.some(m => m.type === O.motor)) {
+      const chosen = D.MOTORS.find(m => m.type === O.motor);
+      if (chosen) mcands.push(chosen);
+    }
+    return `<option value="auto">Автоматически — синхронная частота ${O.sync} мин⁻¹</option>` + mcands.map(m => `<option value="${esc(m.type)}">${esc(m.type)} — ${fnum(m.P, 0)} кВт, ${m.n} мин⁻¹ (n<sub>c</sub> ${m.sync})</option>`.replace(/<\/?sub>/g, '')).join('');
+  }
+  function loadText(P) {
+    return P.load.map(([k, t]) => fnum(k, 0) + 'T — ' + fnum(t, 0) + 't').join('; ');
+  }
+
+  // При уходе из поля браузер ещё не передал фокус и click следующему элементу.
+  // Обновляем результаты и зависимые поля, сохраняя исходные узлы формы.
+  function refreshInputs() {
+    const P = S.P, V = defP(P);
+    const motor = $('#f-motor');
+    motor.innerHTML = motorOptions(P.O, S.R);
+    motor.value = P.O.motor;
+    for (const el of $$('.data-page input[data-key], .data-page input[data-okey]')) {
+      const o = el.dataset.okey, key = o || el.dataset.key;
+      const val = (o ? P.O : P)[key], def = (o ? V.O : V)[key];
+      el.closest('.fld').classList.toggle('changed', val !== def);
+    }
+    for (const group of $$('.seg[data-scope="O"]')) {
+      const value = P.O[group.dataset.key];
+      if (value !== undefined) for (const btn of $$('button',group)) btn.setAttribute('aria-checked', String(btn.dataset.val === String(value)));
+    }
+    $('.sheet-head .stamp').outerHTML = stamp('data');
+    $('#motor-review').innerHTML = motorAuditHtml();
+    $('#angle-review').innerHTML = chainAngleNotice();
+    bindChainAngle($('#main'));
+    $('#f-load').defaultValue = $('#f-load').value;
+    $('#load-summary').textContent = 'Сейчас — ' + loadText(P) + '. Сумма долей времени должна быть равна 1.';
+    $('.seg[data-key="dec"]').closest('.opt').querySelector('.opt-ex').innerHTML = decPv();
+    window.OP_STUDIO?.render(S, go, true);
+    fillPv();
+  }
   function renderData(main) {
     const P = S.P, R = S.R, O = P.O, V = defP(P), task = D.TASKS[P.task];
-    const mcands = D.MOTORS.filter(m => m.P >= R.Preq * 0.999).sort((a, b) => a.P - b.P || b.sync - a.sync).filter((m, i, a) => a.findIndex(x => x.sync === m.sync && x.P === m.P) === i).slice(0, 16);
-    const motorOpts = `<option value="auto">Автоматически — синхронная частота ${O.sync} мин⁻¹</option>` + mcands.map(m => `<option value="${esc(m.type)}">${esc(m.type)} — ${fnum(m.P, 0)} кВт, ${m.n} мин⁻¹ (n<sub>c</sub> ${m.sync})</option>`.replace(/<\/?sub>/g, '')).join('');
+    const motorOpts = motorOptions(O, R);
     const vrows = task.P.map((p, k) => `<tr data-v="${k + 1}" class="${k + 1 === P.v ? 'on' : ''}"><td class="num">${k + 1}</td><td class="num">${fnum(p, 0)}</td><td class="num">${task.n[k]}</td></tr>`).join('');
-    const loadTxt = P.load.map(([k, t]) => fnum(k, 0) + 'T — ' + fnum(t, 0) + 't').join('; ');
+    const loadTxt = loadText(P);
     const ch = (k) => +V[k] !== +P[k];
     const isT = t => P.task === t;
     main.innerHTML = `<article class="sheet">
@@ -440,7 +559,7 @@
       <div class="sheet-body rep data-page">
         <section class="dsec">
           <h2>1. Параметры варианта</h2>
-          ${chainAngleNotice()}
+          <div id="angle-review">${chainAngleNotice()}</div>
           <div class="form-grid fg4">
             <div class="fld"><label for="f-listNo"><span>Номер по списку</span><span class="sym">№</span></label><div class="inp"><input id="f-listNo" inputmode="numeric" value="${P.listNo}"></div></div>
             <div class="fld"><label for="f-task"><span>Задание</span><span class="sym">табл.</span></label><select id="f-task">${[1, 3, 6].map(t => `<option value="${t}" ${t === P.task ? 'selected' : ''}>Задание ${t} — ${esc(D.TASKS[t].short)}</option>`).join('')}</select></div>
@@ -452,7 +571,7 @@
             ${fld('Kc', 'K<sub>сут</sub>', 'Коэффициент суточного использования', '', P.Kc, ch('Kc'))}
           </div>
           <div class="fld"><label for="f-load"><span>График нагрузки: доли момента и времени (через «;», например «1 0,2; 0,8 0,3»)</span></label><input id="f-load" class="txt" value="${esc(P.load.map(([k, t]) => String(k).replace('.', ',') + ' ' + String(t).replace('.', ',')).join('; '))}" autocomplete="off"></div>
-          <p class="dhint">Сейчас: ${loadTxt}. Сумма долей времени должна быть равна 1.</p>
+          <p class="dhint" id="load-summary">Сейчас — ${loadTxt}. Сумма долей времени должна быть равна 1.</p>
           ${isT(6) ? fld('Db', 'D<sub>б</sub>', 'Диаметр приводного барабана', 'мм', O.Db || '', !!O.Db, 'По умолчанию 400 мм — как в примере привода ленточного конвейера [Ч, § 12.1, с. 252].', 'O') : ''}
           <div class="dact"><button class="btn" id="reset-var">Сбросить к варианту ${P.v}</button><button class="btn" id="go-kin">Перейти к разделу 1 →</button></div>
           <details class="adv"><summary>Таблица вариантов задания ${P.task} (щелчок по строке выбирает вариант)</summary><div class="in"><div class="tbl var-table"><table><thead><tr><th class="num">Вариант</th><th class="num">P, кВт</th><th class="num">n, мин⁻¹</th></tr></thead><tbody>${vrows}</tbody></table></div><p class="dhint">Срок службы ${task.L} лет; K<sub>г</sub> = ${fnum(task.Kg, 0)}; K<sub>сут</sub> = ${fnum(task.Kc, 0)}.</p></div></details>
@@ -469,7 +588,7 @@
             ${isT(6) ? fld('psibaB', 'ψ<sub>ba.б</sub>', 'Ширина быстроходной ступени', '', O.psibaB, +O.psibaB !== +V.O.psibaB, '0,25…0,40', 'O') + fld('psibaT', 'ψ<sub>ba.т</sub>', 'Ширина тихоходной ступени', '', O.psibaT, +O.psibaT !== +V.O.psibaT, '0,30…0,50', 'O') : ''}
             ${fld('Kcoup', 'K<sub>р</sub>', 'Коэффициент режима муфты', '', O.Kcoup, +O.Kcoup !== +V.O.Kcoup, '', 'O')}
           </div>
-          ${motorAuditHtml()}
+          <div id="motor-review">${motorAuditHtml()}</div>
           <div class="opts">
             ${optRow('Синхронная частота двигателя', 'Чернавский рекомендует 1500 или 1000 мин⁻¹: при 3000 мин⁻¹ трудно получить большое передаточное число, двигатели 750 мин⁻¹ тяжелы и громоздки.', seg('O', 'sync', O.sync, [[1500, '1500'], [1000, '1000'], [3000, '3000']], 'num'), 'sync')}
             ${isT(1) ? '' : optRow('Передаточное отношение цепи', 'Назначается из интервала 1,5…3,5; от него зависят передаточное число редуктора и размеры передач.', seg('O', 'uChain', O.uChain, [[2, '2'], [2.5, '2,5'], [3, '3']], 'num'), 'uChain')}
@@ -567,7 +686,7 @@
           <p class="dlead">Текущее состояние запоминается автоматически; отдельно ведётся автосохранение. Чтобы держать несколько наборов (свой вариант и вариант одногруппника), сохраните их в слоты.</p>
           <div class="opts slots" id="slots">${slotsHtml()}</div>
           <div class="dact"><button class="btn" id="share2">${LINK_ICON} Скопировать ссылку на расчёт</button><button class="btn" id="slots-exp">${dlIcon()} Экспорт в файл</button><label class="btn" for="slots-imp-f">Импорт из файла</label><input type="file" id="slots-imp-f" accept=".json,application/json" hidden></div>
-          <p class="dhint">Ссылка содержит номер, вариант и все правки (элементы, методику, константы) — по ней одногруппник откроет ровно этот расчёт; данные титульного листа в ссылку не попадают. Слоты хранятся только в этом браузере; файл экспорта переносит их на другое устройство.</p>
+          <p class="dhint">Ссылка содержит номер, вариант и все правки (элементы, методику, константы) — по ней одногруппник откроет ровно этот расчёт; данные титульного листа в ссылку не попадают. Слоты хранятся только в этом браузере; импорт добавит текущий расчёт и сохранения из файла в свободные слоты. Открытый расчёт останется без изменений.</p>
         </section>
       </div></article>`;
     bindSlots();
@@ -575,14 +694,14 @@
     $('#zip-all').onclick = e => zipAll(e.currentTarget);
     $('#share2').onclick = share;
     $('#f-motor').value = String(O.motor || 'auto');
-    $('#f-listNo').onchange = e => { const v = parseInt(e.target.value, 10); if (!(v >= 1 && v <= 99)) { toast('Номер по списку — целое число'); e.target.value = P.listNo; return; } setList(v); };
+    $('#f-listNo').onchange = e => { const v = Number(e.target.value); if (!/^\d+$/.test(e.target.value.trim()) || !(v >= 1 && v <= 99)) { toast('Номер по списку — целое число'); e.target.value = P.listNo; return; } setList(v); };
     $('#f-task').onchange = e => setTV(+e.target.value, S.P.v);
     $('#f-v').onchange = e => setTV(S.P.task, +e.target.value);
     $('#f-load').onchange = e => {
-      const rows = e.target.value.split(';').map(x => x.trim()).filter(Boolean).map(x => x.split(/\s+/).map(v => parseFloat(v.replace(',', '.'))));
-      if (!rows.length || rows.some(r => r.length !== 2 || !(r[0] > 0 && r[0] <= 1) || !(r[1] > 0))) { toast('Формат: «доля момента доля времени; …», например «1 0,2; 0,8 0,8»'); return; }
-      const st = rows.reduce((s, r) => s + r[1], 0); if (Math.abs(st - 1) > 0.005) { toast('Сумма долей времени должна быть 1 (сейчас ' + String(+st.toFixed(3)).replace('.', ',') + ')'); return; }
-      S.P.load = rows; recompute();
+      const rows = e.target.value.split(';').map(x => x.trim()).filter(Boolean).map(x => x.split(/\s+/).map(parseNum));
+      if (!rows.length || rows.some(r => r.length !== 2 || r.some(v => !(v > 0 && v <= 1)))) { e.target.value = e.target.defaultValue; toast('Формат: «доля момента доля времени; …», например «1 0,2; 0,8 0,8»'); return; }
+      const st = rows.reduce((s, r) => s + r[1], 0); if (!validLoad(rows)) { e.target.value = e.target.defaultValue; toast('Сумма долей времени должна быть 1 (сейчас ' + String(+st.toFixed(3)).replace('.', ',') + ')'); return; }
+      S.P.load = rows; recompute(true);
     };
     $$('#main input[data-key]').forEach(el => el.addEventListener('change', onField));
     $$('#main input[data-okey]').forEach(el => el.addEventListener('change', onOField));
@@ -605,19 +724,22 @@
   function tfld(key, label, ph) {
     return `<div class="fld"><label for="t-${key}"><span>${label}</span></label><input id="t-${key}" data-tkey="${key}" value="${esc(S.T[key] || '')}" placeholder="${esc(ph)}" autocomplete="off" class="txt"></div>`;
   }
-  const parseNum = s => parseFloat(String(s).trim().replace(/\s/g, '').replace(',', '.'));
+  function parseNum(value) {
+    const s = String(value).trim().replace(',', '.');
+    return /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(s) ? Number(s) : NaN;
+  }
   function onField(e) {
     const el = e.target, k = el.dataset.key, v = parseNum(el.value);
     if (!isFinite(v) || v <= 0) { toast('Введите положительное число'); el.value = String(S.P[k]).replace('.', ','); return; }
     if ((k === 'Kg' || k === 'Kc') && v > 1) { toast('Коэффициент использования — от 0 до 1'); el.value = String(S.P[k]).replace('.', ','); return; }
-    S.P[k] = v; recompute();
+    S.P[k] = v; recompute(true);
   }
   function onOField(e) {
     const el = e.target, k = el.dataset.okey, raw = el.value.trim();
-    if (raw === '' && ['Db', 'D0', 'zp', 'dp', 'lvt', 'Cm'].includes(k)) { S.P.O[k] = 0; recompute(); return; }
+    if (raw === '' && ['Db', 'D0', 'zp', 'dp', 'lvt', 'Cm'].includes(k)) { S.P.O[k] = 0; recompute(true); return; }
     const v = parseNum(raw);
-    if (!isFinite(v) || v < 0) { toast('Введите число'); el.value = String(S.P.O[k]).replace('.', ','); return; }
-    S.P.O[k] = v; recompute();
+    if (!validOption(k,v)) { toast(k.startsWith('eta') ? 'КПД должен быть больше 0 и не выше 1' : 'Недопустимое значение параметра'); el.value = String(S.P.O[k]).replace('.', ','); return; }
+    S.P.O[k] = v; recompute(true);
   }
   function setList(no) { const keep = { dec: S.P.dec }; const d = D.byListNo(Math.min(26, no)); S.P = Object.assign(fresh(no, d.task, d.v), keep); recompute(); }
   function setTV(task, v) { const keep = { dec: S.P.dec }; S.P = Object.assign(fresh(S.P.listNo, task, v), keep); recompute(); }
@@ -1429,7 +1551,7 @@
   function fallbackCopy(t, done) {
     const ta = document.createElement('textarea'); ta.value = t; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px';
     document.body.appendChild(ta); ta.select();
-    try { document.execCommand('copy'); done(); } catch (e) { toast('Не удалось скопировать — выделите текст вручную'); }
+    try { if (!document.execCommand('copy')) throw Error('copy'); done(); } catch (e) { toast('Не удалось скопировать — выделите текст вручную'); }
     ta.remove();
   }
   function downloadBlob(name, blob) {
@@ -1456,7 +1578,7 @@
     $('#rail').innerHTML = TABS.map(m => `<a href="#" data-tab="${m.id}"><span class="no" data-short="${m.short}">${m.no}</span><span class="t">${m.t}</span><span class="s">${m.s}</span></a>`).join('') + '<div class="rail-foot" id="rail-foot"></div>';
     $$('nav.rail a').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tab); });
     $('#var-sel').onchange = e => setList(+e.target.value);
-    $('#var-prev').onclick = () => setList(Math.max(1, Math.min(26, S.P.listNo) - 1));
+    $('#var-prev').onclick = () => setList(Math.max(1, Math.min(26, S.P.listNo - 1)));
     $('#var-next').onclick = () => setList(Math.min(26, S.P.listNo + 1));
     $('#share').onclick = share;
     $('#theme').onclick = themeToggle;
@@ -1466,6 +1588,14 @@
     window.addEventListener('suite:style', () => { window.OP_STUDIO?.render(S, go); setTopH(); });
     load(); loadT();
     const au = lsGet(KEY.auto);
+    // Ссылка из адресной строки может изменить только hash уже открытой утилиты.
+    window.addEventListener('hashchange', () => {
+      if (!/^#n\d+(?:t\dv\d+)?(?:-\w+)?(?:&s=[\w-]+)?$/.test(location.hash)) return;
+      clearTimeout(autoTimer); autoTimer = null; S.shared = false;
+      load(); S.skipAuto = true; recompute();
+      if (S.shared) toast('Открыт расчёт по ссылке');
+      window.scrollTo({ top: 0 });
+    });
     if (S.shared) { S.skipAuto = true; recompute(); toast('Открыт расчёт по ссылке'); }
     else if (au && au.P && !location.hash) {
       S.P = fresh(13); S.T = Object.assign({}, T_DEF); S.tab = 'data';

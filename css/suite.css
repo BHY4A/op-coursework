@@ -213,6 +213,10 @@ details.adv > summary { cursor: pointer; padding: 10px 14px; font-weight: 600; l
 details.adv > summary::-webkit-details-marker { display: none; }
 details.adv > summary::after { content: "+"; font: 600 18px/1 var(--f-mono); color: var(--muted); }
 details.adv[open] > summary::after { content: "−"; }
+.listing-preview + .listing-preview { border-top: 1px solid #d5dbe2; }
+.listing-preview summary { padding: 6px 0; cursor: pointer; font: 13px/1.5 var(--f-body); }
+.listing-preview summary b { display: inline-block; margin-left: 8px; }
+.listing-preview[open] pre { overflow-x: auto; white-space: pre; }
 details.adv > .in { padding: 0 14px 14px; border-top: 1px solid var(--line); }
 .chk { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; margin: 10px 0; }
 .chk input { margin-top: 4px; }
@@ -612,10 +616,7 @@ details.adv[open] > summary::after { transform: rotate(180deg); }
 @keyframes suite-sheet { from { opacity: 0; transform: translateY(6px); } }
 figure.fig .plot > * { animation: suite-fade .3s var(--ease) backwards; }
 
-/* переходы между утилитами и хабом, смена темы и стиля — короткое перекрёстное затухание */
-@media (prefers-reduced-motion: no-preference) {
-  @view-transition { navigation: auto; }
-}
+/* Смена темы и стиля внутри страницы. Вход на другую страницу анимирует сам лист. */
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .24s; animation-timing-function: var(--ease); }
 
 @media (prefers-reduced-motion: reduce) {
@@ -689,7 +690,8 @@ figure.fig .plot > * { animation: suite-fade .3s var(--ease) backwards; }
 .ex-paper.ex-eq.tight .ex-math { margin: .4em 0; }
 .ex-paper.ex-eq p { text-align: left; }
 .ex-paper.ex-eq p .katex { font-size: 1em; }
-.ex-paper .ex-math .ex-no { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.ex-paper .ex-math .ex-no { float: right; }
+.ex-paper.ex-eq .ex-math .ex-no { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
 @media (max-width: 380px) {
   .ex-paper:has(.ex-math) { padding-inline: 5px; }
   .ex-paper .ex-math { font-size: 12px; }

@@ -91,6 +91,13 @@
       label.lastChild.title = label.firstChild.textContent;
     }
     $('#f-load').insertAdjacentHTML('afterend', '<small class="st-only st-format">Доли момента и времени. Пары разделяйте знаком «;».</small>');
+    updateResults(P, R);
+    animateGears(head);
+  }
+
+  function updateResults(P, R) {
+    $('.st-plot')?.remove();
+    $('.st-insights')?.remove();
     // Высота ступени — относительный момент, ширина — доля времени.
     const total = P.load.reduce((s, [, t]) => s + Number(t), 0);
     const max = Math.max(1, ...P.load.map(([k]) => Number(k)));
@@ -99,7 +106,6 @@
       $('#f-load').insertAdjacentHTML('afterend', `<span class="st-only st-plot" aria-hidden="true">${bars}</span>`);
     }
     if (R && R.motor && R.K) insights(P, R);
-    animateGears(head);
   }
 
   // Величины взяты из того же кинематического расчёта, что и пояснительная записка.
@@ -210,7 +216,7 @@
     });
   }
 
-  function render(S, go) {
+  function render(S, go, edited = false) {
     if (document.documentElement.dataset.style !== 'studio') { pending = null; return; }
     if (!$('.st-logo')) navigation(S, go);
     const motor = S.R && S.R.motor;
@@ -227,6 +233,7 @@
       main.dataset.stPage = S.tab;
     }
     if (S.tab === 'data' && !head.querySelector('.st-summary')) summary(head, S.P, S.R);
+    else if (S.tab === 'data' && edited) updateResults(S.P, S.R);
     if (S.tab === 'kompas' && !head.querySelector('.st-actions')) {
       head.insertAdjacentHTML('beforeend', `<div class="st-only st-actions">${action('drawings', 'Чертежи', 'drawings', 'primary')}${action('model', '3D и разрезы', 'cube')}</div>`);
     }

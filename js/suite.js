@@ -29,7 +29,11 @@
   function calm() { return !!(RM && RM.matches); }
   function morph(fn) {
     if (!document.startViewTransition || calm() || document.visibilityState === 'hidden') { fn(); return; }
-    try { document.startViewTransition(fn); } catch (e) { fn(); }
+    try {
+      var transition = document.startViewTransition(fn);
+      // Браузер может отменить снимок при быстром переходе или скрытии вкладки.
+      transition.ready.catch(function () {});
+    } catch (e) { fn(); }
   }
   /* кнопка темы в каждой утилите и в хабе назначается через onclick — переключение заворачивается в переход */
   document.addEventListener('click', function (e) {
@@ -46,18 +50,21 @@
     { id: 'azure', name: 'Лазурь', fonts: 'PT+Mono&family=PT+Sans:ital,wght@0,400;0,700;1,400',
       sw: 'radial-gradient(circle at 32% 30%,#fff 0 9%,rgba(255,255,255,.3) 13%,transparent 15%),linear-gradient(180deg,#1f7fd6,#9fd4f6 62%,#f2fbff)' }
   ];
-  // «Студия» доступна только в курсовом проекте. Выбор в нём не меняет стиль хаба.
-  var localStyle = cur === 'op-coursework', preview = localStyle && new URLSearchParams(location.search).get('style') === 'studio';
-  if (localStyle) STYLES.push({ id: 'studio', name: 'Студия', sw: 'linear-gradient(135deg,#eff6ff 30%,#afccfb 54%,#3487ff 55%,#0052c2)' });
+  var preview = new URLSearchParams(location.search).get('style');
+  STYLES.unshift({ id: 'studio', name: 'Студия', sw: 'linear-gradient(135deg,#eff6ff 30%,#afccfb 54%,#3487ff 55%,#0052c2)' });
   var BYID = {}; STYLES.forEach(function (s) { BYID[s.id] = s; });
-  var STY_HREF = (cur === 'hub' ? '' : '../') + 'styles/styles.css?v=' + SVER;
+  var STY_HREF = (location.protocol === 'file:' ? 'https://bhy4a.github.io/' : '../') + 'styles/styles.css?v=' + SVER;
   function fontHref(s) { return 'https://fonts.googleapis.com/css2?family=' + s.fonts + '&display=swap'; }
-  var curStyle = 'journal';
+  var curStyle = 'studio';
   try {
-    var ss = localStorage.getItem(SKEY); if (ss && BYID[ss]) curStyle = ss;
-    if (localStyle && localStorage.getItem('op-style') === 'studio') curStyle = 'studio';
+    var ss = localStorage.getItem(SKEY);
+    if (localStorage.getItem('op-style') === 'studio') {
+      localStorage.setItem(SKEY, 'studio');
+      localStorage.removeItem('op-style');
+    } else if (Object.hasOwn(BYID, ss)) curStyle = ss;
   } catch (e) { /* хранилище недоступно */ }
-  if (preview) curStyle = 'studio';
+  if (Object.hasOwn(BYID, preview)) curStyle = preview;
+  else preview = null;
   var requestedStyle = curStyle;
   root.setAttribute('data-style', curStyle);
   if (curStyle === 'azure' && document.readyState === 'loading') {
@@ -70,8 +77,8 @@
     el = document.createElement('link'); el.rel = 'stylesheet'; el.href = href; if (id) el.id = id; if (attr) el.setAttribute('data-sfont', attr);
     document.head.appendChild(el); return el;
   }
-  function setStyle(id) {
-    if (!BYID[id]) return;
+  function setStyle(id, synced) {
+    if (!Object.hasOwn(BYID, id)) return;
     requestedStyle = id;
     var done = function () { morph(function () {
       if (id !== requestedStyle) return;
@@ -82,18 +89,24 @@
       var url = new URL(location.href); url.searchParams.delete('style');
       history.replaceState(history.state, '', url.href); preview = false;
     }
-    try {
-      if (id === 'studio') localStorage.setItem('op-style', id);
-      else { if (localStyle) localStorage.removeItem('op-style'); localStorage.setItem(SKEY, id); }
-    } catch (e) { /* ignore */ }
+    if (!synced) try { localStorage.setItem(SKEY, id); } catch (e) { /* нет доступа */ }
     if (BYID[id].fonts) ensureLink(null, fontHref(BYID[id]), id);
     if (id !== 'azure') { done(); return; }
     var l = ensureLink('suite-styles', STY_HREF);
     if (l) { l.onload = done; l.onerror = done; } else done();
   }
 
+  window.addEventListener('storage', function (e) {
+    if (e.key === SKEY && !preview) setStyle(e.newValue || 'studio', true);
+    if (e.key === KEY) {
+      if (e.newValue === 'dark' || e.newValue === 'light') root.dataset.theme = e.newValue;
+      else root.removeAttribute('data-theme');
+      window.dispatchEvent(new CustomEvent('suite:style', {detail: curStyle}));
+    }
+  });
+
   /* ---------- состав набора ---------- */
-  var HUB = '../';
+  var HUB = location.protocol === 'file:' ? 'https://bhy4a.github.io/' : '../';
   var G = {
     'sapr-labs': '<path d="M5 22c4 0 4-12 8-12s4 8 7 8 3-4 7-4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
     'krrs-robot': '<rect x="11" y="5" width="10" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="2.2" transform="rotate(8 16 20)"/><circle cx="10" cy="23" r="3.6" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="22" cy="23" r="3.6" fill="none" stroke="currentColor" stroke-width="2.2"/>',
@@ -104,7 +117,7 @@
     { id: 'sapr-labs', name: 'Электропривод · ЛР 1–6', sub: 'Расчёт и моделирование ЭП с регуляторами', color: '#0a5aa8' },
     { id: 'krrs-robot', name: 'Робот-балансир · LQR', sub: 'Модель, пространство состояний, LQR', color: '#5a3ea8' },
     { id: 'op-coursework', name: 'Основы проектирования · КП', sub: 'Расчёт привода и файлы для КОМПАС-3D', color: '#0b6e62' },
-    { id: 'eco-pdv', name: 'Промышленная экология · ПДВ', sub: 'Задачи 1.1–1.8: выбросы, ПДВ, ущерб', color: '#557313' }
+    { id: 'eco-pdv', name: 'Промышленная экология · ПДВ', sub: 'Задачи 1.1–1.4, 1.7, 2.4: выбросы, ПДВ, ущерб, стоки', color: '#557313' }
   ];
   function icon(a, size) {
     return '<span class="suite-ic" style="--c:' + a.color + '"><svg width="' + size + '" height="' + size + '" viewBox="0 0 32 32" aria-hidden="true">' + G[a.id] + '</svg></span>';
@@ -120,7 +133,7 @@
     pop.innerHTML = '<div class="suite-h"><span>Утилиты</span><a href="' + HUB + '" role="menuitem">Все утилиты →</a></div>' +
       APPS.map(function (a) {
         var here = a.id === cur;
-        return (here ? '<div class="suite-it cur" aria-current="page">' : '<a class="suite-it" role="menuitem" href="../' + a.id + '/">') +
+        return (here ? '<div class="suite-it cur" aria-current="page">' : '<a class="suite-it" role="menuitem" href="' + HUB + a.id + '/">') +
           icon(a, 22) + '<span class="suite-t"><b>' + a.name + '</b><small>' + a.sub + '</small></span>' +
           (here ? '<em>открыта</em></div>' : '</a>');
       }).join('');
@@ -137,7 +150,7 @@
       if (focusFirst) { var f = items()[0]; if (f) f.focus(); }
     }
     function close(back) { if (pop.hidden) return; pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (back) btn.focus(); }
-    btn.addEventListener('click', function () { if (pop.hidden) open(false); else close(false); });
+    btn.addEventListener('click', function (e) { if (pop.hidden) open(e.detail === 0); else close(false); });
     btn.addEventListener('keydown', function (e) { if (e.key === 'ArrowDown') { e.preventDefault(); open(true); } });
     pop.addEventListener('keydown', function (e) {
       var list = items(), i = list.indexOf(document.activeElement);
@@ -169,6 +182,7 @@
             (on ? '<em>выбран</em>' : '') + '</button>';
         }).join('');
     }
+    window.addEventListener('suite:style', function () { if (!pop.hidden) render(); });
     render(); document.body.appendChild(pop);
     btn.setAttribute('aria-haspopup', 'menu'); btn.setAttribute('aria-expanded', 'false'); btn.setAttribute('aria-controls', 'style-pop');
     var items = function () { return Array.prototype.slice.call(pop.querySelectorAll('button')); };
@@ -179,7 +193,7 @@
     }
     function open(focusFirst) { render(); place(); pop.hidden = false; btn.setAttribute('aria-expanded', 'true'); if (focusFirst) { var f = pop.querySelector('[aria-checked="true"]') || items()[0]; if (f) f.focus(); } }
     function close(back) { if (pop.hidden) return; pop.hidden = true; btn.setAttribute('aria-expanded', 'false'); if (back) btn.focus(); }
-    btn.addEventListener('click', function () { if (pop.hidden) open(false); else close(false); });
+    btn.addEventListener('click', function (e) { if (pop.hidden) open(e.detail === 0); else close(false); });
     btn.addEventListener('keydown', function (e) { if (e.key === 'ArrowDown') { e.preventDefault(); open(true); } });
     pop.addEventListener('click', function (e) { var b = e.target.closest('[data-style-id]'); if (!b) return; setStyle(b.getAttribute('data-style-id')); close(true); });
     pop.addEventListener('keydown', function (e) {
@@ -210,8 +224,12 @@
   function queueScroll() { if (sxQ) return; sxQ = requestAnimationFrame(function () { sxQ = 0; markScroll(); }); }
   function a11y() {
     var main = document.getElementById('main');
-    if (main && window.MutationObserver) new MutationObserver(queueScroll).observe(main, { childList: true, subtree: true });
-    window.addEventListener('resize', queueScroll); queueScroll();
+    if (main && window.MutationObserver) new MutationObserver(queueScroll).observe(main, { childList: true });
+    window.addEventListener('resize', queueScroll);
+    window.addEventListener('suite:style', queueScroll);
+    document.addEventListener('toggle', queueScroll, true);
+    if (document.fonts) document.fonts.ready.then(queueScroll);
+    queueScroll();
     document.addEventListener('keydown', function (e) {
       var back = document.querySelector('.modal-back, .dw-over[aria-modal="true"]'); if (!back) return;
       var box = back.querySelector('[role="dialog"]') || back;
@@ -262,7 +280,8 @@
     var rail = document.getElementById('rail');
     if (!window.MutationObserver) return;
     if (rail) new MutationObserver(queueSetToc).observe(rail, { childList: true });
-    new MutationObserver(queueSetToc).observe(document.body, { childList: true });
+    var main = document.getElementById('main');
+    if (main) new MutationObserver(queueSetToc).observe(main, { childList: true });
     queueSetToc();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setToc); else setToc();
@@ -304,5 +323,22 @@
     return '<div class="opt-ex">' + box('Выключено', ff, true) + box('Включено', ff + '<div class="ex-chk">Ваше значение <i>' + mine + '</i> <b>✓ совпадает</b></div>', false) + '</div>';
   }
 
-  window.SUITE = { KEY: KEY, chkEx: chkEx, morph: morph, APPS: APPS, icon: icon, save: save, toast: toast, STYLES: STYLES, setStyle: setStyle, style: function () { return curStyle; } };
+  // Библиотека графиков нужна только после перехода к графику или при экспорте.
+  var plotsReady;
+  function loadPlots() {
+    if (window.Plotly) return Promise.resolve(window.Plotly);
+    if (!plotsReady) plotsReady = new Promise(function (resolve, reject) {
+      var script = document.createElement('script');
+      script.src = 'vendor/plotly.min.js';
+      script.onerror = function () {
+        script.remove(); plotsReady = null;
+        reject(new Error('Не удалось загрузить графики. Проверьте соединение и повторите попытку.'));
+      };
+      script.onload = function () { if (window.Plotly) resolve(window.Plotly); else script.onerror(); };
+      document.head.appendChild(script);
+    });
+    return plotsReady;
+  }
+
+  window.SUITE = { loadPlots: loadPlots, KEY: KEY, chkEx: chkEx, morph: morph, APPS: APPS, icon: icon, save: save, toast: toast, STYLES: STYLES, setStyle: setStyle, style: function () { return curStyle; } };
 })();
