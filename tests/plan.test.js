@@ -4,12 +4,12 @@ const assert = require('node:assert/strict');
 const { all, params, plan } = require('./cases');
 const { load } = require('./load');
 
-test('Обе вёрстки записки сохраняют расчёты, проверки, иллюстрации и спецификации', async () => {
-  const { DOCX, REPORT, TASKS_CALC, DATA, F } = load();
+test('Одинаковые 14 пт для двух записок, отдельные формулы и нумерация после группировки', async () => {
+  const { DOCX, REPORT, REPORT_SHORT, TASKS_CALC, DATA, F } = load();
   // Перехватываем данные перед преобразованием в MathML и упаковкой ZIP.
   // Настоящие таблицы, стили, переносы, номера и оглавление формирует DOCX.
   DOCX.Doc.prototype.htmlSegs = t => [{ t: String(t).replace(/<[^>]+>/g, '') }];
-  DOCX.Doc.prototype.build = function () { return this.body.join(''); };
+  DOCX.Doc.prototype.build = function () { return this.styles() + this.body.join(''); };
   for (const no of [4, 11, 24]) {
     const P = params(TASKS_CALC, no), R = TASKS_CALC['task' + P.task](P);
     const items = R.sections.flatMap(s => s.items).filter(it => !it.web);
@@ -19,23 +19,30 @@ test('Обе вёрстки записки сохраняют расчёты, п
       const xml = await REPORT.build({
         S: { P, R }, F, D: DATA, png, codeDefault: () => 'ОП', measure: t => t.length * 6,
         eqTex: it => [it.lhs, it.f, it.s, it.raw ?? it.v, it.u].filter(v => v != null && v !== '').join('='),
-        omml: t => { math.push(t); return '<m:oMath/>'; }
+        omml: (t, inline, size) => { assert.equal(size, 28); math.push(t); return '<m:oMath/>'; }
       }, 'all', { explain: true, ...options });
       // Знак равенства при переносе повторяется в начале продолжения.
       const joined = math.map((s, i) => i && math[i - 1].endsWith('=') && s.startsWith('=') ? s.slice(1) : s).join('');
       return { math: joined, xml };
     };
     const compact = await make({}), full = await make({ compact: false });
-    assert.equal(compact.math, full.math);
+    const brief = REPORT_SHORT.sections({ S: { P, R }, F, D: DATA }, R.sections).flatMap(s => s.items);
+    assert.ok(compact.math.length < full.math.length);
+    assert.match(compact.xml, /Грузоподъёмность и ресурс подшипников/);
+    assert.equal((full.xml.match(/Проверка: /g) || []).length, items.filter(it => it.k === 'check').length);
     assert.match(compact.xml, /w:pStyle w:val="Calculation"/);
     assert.doesNotMatch(full.xml, /w:pStyle w:val="Calculation"/);
-    for (const { xml } of [compact, full]) {
+    for (const [result, list] of [[compact, brief], [full, items]]) {
+      const { xml } = result;
+      assert.match(xml, /<w:docDefaults>.*?<w:sz w:val="28"/);
+      assert.match(xml, /w:styleId="Normal".*?w:line="360"/);
+      assert.match(xml, /w:styleId="Calculation".*?<w:basedOn w:val="Normal"/);
+      assert.doesNotMatch(xml, /undefined|NaN|Infinity|\{fig:/);
       assert.match(xml, /TOC \\o "1-2"/);
       assert.match(xml, /Приложение А Спецификации/);
-      assert.equal((xml.match(/Проверка: /g) || []).length, items.filter(it => it.k === 'check').length);
       assert.equal((xml.match(/<w:drawing>/g) || []).length, Object.keys(png).length);
       const numbers = Array.from(xml.matchAll(/<w:t xml:space="preserve">\((\d+)\)<\/w:t>/g), m => +m[1]);
-      const count = items.filter(it => it.k === 'eq' && (it.f || it.s)).length;
+      const count = list.filter(it => it.k === 'eq' && (it.f || it.s)).length;
       assert.deepEqual(numbers, Array.from({ length: count }, (_, i) => i + 1));
       const tables = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g).filter(t => t.includes('<m:oMathPara>'));
       assert.equal(tables.length, count);
@@ -61,6 +68,38 @@ test('Обе вёрстки записки сохраняют расчёты, п
     const plain = await make({ eqNum: false, explain: false, where: false });
     assert.doesNotMatch(plain.xml, />где<|>\(\d+\)<\/w:t>/);
     assert.match(plain.xml, /<m:oMathPara>/);
+  }
+});
+
+test('Краткая записка сохраняет валы, опасные сечения, расчётные схемы и результаты 30 вариантов', () => {
+  const { REPORT_SHORT, TASKS_CALC, DATA, F } = load();
+  for (const no of all) {
+    const P = params(TASKS_CALC, no), R = TASKS_CALC['task' + P.task](P);
+    const initial = JSON.stringify(R.sections);
+    const detail = R.sections.flatMap(s => s.items).filter(it => !it.web);
+    const brief = REPORT_SHORT.sections({ S: { P, R }, F, D: DATA }, R.sections).flatMap(s => s.items);
+    assert.ok(initial === JSON.stringify(R.sections), 'экспорт не меняет расчёт');
+    const figures = list => Array.from(list.filter(it => it.k === 'fig'), it => it.id);
+    assert.deepEqual(figures(brief), figures(detail));
+    const tables = brief.filter(it => it.k === 'table');
+    for (const t of tables) {
+      assert.ok(t.rows.every(row => row.length === t.head.length && row.every(v => v != null)), t.cap);
+      if (t.cols) assert.ok(t.cols.length === t.head.length && Math.abs(t.cols.reduce((a,b) => a+b, 0) - 1) < 0.001, t.cap);
+    }
+    const secs = tables.find(t => t.cap.startsWith('Проверка сечений'));
+    assert.equal(secs.head.length - 1, [R.ch1,R.ch2,R.ch3].filter(Boolean).reduce((n,c) => n+c.secs.length, 0));
+    const supports = tables.find(t => t.cap.startsWith('Грузоподъёмность и ресурс'));
+    assert.equal(supports.rows.length, P.task === 1 ? 3 : P.task === 3 ? 2 : 4);
+    for (const [i, br] of [R.BR1, R.BR2, R.BR3, R.drum?.BR].entries()) {
+      if (br) assert.ok(supports.rows[i].map(String).includes(String(br.b.id)), br.b.id);
+    }
+    for (const lhs of ['t_{\\Sigma}', '\\eta_{общ}', '\\sigma_{экв}', 'T_{расч}', '\\sigma_{изг}',
+      ...(P.task === 3 ? ['\\tau_{III}', 't_{м}', 'f'] : []), ...(P.task !== 1 ? ['L_{p}', 'a^{*}'] : [])]) {
+      assert.ok(brief.some(it => it.lhs === lhs), no + ' ' + lhs);
+    }
+    for (const it of detail.filter(it => it.k === 'check' && !it.ok)) {
+      assert.ok(brief.some(t => t.tex === it.tex), no + ' ' + it.tex);
+    }
   }
 });
 
@@ -121,6 +160,10 @@ test('Задание 3. Целые числа зубьев определяют 
     near(K.TIII, 9550 * P.Pout / nIII);
     near(R.nOut, nIII);
     near(R.clamp.T, 9550 * P.Pout / Math.min(P.nout, nIII));
+    const etaNotes = R.sections.flatMap(s => s.items).filter(it =>
+      it.k === 'p' && /^(Уточнённый КПД отличается|Так как уточнённый КПД)/.test(it.t));
+    assert.equal(etaNotes.length, 1);
+    assert.equal(etaNotes[0].t.includes('силы пересчитаны'), R.ck.dEta > 5 && etaRefine);
     const equations = R.sections.flatMap(s => s.items).filter(x => x.k === 'eq');
     const value = lhs => equations.find(x => x.lhs === lhs).v;
     near(value('n_{II}'), nII);

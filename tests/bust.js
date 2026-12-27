@@ -10,7 +10,9 @@ function bust() {
   const out = src.replace(/((?:src|href)=")([^"?#]+\.(?:js|css))\?v=([^"]*)"/g, (m, a, f, v) => {
     const fp = path.join(ROOT, f);
     if (!fs.existsSync(fp)) return m;
-    const h = crypto.createHash('sha1').update(fs.readFileSync(fp)).digest('hex').slice(0, 10);
+    // Учитываем содержимое в том же виде, в каком Git публикует его на Pages.
+    const source = fs.readFileSync(fp, 'utf8').replace(/\r\n/g, '\n');
+    const h = crypto.createHash('sha1').update(source).digest('hex').slice(0, 10);
     if (h !== v) n++;
     return `${a}${f}?v=${h}"`;
   });

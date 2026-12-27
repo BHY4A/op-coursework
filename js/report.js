@@ -34,8 +34,22 @@
       const w = Math.max(...pair.map(W));
       if (w < width) { lines = pair; width = w; }
     }
-    const fitted = width > limit ? Math.max(18, Math.floor(size * limit / width)) : size;
-    return lines.map(t => ({ t, size: fitted }));
+    // Если две строки не вместили всю подстановку, переносим результат
+    // ещё раз. Не уменьшаем шрифт формулы. После ≥ и ≤ первый знак
+    // равенства уже отделяет подстановку от буквенного выражения.
+    if (width > limit && parts.length > 1) {
+      const start = /\\(?:ge|le|approx)\b|[≥≤<>]/.test(parts[0]) ? 1 : 2;
+      if (parts.length > start) {
+        lines = [parts.slice(0, start).join('=') + '='];
+        for (let i = start; i < parts.length; i++) {
+          const row = '=' + parts[i] + (i + 1 < parts.length ? '=' : '');
+          const both = lines[lines.length - 1] + row.slice(1);
+          if (W(both) <= limit) lines[lines.length - 1] = both;
+          else lines.push(row);
+        }
+      }
+    }
+    return lines.map(t => ({ t, size }));
   }
 
   /* ---------- «где …»: пояснения новых обозначений под формулой ---------- */
@@ -160,17 +174,17 @@
           const style = it.lvl === 1 ? 'Heading1' : it.lvl === 3 ? 'Heading3' : 'Heading2';
           const top = String(it.no).split('.')[0];
           if (top !== st.sec) { st.sec = top; if (T.numSec) st.eq = st.tab = 0; }
-          doc.p(it.no + ' ' + it.t, { style }, doc.opt.compact && it.lvl === 3 ? { size: 24 } : undefined);
+          doc.p(it.no + ' ' + it.t, { style });
           break;
         }
         case 'p': {
           const t = st.text(it.t);
           const kn = readable && next && (next.k === 'eq' || next.k === 'list' || next.k === 'table' || next.k === 'fig') && /:\s*$/.test(plain(t));
-          doc.html(t, { keepNext: kn, style: doc.opt.compact ? 'ReportBody' : undefined });
+          doc.html(t, { keepNext: kn });
           break;
         }
         case 'list':
-          it.lines.forEach((l, k) => doc.html('– ' + st.text(String(l).replace(/[;.]\s*$/, '')) + (k === it.lines.length - 1 ? '.' : ';'), { keepNext: readable && k < it.lines.length - 1 && it.lines.length <= 8, style: doc.opt.compact ? 'TableText' : undefined }));
+          it.lines.forEach((l, k) => doc.html('– ' + st.text(String(l).replace(/[;.]\s*$/, '')) + (k === it.lines.length - 1 ? '.' : ';'), { keepNext: readable && k < it.lines.length - 1 && it.lines.length <= 8 }));
           break;
         case 'note': break;
         case 'tex':
@@ -180,7 +194,10 @@
         case 'eq': emitEq(doc, it, ctx, T, st, next); break;
         case 'check': {
           const t = it.t ? lc(st.text(it.t)).replace(/\.?\s*$/, '.') : (it.ok ? 'условие выполняется.' : 'условие не выполняется.');
-          display(doc, ctx, it.tex, '', true);
+          // Для успешной проверки уже достаточно неравенства с фактическим и предельным значениями.
+          const brief = doc.opt.compact && it.ok && !it.keepText;
+          display(doc, ctx, it.tex, '', !brief);
+          if (brief) break;
           doc.html('Проверка: ' + t, { style: doc.opt.compact ? 'Calculation' : undefined, keepLines: true });
           break;
         }
@@ -189,8 +206,8 @@
           doc.p('Таблица ' + st.num(st.tab) + ' – ' + plain(it.cap).replace(/\.$/, ''), { style: 'TableCaption' });
           const n = it.head.length, W = doc.textW();
           const first = Math.round(W * (n === 3 ? 0.46 : n > 3 ? 0.34 : 0.5));
-          const cols = n === 1 ? [W] : [first].concat(new Array(n - 1).fill(Math.floor((W - first) / (n - 1))));
-          doc.table(it.head.map(h => symHtml(String(h))), it.rows.map(r => r.map(c => symHtml(String(c)))), { cols });
+          const cols = it.cols ? it.cols.map(c => Math.floor(W * c)) : n === 1 ? [W] : [first].concat(new Array(n - 1).fill(Math.floor((W - first) / (n - 1))));
+          doc.table(it.head.map(h => symHtml(String(h))), it.rows.map(r => r.map(c => c && c.math ? { omml: ctx.omml(c.math, true, doc.opt.calcSize) } : st.text(c))), { cols, align: it.align });
           break;
         }
         case 'fig': {
@@ -228,7 +245,6 @@
     doc.equation(lines.map(l => ctx.omml(l.t, false, l.size)), num, keepNext);
   }
   function emitEq(doc, it, ctx, T, st, next) {
-    const compact = doc.opt.compact;
     const caption = T.explain !== false && it.d ? st.text(it.d) : '';
     if (caption) lead(doc, caption);
     if (!it.f && !it.s) {
@@ -250,10 +266,10 @@
       const [name, unit] = M().SYM[k], last = i === syms.length - 1;
       const term = ctx.omml(k, true, doc.opt.calcSize);
       const tail = ' – ' + name + (unit ? ', ' + unit : '') + (last ? '.' : ';');
-      const tab = compact ? 480 : 600;
+      const tab = 600;
       const pre = i === 0 ? doc.runs([{ t: 'где' }, { tab: true }]) : '';
       doc.p({ xml: pre + term + doc.runs(tail) }, {
-        style: compact ? 'Calculation' : 'Where', keepLines: true, keepNext: !last || separate,
+        style: 'Where', keepLines: true, keepNext: !last || separate,
         tabs: [{ pos: tab }], left: tab, indent: i === 0 ? -tab : 0
       });
     });
@@ -277,14 +293,18 @@
     const R = ctx.S.R, P = ctx.S.P, task = ctx.D.TASKS[P.task];
     const nOut = R.nOut;
     const uDrive = R.motor.n / nOut;
-    doc.html(st.text(`В курсовом проекте спроектирован ${lc(task.title)} с заданными мощностью ${ctx.F.fnum(P.Pout, 0)} кВт и частотой вращения выходного вала ${ctx.F.fnum(P.nout, 0)} мин<sup>−1</sup>. Фактическое передаточное число привода составляет ${ctx.F.fnum(uDrive)}, частота вращения выходного вала — ${ctx.F.fnum(nOut)} мин<sup>−1</sup>. Основные результаты:`), { keepNext: true });
-    (R.summary || []).forEach(([k, v], i, a) => doc.html('– ' + lc(k) + ' — ' + symHtml(v) + (i === a.length - 1 ? '.' : ';'), doc.opt.compact ? { style: 'TableText' } : {}));
+    const result = 'Спроектирован ' + lc(task.title) + '. На выходном валу при заданной мощности ' +
+      ctx.F.fnum(P.Pout, 0) + ' кВт и требуемой частоте вращения ' + ctx.F.fnum(P.nout, 0) +
+      ' мин<sup>−1</sup> получено ' + ctx.F.fnum(nOut) + ' мин<sup>−1</sup>. Фактическое передаточное число привода составляет ' +
+      ctx.F.fnum(uDrive) + '.';
+    doc.html(st.text(result + (doc.opt.compact ? '' : ' Основные результаты:')), { keepNext: true });
+    if (!doc.opt.compact) (R.summary || []).forEach(([k, v], i, a) => doc.html('– ' + lc(k) + ' — ' + symHtml(v) + (i === a.length - 1 ? '.' : ';'), {}));
     let bad = 0; for (const s of R.sections) for (const it of s.items) if (it.k === 'check' && !it.ok) bad++;
     doc.html(bad ? `Часть проверочных условий (${bad}) не выполняется — требуется корректировка размеров по замечаниям в соответствующих разделах.` : 'Все проверочные расчёты (контактная и изгибная выносливость передач, прочность валов, смятие шпонок, долговечность подшипников) выполняются, следовательно, принятые размеры и материалы обеспечивают работоспособность привода в течение заданного срока службы.');
   }
   function refsList(doc, ctx, st) {
     const REFS = ctx.D.REFS;
-    st.refs.forEach((k, i) => doc.p((i + 1) + ' ' + (REFS[k] || k), doc.opt.compact ? { style: 'TableText', keepLines: true, spacing: { after: 40 } } : {}));
+    st.refs.forEach((k, i) => doc.p((i + 1) + ' ' + (REFS[k] || k), doc.opt.compact ? { keepLines: true } : {}));
   }
   function specAppendix(doc, ctx, T, letter) {
     const K = root.KOMPAS; if (!K) return false;
@@ -315,15 +335,13 @@
 
   async function build(ctx, part, T) {
     const compact = part === 'all' && T.compact !== false;
-    // В задании 6 две ступени, цепная передача и отдельный расчёт барабана.
-    const calcSize = compact ? (ctx.S.P.task === 6 ? 22 : 24) : 28;
-    const doc = new DOCX.Doc({ compact, calcSize, codePlain: !!T.codePlain, headLine: T.headLine || 'single', line: T.line1 ? 240 : 360 });
+    const doc = new DOCX.Doc({ compact, codePlain: !!T.codePlain, headLine: T.headLine || 'single', line: T.line1 ? 240 : 360 });
     const coverMargins = doc.opt.margins;
     // Оставляем по 5 мм до боковых линий рамки и 11 мм до верхней.
-    if (compact && T.frame) doc.opt.margins = { left: 25, right: 10, top: 16, bottom: 20 };
+    if (compact && T.frame) doc.opt.margins = { left: 25, right: 10, top: 16, bottom: 30 };
     const R = ctx.S.R, P = ctx.S.P;
     const st = Ctx(ctx, T);
-    const secs = part === 'all' ? R.sections : R.sections.filter(s => s.tab === part);
+    const secs = compact ? root.REPORT_SHORT.sections(ctx, R.sections) : part === 'all' ? R.sections : R.sections.filter(s => s.tab === part);
     let n = 0, sec = '';
     for (const s of secs) for (const it of s.items) {
       if (it.k === 'h') { const top = String(it.no).split('.')[0]; if (top !== sec) { sec = top; if (T.numSec) n = 0; } }

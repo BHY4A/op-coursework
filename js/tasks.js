@@ -236,7 +236,6 @@
     R.ck = ck;
     let Ft2 = g.Ft2, Ft1 = g.Ft1, Fr = g.Fr, K2 = K, Preq2 = k0.Preq, eta2 = k0.eta;
     if (ck.dEta > 5 && O.etaRefine) {
-      rep.p('Так как уточнённый КПД червячной передачи отличается от предварительно принятого более чем на 5 %, выполняется уточнение силовых параметров привода [[met|п. 1.5.1]].');
       etaCur = ck.eta;
       const kk = run(ck.eta); eta2 = kk.eta; Preq2 = kk.Preq;
       rep.eq({ lhs: "\\eta_{общ}'", f: '\\eta_{м}\\cdot \\eta_{ч}\\cdot \\eta_{цеп}\\cdot \\eta_{подш}^{3}', s: `${nx(O.etaM)}\\cdot ${n(ck.eta, 3)}\\cdot ${nx(O.etaCh)}\\cdot ${nx(O.etaB)}^{3}`, v: kk.eta, sig: 4, d: 'Общий КПД привода с уточнённым КПД червячной передачи.' });

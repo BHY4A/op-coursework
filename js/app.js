@@ -326,36 +326,61 @@
   /* превью настроек записки: как выглядит лист при каждом значении (DPV[key] = { vals: [[значение, подпись]], page: значение => html }) */
   const dPaper = (inner, cls) => `<div class="ex-paper${cls ? ' ' + cls : ''}">${inner}</div>`;
   // В каждой паре меняется только выбранный параметр. Остальные берём с листа настроек.
-  const equationKeys = ['compact', 'explain', 'where', 'eqNum', 'numSec'];
-  const dForce = (combined = false) => {
+  const equationKeys = ['explain', 'where', 'eqNum', 'numSec'];
+  const dNumber = (eqNum, numSec, i = 0) => eqNum ? '<span class="ex-no">(' + (numSec ? '3.' + (4 + i) : 12 + i) + ')</span>' : '';
+  const dRow = value => '<div class="ex-math">' + value + '</div>';
+  const dMathPaper = (body, line1) => dPaper(body, line1 ? 'ex-eq lh10' : 'ex-eq lh15');
+  // В обеих версиях один и тот же пример. Сводная таблица позволяет
+  // опустить повторные подстановки для второго и третьего валов.
+  function dLayout(compact) {
+    const { explain, where, eqNum, numSec, headLine, line1 } = S.T;
+    const shafts = [['I', '4', '1000', '38,2'], ['II', '3,8', '250', '145,16'], ['III', '3,6', '50', '687,6']];
+    const caption = !explain ? '' : compact ? '<p>Крутящие моменты на валах.</p>' :
+      '<p>Для каждого вала определяем крутящий момент по мощности и частоте вращения.</p>';
+    const terms = where ? '<p class="where">где 9550 – коэффициент пересчёта единиц;</p>' +
+      '<p class="where">' + tex('P_{\\mathrm{I}}') + ' – мощность, кВт;</p><p class="where">' + tex('n_{\\mathrm{I}}') + ' – частота вращения, мин⁻¹.</p>' : '';
+    const rows = shafts.slice(0, compact ? 1 : shafts.length).map(([id, p, n, t], i) => {
+      const suffix = '_{\\mathrm{' + id + '}}', lhs = 'T' + suffix, split = !i && where;
+      const formula = tex(lhs + '=9550\\cdot\\dfrac{P' + suffix + '}{n' + suffix + '}' + (split ? ',' : ''), true);
+      const num = dNumber(eqNum, numSec, i);
+      const subst = tex((split ? lhs : '{}') + '=9550\\cdot\\dfrac{' + p.replace(',', '{,}') + '}{' + n + '}', true) +
+        tex('{}=' + t.replace(',', '{,}') + '\\,\\text{Н·м}', true);
+      return split ? dRow(formula + num) + terms + dRow(subst) : dRow(formula + subst + num);
+    }).join('');
+    const table = '<table class="ex-tt ' + esc(headLine) + '"><caption>Таблица ' + (numSec ? '3.2' : '5') + ' – Параметры валов</caption>' +
+      '<thead><tr><th>Вал</th><th><i>P</i>, кВт</th><th><i>n</i>, мин⁻¹</th><th><i>T</i>, Н·м</th></tr></thead><tbody>' +
+      shafts.map(cells => '<tr>' + cells.map(t => '<td>' + t + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+    return dMathPaper(caption + rows + table, line1);
+  }
+  const dForce = (mode = 'single') => {
     const sub = '\\dfrac{2\\cdot10^3\\cdot412}{250}', result = '3296\\,\\text{Н}';
-    return combined ? tex('{}=' + sub, true) + tex('{}=' + result, true) : tex('F_{t2}=' + sub + '=' + result, true);
+    if (mode === 'single') return tex('F_{t2}=' + sub + '=' + result, true);
+    return tex((mode === 'continuation' ? '{}' : 'F_{t2}') + '=' + sub, true) + tex('{}=' + result, true);
   };
   const dEquation = key => v => {
-    const { compact, explain, where, eqNum, numSec } = { ...S.T, [key]: v };
+    const { explain, where, eqNum, numSec, line1 } = { ...S.T, [key]: v };
     const caption = explain ? '<p>Окружная сила на колесе</p>' : '';
-    const number = eqNum ? '<span class="ex-no">' + (numSec ? '(3.4)' : '(12)') + '</span>' : '';
+    const number = dNumber(eqNum, numSec);
     const formula = tex('F_{t2}=\\dfrac{2\\cdot10^3\\,T_{\\mathrm{II}}}{d_2}' + (where ? ',' : ''), true);
     const terms = where ? '<p class="where">где ' + tex('T_{\\mathrm{II}}') + ' – момент на тихоходном валу, Н·м;</p>' +
       '<p class="where">' + tex('d_2') + ' – делительный диаметр колеса, мм.</p>' : '';
     const refs = key === 'numSec' ? '<p class="cap">Таблица ' + (numSec ? '3.2' : '5') + ' – Параметры зацепления</p>' +
       '<p class="cap">Рисунок ' + (numSec ? '3.1' : '4') + ' – Схема сил в зацеплении</p>' : '';
-    const row = value => '<div class="ex-math">' + value + '</div>';
-    const calculation = where ? row(formula + number) + terms + row(dForce()) : row(formula + dForce(true) + number);
-    return dPaper(caption + calculation + refs, compact ? 'ex-eq tight' : 'ex-eq');
+    const calculation = where ? dRow(formula + number) + terms + dRow(dForce('wrap')) : dRow(formula + dForce('continuation') + number);
+    return dMathPaper(caption + calculation + refs, line1);
   };
   const dFig = cap => `<svg viewBox="0 0 300 100" preserveAspectRatio="none"><rect x="70" y="14" width="160" height="72" fill="none" stroke="#7d8996"/><circle cx="120" cy="50" r="22" fill="none" stroke="#7d8996"/><circle cx="190" cy="50" r="14" fill="none" stroke="#7d8996"/><path d="M60 50H240" stroke="#7d8996" stroke-dasharray="6 3 1 3"/></svg><p class="cap">${cap}</p>`;
   const DPV = {
     frame: { vals: [[false, 'Без рамки'], [true, 'С рамкой (ГОСТ 2.104)']], page: v => v ? dPaper(`<p>…расчёт тихоходного вала.</p><div class="ex-stamp"><span>Изм.</span><span>Лист</span><span>${esc(S.T.code || codeDefault())} 00.00.00 ПЗ</span><span>7</span></div>`, 'framed') : dPaper('<p>…расчёт тихоходного вала.</p><p class="foot">7</p>') },
     logo: { vals: [[false, 'Без логотипа'], [true, 'С логотипом']], page: v => dPaper(`${v ? '<b class="ex-logo">КНИТУ</b>' : ''}<p>МИНОБРНАУКИ РОССИИ</p><p>Федеральное государственное бюджетное образовательное учреждение высшего образования</p><p>«Казанский национальный исследовательский технологический университет»</p>`, 'title') },
-    compact: { vals: [[true, 'Компактная'], [false, 'Развёрнутая']], page: dEquation('compact') },
+    compact: { vals: [[true, 'Компактная'], [false, 'Развёрнутая']], page: dLayout },
     explain: { vals: [[false, 'Без описания'], [true, 'С описанием']], page: dEquation('explain') },
     where: { vals: [[false, 'Без расшифровки'], [true, 'С расшифровкой']], page: dEquation('where') },
     eqNum: { vals: [[false, 'Без номеров'], [true, 'С номерами']], page: dEquation('eqNum') },
     numSec: { vals: [[false, 'Сквозная'], [true, 'По разделам']], page: dEquation('numSec') },
     refs: { vals: [['num', '[1] (как в методичке)'], ['full', '[1, с. 5]'], ['none', 'Без ссылок']], page: v => dPaper(`<p>Коэффициент нагрузки принимаем K<sub>Hβ</sub> = 1,1${v === 'num' ? ' [1]' : v === 'full' ? ' [1, с. 32]' : ''}.</p>`) },
     headLine: { vals: [['single', 'Одинарная'], ['double', 'Двойная'], ['thick', 'Толстая']], page: v => dPaper(`<table class="ex-tt ${v}"><thead><tr><th>Параметр</th><th>Значение</th></tr></thead><tbody><tr><td>a<sub>w</sub>, мм</td><td>160</td></tr></tbody></table>`) },
-    line1: { vals: [[false, '1,5 (как в методичке)'], [true, '1,0']], page: v => dPaper('<p>Привод предназначен для передачи вращения от электродвигателя к рабочему органу через редуктор и открытую передачу.</p>', v ? 'lh10' : 'lh15') },
+    line1: { vals: [[false, '1,5 (как в методичке)'], [true, '1,0']], page: v => dMathPaper('<p>Привод предназначен для передачи вращения от электродвигателя к рабочему органу через редуктор и открытую передачу.</p>', v) },
     watermark: { vals: [[false, 'Без подложки'], [true, 'С подложкой']], page: v => dPaper(`${dFig('Рисунок 4 – Эскизная компоновка редуктора')}${v ? '<div class="ex-wm"><b>Замените рисунком из КОМПАС</b><span>Что вставить: эскизная компоновка редуктора.</span><span>Откуда: сборка «Редуктор», вид сверху.</span></div>' : ''}`, 'fig') },
     readable: { vals: [[false, 'Обычный перенос'], [true, 'Блок целиком']], page: v => { const brk = '<div class="ex-brk"><span>разрыв страницы</span></div>'; return v ? dPaper(`<p>…конец предыдущего расчёта.</p><p class="gap">свободное место</p>${brk}<p>Окружная сила на колесе</p><div class="ex-math">${dForce()}</div>`) : dPaper(`<p>…конец предыдущего расчёта.</p><p>Окружная сила на колесе</p>${brk}<div class="ex-math">${dForce()}</div>`); } },
     listings: { vals: [[false, 'Без листингов'], [true, 'С листингами']], page: v => dPaper(`<p class="h">Список использованных источников</p><p class="cap">1. Чернавский С. А. Курсовое проектирование деталей машин…</p>${v ? '<p class="h">Приложение Г. Листинги макросов КОМПАС</p><pre>import pythoncom\nfrom win32com.client import Dispatch</pre>' : ''}`) },
@@ -367,7 +392,13 @@
     return items.length === 2 ? items.join('') : `<div class="ex-multi" style="--n:${items.length}">${items.join('')}</div>`;
   }
   function refreshDpv(key) {
-    for (const k of equationKeys.includes(key) ? equationKeys : [key]) {
+    const keys = new Set([key]);
+    if (equationKeys.includes(key) || key === 'line1') {
+      equationKeys.forEach(k => keys.add(k));
+      keys.add('compact');
+    }
+    if (key === 'headLine') keys.add('compact');
+    for (const k of keys) {
       const el = $(`.opt-ex[data-dpv="${k}"]`);
       if (el && DPV[k]) el.innerHTML = dpvHtml(k);
     }
@@ -662,14 +693,14 @@
           <div class="opts">
             ${docRow('Рамка с основной надписью', 'По ГОСТ 2.104: на первом листе «Содержание» — форма 2 (40 мм), на остальных — форма 2а (15 мм). Без рамки — номер страницы внизу по центру (КНИТУ 2023).', sw('frame'))}
             ${docRow('Логотип КНИТУ', 'Над шапкой титульного листа.', sw('logo'))}
-            ${docRow('Вёрстка полной записки', 'Ориентир в Word — 30–40 страниц при стандартных настройках без листингов. В компактной версии расчёты набраны с одинарным интервалом, 11–12 пт. Все формулы и подстановки сохранены.', seg('T', 'compact', S.T.compact !== false, [[true, 'Компактная'], [false, 'Развёрнутая']], 'bool'))}
+            ${docRow('Объём записки', 'В обеих версиях основной текст и формулы набраны кеглем 14 пт. Компактная записка рассчитана на 30–40 страниц без листингов. Пояснения в ней короче, а для однотипных расчётов приведены пример подстановки и таблица результатов. Ниже — пример с условными данными.', seg('T', 'compact', S.T.compact !== false, [[true, 'Компактная'], [false, 'Развёрнутая']], 'bool'))}
             ${docRow('Пояснения к формулам', 'Название рассчитываемой величины на отдельной строке перед формулой.', sw('explain'))}
             ${docRow('Расшифровка обозначений «где …»', 'Каждое новое обозначение с единицей измерения приводится с новой строки под формулой. Ниже идёт числовая подстановка.', sw('where'))}
             ${docRow('Номера формул', 'Номер в круглых скобках у правого края строки с формулой.', sw('eqNum'))}
             ${docRow('Нумерация формул, таблиц и рисунков', 'Номер (12) означает двенадцатую формулу записки, (3.4) — четвёртую формулу третьего раздела.', seg('T', 'numSec', !!S.T.numSec, [[false, 'Сквозная'], [true, 'По разделам']], 'bool'))}
             ${docRow('Ссылки на источники в тексте', 'Только номер — [1], как в примере методички; с местом — [1, с. 5]; без ссылок — убираются из текста, список источников остаётся.', seg('T', 'refs', S.T.refs || 'num', [['num', '[1]'], ['full', '[1, с. 5]'], ['none', 'Нет']], 'str'))}
             ${docRow('Линия под шапкой таблицы', 'ГОСТ 2.105 требует только отделить шапку линией — обычно одинарной. Двойная или утолщённая — если так принято у преподавателя.', seg('T', 'headLine', S.T.headLine || 'single', [['single', 'Одинарная'], ['double', 'Двойная'], ['thick', 'Толстая']], 'str'))}
-            ${docRow('Межстрочный интервал', 'В компактной версии влияет на текст введения и заключения. В развёрнутой — также на текст расчётных разделов.', seg('T', 'line1', !!S.T.line1, [[false, '1,5'], [true, '1,0']], 'bool'))}
+            ${docRow('Межстрочный интервал', 'Применяется к основному тексту обеих версий, включая расчётные разделы. По умолчанию — 1,5.', seg('T', 'line1', !!S.T.line1, [[false, '1,5'], [true, '1,0']], 'bool'))}
             ${docRow('Подложка на рисунках', '«Замените рисунком из КОМПАС» — что вставить и откуда взять (какой файл, вид, разрез).', sw('watermark'))}
             ${docRow('Улучшение читаемости', 'Не разрывать формулу с поясняющим абзацем, таблицы и подписи рисунков между страницами.', sw('readable'))}
             ${docRow('Листинги макросов КОМПАС в приложении', 'Тексты Python-макросов — приложением к записке.', sw('listings'))}

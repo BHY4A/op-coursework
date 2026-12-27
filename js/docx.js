@@ -97,7 +97,7 @@
   };
   Doc.prototype.equation = function (expressions, num, keepNext) {
     const W = this.textW(), gutter = this.numberWidth(num);
-    const compact = this.opt.compact, gap = compact ? 8 : 100;
+    const compact = this.opt.compact, gap = compact ? 28 : 100;
     const paragraphs = expressions.map((om, i) => {
       const first = i === 0, last = i === expressions.length - 1;
       const pr = this.pPr({
@@ -142,7 +142,7 @@
     for (const r of rows) { const rr = r.slice(); while (rr.length < ncol) rr.push(''); x += `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${tw(opt.rowH || 5)}"/></w:trPr>${rr.map((c, k) => cell(c, k, false)).join('')}</w:tr>`; }
     x += '</w:tbl>';
     this.body.push(x);
-    if (!opt.noGap) this.body.push('<w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr></w:p>');
+    if (!opt.noGap) this.p('', { spacing: this.opt.compact ? { line: 120, rule: 'exact' } : { line: 240 } });
     return this;
   };
   Doc.prototype.imageRun = function (data, type, wcm, hcm) {
@@ -252,19 +252,18 @@
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${o.font}" w:eastAsia="${o.font}" w:hAnsi="${o.font}" w:cs="${o.font}"/><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/><w:lang w:val="ru-RU" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="both"/></w:pPr></w:style>
-${hd('Heading1', 'heading 1', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 60 : 360}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/><w:caps/>')}
-${hd('Heading2', 'heading 2', 1, `<w:spacing w:before="${o.compact ? 120 : 360}" w:after="${o.compact ? 60 : 360}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
-${hd('Heading3', 'heading 3', 2, `<w:spacing w:before="${o.compact ? 120 : 240}" w:after="${o.compact ? 60 : 240}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
+${hd('Heading1', 'heading 1', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 60 : 360}" w:line="${o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/><w:caps/>')}
+${hd('Heading2', 'heading 2', 1, `<w:spacing w:before="${o.compact ? 120 : 360}" w:after="${o.compact ? 60 : 360}" w:line="${o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
+${hd('Heading3', 'heading 3', 2, `<w:spacing w:before="${o.compact ? 120 : 240}" w:after="${o.compact ? 60 : 240}" w:line="${o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
 ${hd('StructHead', 'Struct Heading', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 120 : 360}"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, '<w:b/><w:bCs/>')}
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="TocHead"><w:name w:val="Toc Heading Plain"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="360"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="toc 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:ind w:left="280" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:styleId="TOC3"><w:name w:val="toc 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:ind w:left="560" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepLines/><w:spacing w:before="${o.compact ? 60 : 120}" w:after="${o.compact ? 80 : 240}" w:line="${o.compact ? 240 : o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:customStyle="1" w:styleId="TableCaption"><w:name w:val="Table Caption"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="60" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepLines/><w:spacing w:before="${o.compact ? 60 : 120}" w:after="${o.compact ? 80 : 240}" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="TableCaption"><w:name w:val="Table Caption"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${o.compact ? 100 : 240}" w:after="60" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr><w:rPr><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:customStyle="1" w:styleId="ReportBody"><w:name w:val="Report Body"/><w:basedOn w:val="TableText"/><w:pPr><w:ind w:firstLine="${o.indent}"/><w:jc w:val="both"/></w:pPr><w:rPr><w:sz w:val="${o.calcSize}"/><w:szCs w:val="${o.calcSize}"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:customStyle="1" w:styleId="Calculation"><w:name w:val="Calculation"/><w:basedOn w:val="TableText"/><w:pPr><w:widowControl w:val="0"/></w:pPr><w:rPr><w:sz w:val="${o.calcSize}"/><w:szCs w:val="${o.calcSize}"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="Calculation"><w:name w:val="Calculation"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="Where"><w:name w:val="Where"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr><w:rPr>${o.codePlain ? '<w:sz w:val="24"/><w:szCs w:val="24"/>' : '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="20"/><w:szCs w:val="20"/>'}</w:rPr></w:style>
 <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>
