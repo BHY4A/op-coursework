@@ -58,7 +58,11 @@ test('Одинаковые 14 пт для двух записок, отдель�
       assert.deepEqual(bookmarks, entries.map((_, i) => i + 1));
       assert.deepEqual(Array.from(xml.matchAll(/ PAGEREF PZSection(\d+) /g), m => +m[1]), bookmarks);
       for (const style of ['Heading1', 'Heading2', 'Heading3', 'TocHead', 'StructHead']) {
-        assert.match(xml.split('w:styleId="' + style + '"')[1].split('</w:style>')[0], /w:jc w:val="center"/);
+        const definition = xml.split('w:styleId="' + style + '"')[1].split('</w:style>')[0];
+        assert.match(definition, /w:jc w:val="center"/);
+        if (style !== 'Heading3') assert.match(definition, /w:after="560"/);
+        if (style === 'Heading2') assert.match(definition, /w:before="560"/);
+        if (['Heading1', 'TocHead', 'StructHead'].includes(style)) assert.match(definition, /w:sz w:val="32"/);
       }
       const sectionHeads = xml.match(/<w:p>[\s\S]*?<\/w:p>/g).filter(p => p.includes(' TC "'));
       for (const [i, p] of sectionHeads.entries()) {
