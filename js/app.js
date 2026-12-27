@@ -1627,6 +1627,7 @@
     r.setAttribute('data-theme', nx); try { localStorage.setItem('suite-theme', nx); } catch (e) { /* ignore */ }
   }
   function init() {
+    window.studioReadCalculation?.(() => S.err || !S.R ? null : { P: S.P, R: S.R, tab: S.tab });
     try { const th = localStorage.getItem('suite-theme'); if (th) document.documentElement.setAttribute('data-theme', th); } catch (e) { /* ignore */ }
     $('#rail').innerHTML = TABS.map(m => `<a href="#" data-tab="${m.id}"><span class="no" data-short="${m.short}">${m.no}</span><span class="t">${m.t}</span><span class="s">${m.s}</span></a>`).join('') + '<div class="rail-foot" id="rail-foot"></div>';
     $$('nav.rail a').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tab); });
