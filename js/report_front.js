@@ -36,7 +36,7 @@
       { ...left, spacing: { before: i ? 220 : 420, line: 240 } }));
     if (withLogo) doc.p('', { ...left, border: true, spacing: { line: 240 } });
     doc.p('КУРСОВОЙ ПРОЕКТ', { ...center, spacing: { before: withLogo ? 1000 : 1600, after: 420, line: 240 } }, { b: true, size: 40 });
-    doc.p([field((T.code || ctx.codeDefault()) + '.00.00.00 ПЗ')], { ...center, spacing: { line: 240 } }, { size: 32 });
+    doc.p([field((T.code || ctx.codeDefault()) + ' 00.00.00 ПЗ')], { ...center, spacing: { line: 240 } }, { size: 32 });
     doc.p(withLogo ? '(обозначение проекта, работы)' : '(обозначение проекта)', { ...center, spacing: { line: 240 } }, { size: 20 });
     const sign = (label, person, before) => [
       [{ text: label, before }],
@@ -67,7 +67,7 @@
     doc.p([{ t: 'Согласно выданному заданию № ' }, field(P.task + ' (вариант ' + P.v + ') требуется ' +
       task.full.replace(/^Спроектировать/, 'спроектировать'))], line(80));
     doc.p([{ t: 'Содержание расчётно-пояснительной записки (перечень подлежащих разработке вопросов, включая вопросы стандартизации и контроля качества): ' },
-      field('введение, расчётная часть, заключение, список литературы' + (T.listings ? ', приложение А' : '') + (T.specs === false ? '' : ', спецификации') + '.')], line(180, 560));
+      field('введение, расчёт привода, подбор муфты, заключение, список использованных источников' + (T.listings ? ', приложение А' : '') + (T.specs === false ? '' : ', спецификации') + '.')], line(180, 560));
     doc.p([{ t: 'Перечень графического материала (схемной документации): ' }, field(task.drawings.join('. ') + '.')], line(180, 560));
     doc.p('Консультанты по проекту (с указанием относящихся к ним разделов):', line(180, 560));
     for (const width of [65, 65, 65, 42]) doc.p('_'.repeat(width), line());

@@ -67,7 +67,7 @@
         const value = String(title ? row.title : row[j] ?? '');
         const left = !head && !title && (j === 3 || j === 4);
         const size = head ? (vertical ? 21 : 26) : [20, 20, 24, 26, 24, 24, 20][j];
-        const style = { font: 'Arial Narrow', size, i: true, u: title };
+        const style = { font: root.DOCX.stampFont, size, i: true, u: title };
         const pr = doc.pPr({ indent: 0, left: left ? tw(1.2) : 0, align: left ? 'left' : 'center',
           spacing: { before: 0, after: 0, line: vertical ? 240 : 320, rule: 'exact' } });
         const split = head ? '<w:tcBorders>' + border('bottom', 10) + '</w:tcBorders>' : '';

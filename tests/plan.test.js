@@ -23,7 +23,7 @@ test('Одинаковые 14 пт для двух записок, отдель�
         kompasFiles: () => [{ path: 'example.py', gen: () => 'pass' }],
         eqTex: it => [it.lhs, it.f, it.s, it.raw ?? it.v, it.u].filter(v => v != null && v !== '').join('='),
         omml: (t, inline, size) => { assert.equal(size, 28); math.push(t); return '<m:oMath/>'; }
-      }, 'all', { explain: true, eqNum: true, ...options });
+      }, 'all', { explain: true, ...options });
       // Знак равенства при переносе повторяется в начале продолжения.
       const joined = math.map((s, i) => i && math[i - 1].endsWith('=') && s.startsWith('=') ? s.slice(1) : s).join('');
       return { math: joined, xml };
@@ -48,9 +48,35 @@ test('Одинаковые 14 пт для двух записок, отдель�
       assert.match(xml, / SECTIONPAGES /);
       assert.match(xml, /<w:textDirection w:val="btLr"/);
       assert.equal((xml.match(/<w:pgNumType w:start="1"/g) || []).length, P.task === 1 ? 3 : 4);
-      const chapters = ['Введение', 'Расчётная часть', 'Заключение', 'Список литературы'];
-      assert.deepEqual(Array.from(xml.matchAll(/ TC "([^"]+)" /g), m => m[1]), chapters);
-      for (const title of ['Содержание', ...chapters]) assert.ok(xml.slice(xml.indexOf('<v:rect')).includes('>' + title + '</w:t>'));
+      const chapters = ['Введение', '1 Расчёт привода', '2 Подбор муфты', 'Заключение', 'Список использованных источников'];
+      const headings = list.filter(it => it.k === 'h' && !it.web && it.lvl <= 2);
+      const entries = Array.from(xml.matchAll(/ TC "([^"]+)" \\f C \\l (\d) /g), m => [m[1], +m[2]]);
+      assert.deepEqual(entries.filter(([, lvl]) => lvl === 1).map(([t]) => t), chapters);
+      assert.deepEqual(entries.slice(1, -2), Array.from(headings, it => [it.no + ' ' + it.t, it.lvl]));
+      assert.ok(entries.length >= 19);
+      const bookmarks = Array.from(xml.matchAll(/w:name="PZSection(\d+)"/g), m => +m[1]);
+      assert.deepEqual(bookmarks, entries.map((_, i) => i + 1));
+      assert.deepEqual(Array.from(xml.matchAll(/ PAGEREF PZSection(\d+) /g), m => +m[1]), bookmarks);
+      for (const style of ['Heading1', 'Heading2', 'Heading3', 'TocHead', 'StructHead']) {
+        assert.match(xml.split('w:styleId="' + style + '"')[1].split('</w:style>')[0], /w:jc w:val="center"/);
+      }
+      const sectionHeads = xml.match(/<w:p>[\s\S]*?<\/w:p>/g).filter(p => p.includes(' TC "'));
+      for (const [i, p] of sectionHeads.entries()) {
+        assert.equal(p.includes('<w:pageBreakBefore/>'), entries[i][1] === 1, entries[i][0]);
+      }
+      const frames = xml.slice(xml.indexOf('<v:rect'));
+      assert.ok(frames.includes(DATA.TASKS[P.task].title + '. Пояснительная записка'));
+      assert.match(frames, /w:ascii="GOST2304 Type A"/);
+      assert.doesNotMatch(frames, /w:ascii="Arial/);
+      for (const field of ['PAGE', 'PAGEREF PZEnd', 'SECTIONPAGES']) {
+        const prefixes = frames.split(' ' + field + ' </w:instrText>').slice(0, -1);
+        assert.ok(prefixes.length, field);
+        for (const prefix of prefixes) {
+          assert.match(prefix.slice(prefix.lastIndexOf('<w:r>')), /w:ascii="GOST2304 Type A"/);
+        }
+      }
+      assert.match(xml, /Рисунок 1 – /);
+      assert.doesNotMatch(xml, /делительный диаметр червяка \(шестерни\)/);
       assert.match(xml, /w:styleId="Calculation".*?<w:basedOn w:val="Normal"/);
       assert.doesNotMatch(xml, /undefined|NaN|Infinity|\{fig:/);
       assert.match(xml, /TOC \\f C/);
@@ -84,7 +110,8 @@ test('Одинаковые 14 пт для двух записок, отдель�
       assert.equal(without.math, result.math);
       assert.doesNotMatch(without.xml, /спецификац|PZEnd|SECTIONPAGES|w:textDirection|w:pgNumType/i);
       assert.match(without.xml, / NUMPAGES /);
-      assert.equal((without.xml.match(/<w:sectPr>/g) || []).length, 6);
+      assert.equal((without.xml.match(/<w:sectPr>/g) || []).length, 2);
+      assert.equal((without.xml.match(/<w:type w:val="nextPage"\/>/g) || []).length, 2);
       assert.match(without.xml, /<v:rect /);
     }
     const listing = await make({ listings: true, specs: false });
@@ -109,6 +136,10 @@ test('Краткая записка сохраняет валы, опасные 
     const figures = list => Array.from(list.filter(it => it.k === 'fig'), it => it.id);
     assert.deepEqual(figures(brief), figures(detail));
     const tables = brief.filter(it => it.k === 'table');
+    const housing = tables.find(t => t.cap === 'Принятые размеры корпуса и крепежа');
+    const hatch = housing.rows.find(([k]) => k.includes('винты смотровой крышки'));
+    assert.equal(hatch[1], 'М' + R.H.dpr + '×1,5 / М' + (R.H.d4 ?? R.H.dks));
+    assert.ok(brief.some(it => it.k === 'check' && it.tex.startsWith('\\Sigma F_{x}')));
     for (const t of tables) {
       assert.ok(t.rows.every(row => row.length === t.head.length && row.every(v => v != null)), t.cap);
       if (t.cols) assert.ok(t.cols.length === t.head.length && Math.abs(t.cols.reduce((a,b) => a+b, 0) - 1) < 0.001, t.cap);

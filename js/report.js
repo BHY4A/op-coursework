@@ -119,8 +119,10 @@
           const style = it.lvl === 1 ? 'Heading1' : it.lvl === 3 ? 'Heading3' : 'Heading2';
           const top = String(it.no).split('.')[0];
           if (top !== st.sec) { st.sec = top; if (T.numSec) st.eq = st.tab = 0; }
-          doc.p(it.no + ' ' + it.t, { style, toc: st.firstHeading, spacing: ii && items[ii - 1].k === 'h' ? { before: 0 } : undefined });
-          st.firstHeading = null;
+          const title = it.no + ' ' + it.t;
+          doc.p(title, { style, pageBreakBefore: st.all && it.lvl === 1,
+            toc: st.all && it.lvl <= 2 ? title : null, tocLevel: it.lvl,
+            spacing: ii && items[ii - 1].k === 'h' ? { before: 0 } : undefined });
           break;
         }
         case 'p': {
@@ -176,7 +178,7 @@
           let w = wmax, h = w * img.h / img.w; if (h > hmax) { h = hmax; w = h * img.w / img.h; }
           if (it.kind === 'load') { w = Math.min(w, 12); h = w * img.h / img.w; }
           doc.image(img.data, 'png', w, h);
-          doc.p('Рис. ' + n + ' ' + plain(it.title).replace(/\.$/, ''), { style: 'Caption' });
+          doc.p('Рисунок ' + n + ' – ' + plain(it.title).replace(/\.$/, ''), { style: 'Caption' });
           break;
         }
       }
@@ -222,9 +224,13 @@
     display(doc, ctx, symbolic + (syms.length ? ',' : end), T.eqNum === false ? '' : st.num(st.eq), syms.length > 0);
     syms.forEach((k, i) => {
       st.explained.add(k);
-      const [name, unit] = M().SYM[k], last = i === syms.length - 1;
+      const [common, unit] = M().SYM[k], last = i === syms.length - 1;
+      const worm = ctx.S.P.task === 3;
+      let name = common;
+      if (k === 'd_{1}') name = worm ? 'делительный диаметр червяка' : 'делительный диаметр шестерни';
+      if (k === 'z_{1}') name = worm ? 'число заходов червяка' : 'число зубьев шестерни';
       const term = ctx.omml(k, true, doc.opt.calcSize);
-      const tail = ' – ' + name + (unit ? ', ' + unit : '') + (last ? '.' : ';');
+      const tail = ' – ' + name + (unit ? ', ' + unit.replace('^½', '¹⁄²') : '') + (last ? '.' : ';');
       const tab = 600;
       const pre = i === 0 ? doc.runs([{ t: 'где' }, { tab: true }]) : '';
       doc.p({ xml: pre + term + doc.runs(tail) }, {
@@ -239,8 +245,7 @@
   function intro(doc, ctx, st) {
     const P = ctx.S.P, task = ctx.D.TASKS[P.task];
     const t = s => doc.html(st.text(s));
-    t('Механические приводы с редукторами являются наиболее распространённым видом приводов технологического и транспортного оборудования. От правильного выбора двигателя, передаточных отношений, материалов и размеров деталей зависят надёжность, долговечность, масса и стоимость машины.');
-    t(`Цель курсового проекта — спроектировать ${lc(task.title)}: выбрать электродвигатель, рассчитать передачи, валы, подшипниковые узлы и соединения, разработать конструкцию редуктора и выполнить комплект конструкторской документации.`);
+    t(`Цель проекта — спроектировать ${lc(task.title)}. На выходном валу необходимо обеспечить мощность ${ctx.F.fnum(P.Pout)} кВт при частоте вращения ${ctx.F.fnum(P.nout)} мин<sup>−1</sup>.`);
     t('Задачи проекта:');
     const tasks = ['выполнить кинематический и силовой расчёт привода, выбрать электродвигатель', P.task === 3 ? 'рассчитать червячную передачу и открытую цепную передачу, выполнить тепловой расчёт редуктора' : P.task === 6 ? 'рассчитать быстроходную и тихоходную цилиндрические передачи и открытую цепную передачу' : 'рассчитать коническую и цилиндрическую ступени редуктора',
       'определить размеры валов, колёс и корпуса, выполнить эскизную компоновку', 'проверить прочность валов, подобрать и проверить шпонки и подшипники качения', 'назначить посадки и способ смазки, подобрать муфту'];
@@ -256,22 +261,15 @@
       ctx.F.fnum(P.Pout, 0) + ' кВт и требуемой частоте вращения ' + ctx.F.fnum(P.nout, 0) +
       ' мин<sup>−1</sup> получено ' + ctx.F.fnum(nOut) + ' мин<sup>−1</sup>. Фактическое передаточное число привода составляет ' +
       ctx.F.fnum(uDrive) + '.';
-    doc.html(st.text(result + (doc.opt.compact ? '' : ' Основные результаты:')), { keepNext: true });
-    if (doc.opt.compact) {
-      const fmt = ctx.F.fnum;
-      doc.p(`Для привода выбран электродвигатель ${R.motor.type} мощностью ${fmt(R.motor.P)} кВт с частотой вращения ${R.motor.n} мин⁻¹.`);
-      if (P.task === 1) {
-        doc.p(`Внешний окружной модуль конической передачи составляет ${fmt(R.gC.mte)} мм. Для цилиндрической ступени приняты модуль ${fmt(R.gT.m)} мм и межосевое расстояние ${fmt(R.gT.aw)} мм.`);
-      } else {
-        const reducer = P.task === 3
-          ? `Для червячной пары приняты модуль ${fmt(R.g.m)} мм и межосевое расстояние ${fmt(R.g.aw)} мм.`
-          : `Межосевые расстояния быстроходной и тихоходной ступеней составляют ${fmt(R.gB.aw)} и ${fmt(R.gT.aw)} мм соответственно.`;
-        doc.p(reducer + ` От редуктора к рабочему органу вращение передаётся роликовой цепью ${R.chn.code}. Число зубьев ведущей звёздочки — ${R.chn.z1}, ведомой — ${R.chn.z2}.`);
-      }
-      if (R.cp?.code) doc.p('Валы двигателя и редуктора соединяет ' + lc(R.cp.code) + '.');
-    } else (R.summary || []).forEach(([k, v], i, a) => doc.html('– ' + lc(k) + ' — ' + symHtml(v) + (i === a.length - 1 ? '.' : ';'), {}));
+    doc.html(st.text(result), { keepNext: true });
+    (R.summary || []).forEach(([k, v], i, a) => {
+      if (k === 'Цепь' && P.task === 6) v += ', число зубьев звёздочек ' + R.chn.z1 + ' и ' + R.chn.z2;
+      if (k === 'Подшипники' && R.drum?.BR?.b) v += ' (редуктор), ' + R.drum.BR.b.id + ' (барабан)';
+      const text = k === 'Муфта' ? lc(v) : lc(k) + ' — ' + v;
+      doc.html('– ' + symHtml(text) + (i === a.length - 1 ? '.' : ';'));
+    });
     let bad = 0; for (const s of R.sections) for (const it of s.items) if (it.k === 'check' && !it.ok) bad++;
-    doc.html(bad ? `Часть проверочных условий (${bad}) не выполняется — требуется корректировка размеров по замечаниям в соответствующих разделах.` : 'Все проверочные расчёты (контактная и изгибная выносливость передач, прочность валов, смятие шпонок, долговечность подшипников) выполняются, следовательно, принятые размеры и материалы обеспечивают работоспособность привода в течение заданного срока службы.');
+    doc.html(bad ? `Часть проверочных условий (${bad}) не выполняется — требуется корректировка размеров по замечаниям в соответствующих разделах.` : 'Условия прочности передач, валов и шпонок выполнены. Расчётный ресурс подшипников не ниже требуемого.');
   }
   function refsList(doc, ctx, st) {
     const REFS = ctx.D.REFS;
@@ -280,7 +278,7 @@
   function listingAppendix(doc, ctx, T, letter) {
     const files = ctx.kompasFiles().filter(f => /\.py$/.test(f.path));
     if (!files.length) return false;
-    doc.p(`Приложение ${letter}`, { style: 'StructHead', toc: 'Приложение ' + letter, spacing: { after: 0 } });
+    doc.p(`Приложение ${letter}`, { style: 'StructHead', pageBreakBefore: true, toc: 'Приложение ' + letter, spacing: { after: 0 } });
     doc.p('(справочное)', { align: 'center', indent: 0 });
     doc.p('Макросы построения моделей и чертежей в КОМПАС-3D', { align: 'center', indent: 0, spacing: { after: 240 } }, { b: true });
     files.forEach((fl, i) => {
@@ -292,7 +290,7 @@
 
   async function build(ctx, part, T) {
     const compact = part === 'all' && T.compact !== false;
-    T = { frame: true, eqNum: false, ...T };
+    T = { frame: true, eqNum: true, ...T };
     const doc = new DOCX.Doc({ compact, line: T.line1 ? 240 : 360, codePlain: !!T.codePlain, headLine: T.headLine || 'single' });
     const R = ctx.S.R, P = ctx.S.P;
     const st = Ctx(ctx, T);
@@ -302,8 +300,9 @@
       if (it.k === 'h') { const top = String(it.no).split('.')[0]; if (top !== sec) { sec = top; if (T.numSec) n = 0; } }
       else if (it.k === 'fig' && ctx.png[it.id]) st.figNums[it.id] = numFmt(T, sec, ++n);
     }
-    const code = (T.code || ctx.codeDefault()) + '.00.00.00 ПЗ';
+    const code = (T.code || ctx.codeDefault()) + ' 00.00.00 ПЗ';
     const all = part === 'all';
+    st.all = all;
     const specs = all && T.specs !== false && root.KOMPAS ? root.KOMPAS.specs(R, P, T) : [];
     const si = root.KOMPAS && root.KOMPAS.stampInfo ? root.KOMPAS.stampInfo(T) : {};
     const stamp = { code, dev: T.student || '', chk: T.teacher || '', norm: T.normo || '',
@@ -313,9 +312,9 @@
     const end = '<w:p><w:pPr><w:spacing w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>';
     const footer = inner => doc.addHF('footer', inner + end);
     const margins = T.frame ? { left: 25, right: 10, top: 14, bottom: 26 } : doc.opt.margins;
-    let section, continuation;
-    // У каждой части собственный первый лист (форма 2). Остальные
-    // листы ПЗ используют общую форму 2а с тем же обозначением.
+    // ПЗ и каждая спецификация — отдельные документы. Только первый
+    // оформленный лист документа получает основную надпись по форме 2.
+    let section;
     function start(name, spec) {
       if (section) doc.sectionBreak(section);
       doc.opt.margins = spec ? { left: 20, right: 5, top: 5, bottom: 20 } : margins;
@@ -325,9 +324,8 @@
         return;
       }
       const data = spec ? { ...stamp, name, code: spec.code, total: 'SECTIONPAGES' } : { ...stamp, name };
-      if (!spec && !continuation) continuation = footer(doc.stamp2a(data));
       section = { hdr: { def: header, first: header }, titlePg: true, restart: !!spec,
-        ftr: { def: spec ? footer(doc.stamp2a(data)) : continuation, first: footer(doc.stamp2(data)) },
+        ftr: { def: footer(doc.stamp2a(data)), first: footer(doc.stamp2(data)) },
         headerMm: 0, footerMm: 5 - 20 / 56.6929 };
     }
     if (all) {
@@ -338,33 +336,26 @@
       doc.nextPage = true;
       front.normcontrol(doc, ctx, T);
       doc.sectionBreak({ margins: doc.opt.margins });
-      start('Содержание');
+      start(ctx.D.TASKS[P.task].title + '. Пояснительная записка');
       doc.p('Содержание', { style: 'TocHead' });
-      const toc = ['Введение', 'Расчётная часть', 'Заключение', 'Список литературы'];
-      if (T.listings) toc.push('Приложение А');
-      doc.toc(toc.map(t => ({ t, lvl: 1 })));
-      start('Введение');
-      doc.p('Введение', { style: 'StructHead', toc: 'Введение' });
+      doc.reserveToc();
+      doc.p('Введение', { style: 'StructHead', pageBreakBefore: true, toc: 'Введение' });
       intro(doc, ctx, st);
-      start('Расчётная часть');
-      st.firstHeading = 'Расчётная часть';
     } else {
       start(PARTS[part] || 'Расчётная часть');
       doc.p(PARTS[part] || '', { style: 'TocHead' });
     }
     for (const s of secs) addItems(doc, s.items, ctx, T, st);
     if (all) {
-      start('Заключение');
-      doc.p('Заключение', { style: 'StructHead', toc: 'Заключение' });
+      doc.p('Заключение', { style: 'StructHead', pageBreakBefore: true, toc: 'Заключение' });
       conclusion(doc, ctx, st);
       if (T.listings) doc.p('Макросы построения моделей и чертежей приведены в приложении А.');
-      start('Список литературы');
-      doc.p('Список литературы', { style: 'StructHead', toc: 'Список литературы' });
+      doc.p('Список использованных источников', { style: 'StructHead', pageBreakBefore: true, toc: 'Список использованных источников' });
       refsList(doc, ctx, st);
       if (T.listings) {
-        start('Приложение А');
         listingAppendix(doc, ctx, T, 'А');
       }
+      doc.fillToc();
       // Спецификации — самостоятельные документы с собственной
       // нумерацией листов. Счётчик листов ПЗ заканчивается перед ними.
       if (specs.length) doc.raw('<w:bookmarkStart w:id="0" w:name="PZEnd"/><w:bookmarkEnd w:id="0"/>');

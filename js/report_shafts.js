@@ -78,7 +78,14 @@
           if (q.k === 'p' && /^Реакции опор в /.test(q.t)) continue;
           // Вторую плоскость рассчитываем тем же способом, обе приводим в таблице.
           if (q.lhs?.startsWith('R_{') && (!first || !['R_{Bx}', 'R_{Ax}'].includes(q.lhs))) continue;
-          if (!first && q.k === 'check' && q.tex.startsWith('\\Sigma')) continue;
+          if (q.k === 'check' && q.tex.startsWith('\\Sigma')) {
+            // Пример проверки равновесия для рассчитанной плоскости.
+            // Невыполненные проверки выводит reactions() после таблицы.
+            if (first && q.ok && q.tex.startsWith('\\Sigma F_{x}')) {
+              out.push({ ...q, tex: q.tex.replace(/=0$/, '\\approx 0') });
+            }
+            continue;
+          }
           if (q.k === 'check' && q.ok) continue;
           out.push(q.k === 'eq' ? short(q) : q);
         }

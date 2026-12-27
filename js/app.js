@@ -28,7 +28,7 @@
     dept: 'ОКПМ', discipline: 'Основы проектирования', topic: '', group: '', student: '', teacher: '', normo: '', city: 'Казань', year: String(new Date().getFullYear()),
     template: 'op-frame-v1', code: '', logo: false, explain: true, watermark: false, frame: true, readable: true,
     codePlain: true, specs: true, listings: false, intro: true,
-    eqNum: false, numSec: false, where: true, refs: 'num', headLine: 'single', line1: false, compact: true
+    eqNum: true, numSec: false, where: true, refs: 'num', headLine: 'single', line1: false, compact: true
   };
   const KEY = { st: 'op-state', auto: 'op-autosave', slots: 'op-slots', title: 'op-title', check: 'op-check', theme: 'op-theme' };
   const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
@@ -379,7 +379,7 @@
     const terms = where ? '<p class="where">где ' + tex('T_{\\mathrm{II}}') + ' – момент на тихоходном валу, Н·м;</p>' +
       '<p class="where">' + tex('d_2') + ' – делительный диаметр колеса, мм.</p>' : '';
     const refs = key === 'numSec' ? '<p class="cap">Таблица ' + (numSec ? '3.2' : '5') + ' – Параметры зацепления</p>' +
-      '<p class="cap">Рис. ' + (numSec ? '3.1' : '4') + ' Схема сил в зацеплении</p>' : '';
+      '<p class="cap">Рисунок ' + (numSec ? '3.1' : '4') + ' – Схема сил в зацеплении</p>' : '';
     const calculation = split ? dRow(formula + number) + terms + dRow(dForce('wrap')) : dRow(formula + dForce('continuation') + number) + terms;
     return dMathPaper(caption + calculation + refs, line1);
   };
@@ -395,10 +395,10 @@
     refs: { vals: [['num', '[1] (номер источника)'], ['full', '[1, с. 5]'], ['none', 'Без ссылок']], page: v => dPaper(`<p>Коэффициент нагрузки принимаем K<sub>Hβ</sub> = 1,1${v === 'num' ? ' [1]' : v === 'full' ? ' [1, с. 32]' : ''}.</p>`) },
     headLine: { vals: [['single', 'Одинарная'], ['double', 'Двойная'], ['thick', 'Толстая']], page: v => dPaper(`<table class="ex-tt ${v}"><thead><tr><th>Параметр</th><th>Значение</th></tr></thead><tbody><tr><td>a<sub>w</sub>, мм</td><td>160</td></tr></tbody></table>`) },
     line1: { vals: [[false, '1,5'], [true, '1,0']], page: v => dMathPaper('<p>Привод предназначен для передачи вращения от электродвигателя к рабочему органу через редуктор и открытую передачу.</p>', v) },
-    watermark: { vals: [[false, 'Без подложки'], [true, 'С подложкой']], page: v => dPaper(`${dFig('Рис. 4 Эскизная компоновка редуктора')}${v ? '<div class="ex-wm"><b>Замените рисунком из КОМПАС</b><span>Что вставить: эскизная компоновка редуктора.</span><span>Откуда: сборка «Редуктор», вид сверху.</span></div>' : ''}`, 'fig') },
+    watermark: { vals: [[false, 'Без подложки'], [true, 'С подложкой']], page: v => dPaper(`${dFig('Рисунок 4 – Эскизная компоновка редуктора')}${v ? '<div class="ex-wm"><b>Замените рисунком из КОМПАС</b><span>Что вставить: эскизная компоновка редуктора.</span><span>Откуда: сборка «Редуктор», вид сверху.</span></div>' : ''}`, 'fig') },
     readable: { vals: [[false, 'Обычный перенос'], [true, 'Блок целиком']], page: v => { const brk = '<div class="ex-brk"><span>разрыв страницы</span></div>'; return v ? dPaper(`<p>…конец предыдущего расчёта.</p><p class="gap">свободное место</p>${brk}<p>Окружная сила на колесе</p><div class="ex-math">${dForce()}</div>`) : dPaper(`<p>…конец предыдущего расчёта.</p><p>Окружная сила на колесе</p>${brk}<div class="ex-math">${dForce()}</div>`); } },
-    specs: { vals: [[false, 'Без спецификаций'], [true, 'Со спецификациями']], page: v => dPaper('<p class="h">Список литературы</p><p class="cap">1. Чернавский С. А. Курсовое проектирование деталей машин…</p>' + (v ? '<div class="ex-brk"><span>разрыв страницы</span></div><p class="h">Спецификации</p><table class="ex-tt single"><tr><th>Поз.</th><th>Наименование</th><th>Кол.</th></tr><tr><td>1</td><td>Редуктор</td><td>1</td></tr></table>' : '')) },
-    listings: { vals: [[false, 'Без листингов'], [true, 'С листингами']], page: v => dPaper(`<p class="h">Список литературы</p><p class="cap">1. Чернавский С. А. Курсовое проектирование деталей машин…</p>${v ? '<p class="h">Приложение А<br>Листинги макросов КОМПАС</p><pre>import pythoncom\nfrom win32com.client import Dispatch</pre>' : ''}`) },
+    specs: { vals: [[false, 'Без спецификаций'], [true, 'Со спецификациями']], page: v => dPaper('<p class="h">Список использованных источников</p><p class="cap">1. Чернавский С. А. Курсовое проектирование деталей машин…</p>' + (v ? '<div class="ex-brk"><span>разрыв страницы</span></div><p class="h">Спецификации</p><table class="ex-tt single"><tr><th>Поз.</th><th>Наименование</th><th>Кол.</th></tr><tr><td>1</td><td>Редуктор</td><td>1</td></tr></table>' : '')) },
+    listings: { vals: [[false, 'Без листингов'], [true, 'С листингами']], page: v => dPaper(`<p class="h">Список использованных источников</p><p class="cap">1. Чернавский С. А. Курсовое проектирование деталей машин…</p>${v ? '<p class="h">Приложение А<br>Листинги макросов КОМПАС</p><pre>import pythoncom\nfrom win32com.client import Dispatch</pre>' : ''}`) },
     codePlain: { vals: [[false, 'Courier New'], [true, 'Times New Roman']], page: v => dPaper(`<pre class="${v ? 'serif' : 'mono'}">kompas = Dispatch("Kompas.Application.7")\napp.Visible = True</pre>`) }
   };
   function dpvHtml(key, order) {
@@ -702,7 +702,7 @@
           </div>
           <div class="fld"><label for="t-topic"><span>Тема курсового проекта</span></label><input id="t-topic" data-tkey="topic" class="txt" value="${esc(S.T.topic || '')}" placeholder="${esc(D.TASKS[P.task].title)}" autocomplete="off"></div>
           <div class="fld"><label for="t-org"><span>Шапка титульного листа (каждая строка — отдельный абзац)</span></label><textarea id="t-org" data-tkey="org" rows="5">${esc(S.T.org)}</textarea></div>
-          <p class="dhint">Шифр «<span id="pz-code">${esc(S.T.code || codeDefault())}</span>.00.00.00 ПЗ» — пояснительная записка, «… 01.00.00 СБ» — редуктор, «… 02.00.00 СБ» — рама, «… 01.00.NN» — детали редуктора. Поле можно изменить.</p>
+          <p class="dhint">Шифр «<span id="pz-code">${esc(S.T.code || codeDefault())}</span> 00.00.00 ПЗ» — пояснительная записка, «… 01.00.00 СБ» — редуктор, «… 02.00.00 СБ» — рама, «… 01.00.NN» — детали редуктора. Поле можно изменить.</p>
           <h3>Основная надпись записки, чертежей и спецификаций</h3>
           <div class="form-grid fg4">
             ${tfld('stOrg', 'Графа 9 — организация', 'КНИТУ' + (S.T.group ? ' ' + S.T.group : ''))}${tfld('stLit', 'Литера (графа 4)', 'У')}${tfld('stTcontr', 'Т. контр.', 'Фамилия И. О.')}${tfld('stUtv', 'Утв.', 'Фамилия И. О.')}
@@ -712,7 +712,7 @@
           <h3>Оформление записки</h3>
           <p class="dhint">В обеих версиях основной текст набран шрифтом Times New Roman 14 пт с полуторным интервалом по умолчанию. Формулы сохраняют кегль 14 пт.</p>
           <div class="opts">
-            ${docRow('Рамка с основной надписью', 'На первом листе каждой части, начиная с содержания, ставится большая основная надпись. На следующих листах — малая.', sw('frame'))}
+            ${docRow('Рамка с основной надписью', 'На листе содержания и первом листе каждой спецификации ставится большая основная надпись, на следующих листах — малая.', sw('frame'))}
             ${docRow('Логотип КНИТУ', 'Над шапкой титульного листа.', sw('logo'))}
             ${docRow('Объём записки', 'При стандартных настройках без листингов ориентир для компактной записки — 30–40 страниц. Пояснения в ней короче, а для однотипных расчётов приведены пример подстановки и таблица результатов. Ниже — пример с условными данными.', seg('T', 'compact', S.T.compact !== false, [[true, 'Компактная'], [false, 'Развёрнутая']], 'bool'))}
             ${docRow('Пояснения к формулам', 'Название рассчитываемой величины приводится отдельной строкой перед формулой.', sw('explain'))}
@@ -730,7 +730,8 @@
           </div>
           <h3>Скачать</h3>
           <div class="dl-grid"><button class="btn primary dl-all" data-docx="all">${dlIcon()} Пояснительная записка (.docx)</button>${[['kin', 'Раздел 1.1–1.2'], ['mat', 'Материалы'], ['gear', 'Передачи'], ['shaft', 'Валы и корпус'], ['check', 'Проверки'], ['other', 'Смазка, муфта']].map(([t, l]) => `<button class="btn" data-docx="${t}">${dlIcon()} ${l}</button>`).join('')}</div>
-          <p class="dhint">В записку входят титульный лист, задание, лист нормоконтроля, содержание, введение, расчётная часть, заключение и список литературы. Спецификации и листинги можно включать независимо друг от друга.</p>
+          <p class="dhint">В записку входят титульный лист, задание, лист нормоконтроля, содержание, введение, расчёт привода, подбор муфты, заключение и список использованных источников. Спецификации и листинги можно включать независимо друг от друга.</p>
+          <p class="dhint">Для рамок установите GOST2304 Type A (<a href="fonts/GOST2304_TypeA.ttf" download>обычный</a>, <a href="fonts/GOST2304_TypeA_italic.ttf" download>курсив</a>). Если Word не обновил номера страниц, нажмите Ctrl+A, затем F9 и выберите «Обновить целиком».</p>
           <div class="dact"><button class="btn" id="zip-all">${dlIcon()} Архив записки и файлов КОМПАС (.zip)</button></div>
           <p class="dhint">Архив: записка целиком и по разделам (Word), файлы для КОМПАС-3D и рисунки SVG.</p>
         </section>
