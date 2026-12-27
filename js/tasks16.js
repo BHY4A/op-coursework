@@ -204,7 +204,8 @@
     const dII = dTors(rep, 'd_{подш2}', K.TII, 'T_{II}', O.tauII);
     let dp2 = Math.max(M.std5(dII), 20) + 5 * (A.dp2Up || 0);
     const dpos2 = M.shaftStd(dp2 + 3), dbur2 = M.shaftStd(dpos2 + 5);
-    rep.p(`Принимаем <i>d</i><sub>подш2</sub> = ${dp2} мм (кратно 5 мм), под ступицу колеса z2 <i>d</i><sub>посад2</sub> = <i>d</i><sub>подш2</sub> + (3…5) = ${dpos2} мм, опорный бурт <i>d</i><sub>бурт2</sub> = ${dbur2} мм. Шестерня z3 выполняется за одно целое с валом (вал-шестерня).`);
+    rep.p(`Принимаем <i>d</i><sub>подш2</sub> = ${dp2} мм (кратно 5 мм), диаметр опорного бурта <i>d</i><sub>бурт2</sub> = ${dbur2} мм. Шестерня z3 выполняется за одно целое с валом (вал-шестерня).`);
+    rep.eq({ lhs: 'd_{посад2}', f: 'd_{подш2}+(3\\ldots 5)', s: `${dp2}+(3\\ldots 5)`, raw: `${dp2 + 3}\\ldots ${dp2 + 5}\\ \\Rightarrow\\ ${dpos2}`, u: 'мм', d: 'Диаметр посадочной ступени под ступицу колеса z2.' });
     rep.p(`<b>Колесо быстроходной ступени z2</b> (<i>d</i><sub>2</sub> = ${fnum(gB.d2)} мм, <i>b</i><sub>2</sub> = ${gB.b2} мм):`);
     const w2 = wheelDims(rep, { dpos: dpos2, b: gB.b2, m: gB.m, idx: '2', lstMin: A.lst2 });
     rep.h('1.7.3', 'Тихоходный вал', 3);

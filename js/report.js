@@ -13,7 +13,6 @@
   const plain = s => String(s).replace(/<[^>]+>/g, '');
 
   /* ---------- перенос длинных формул (по знаку «=» с повторением) ---------- */
-  const LIMIT = 560;
   function splitTop(t, ch) {
     const out = []; let depth = 0, cur = '';
     for (let i = 0; i < t.length; i++) {
@@ -23,26 +22,36 @@
     }
     out.push(cur); return out;
   }
-  function fitMath(tex, ctx, size = 28) {
+  function fitMath(tex, ctx, size = 28, limit = 490) {
     const W = x => ctx.measure(x) * size / 28;
-    if (W(tex) <= LIMIT) return [{ t: tex, size }];
+    if (W(tex) <= limit) return [{ t: tex, size }];
     const parts = splitTop(tex, '=');
-    const lines = []; let cur = parts[0];
-    for (let k = 1; k < parts.length; k++) {
-      const p = parts[k], cand = cur + '=' + p;
-      if (W(cand) <= LIMIT) cur = cand; else { lines.push(cur); cur = '=' + p; }
+    // Не оставляем слева один символ «x =». Ищем разрез цепочки
+    // равенств с наименьшей шириной самой длинной строки.
+    let lines = [tex], width = W(tex);
+    for (let k = 2; k < parts.length; k++) {
+      const pair = [parts.slice(0, k).join('=') + '=', '=' + parts.slice(k).join('=')];
+      const w = Math.max(...pair.map(W));
+      if (w < width) { lines = pair; width = w; }
     }
-    lines.push(cur);
-    return lines.map(t => ({ t, size: W(t) > LIMIT ? Math.max(18, Math.floor(size * LIMIT / W(t))) : size }));
+    const fitted = width > limit ? Math.max(18, Math.floor(size * limit / width)) : size;
+    return lines.map(t => ({ t, size: fitted }));
   }
 
   /* ---------- «где …»: пояснения новых обозначений под формулой ---------- */
   const ONE = ['L', 'q', 'm', 'K', 't', 'h', 'b', 'V', 'X', 'Y', 'e', 'E', 'x'];
-  function symsIn(f, lhs) {
+  function symsIn(f, lhs = '') {
     const SYM = M().SYM, out = [];
     for (const k of Object.keys(SYM)) {
       if (k === lhs) continue;
       let idx = -1;
+      if (/^\d+$/.test(k)) {
+        // Коэффициенты срока службы и перевода единиц, но не части индексов и чисел.
+        if (k === '9550' ? !lhs.startsWith('T_') : lhs !== 't_{\\Sigma}') continue;
+        const m = new RegExp('(^|\\s)' + k + '(?=\\\\cdot)').exec(f);
+        if (m) out.push({ k, idx: m.index + m[1].length });
+        continue;
+      }
       if (ONE.includes(k)) { const re = new RegExp('(^|[^A-Za-z\\\\{_])' + k + '(?![A-Za-z_{])'); const m = re.exec(f); if (m) idx = m.index + m[1].length; }
       else { idx = f.indexOf(k); if (idx >= 0 && /^[A-Za-z]$/.test(k.charAt(0)) && idx > 0 && /[A-Za-z\\]/.test(f.charAt(idx - 1))) idx = -1; if (idx >= 0) { const nx = f.charAt(idx + k.length); if (/[A-Za-z]/.test(nx) && !/\}$/.test(k)) idx = -1; } }
       if (idx >= 0) out.push({ k, idx });
@@ -157,26 +166,29 @@
         case 'p': {
           const t = st.text(it.t);
           const kn = readable && next && (next.k === 'eq' || next.k === 'list' || next.k === 'table' || next.k === 'fig') && /:\s*$/.test(plain(t));
-          doc.html(t, { keepNext: kn, style: doc.opt.compact ? 'TableText' : undefined });
+          doc.html(t, { keepNext: kn, style: doc.opt.compact ? 'ReportBody' : undefined });
           break;
         }
         case 'list':
           it.lines.forEach((l, k) => doc.html('– ' + st.text(String(l).replace(/[;.]\s*$/, '')) + (k === it.lines.length - 1 ? '.' : ';'), { keepNext: readable && k < it.lines.length - 1 && it.lines.length <= 8, style: doc.opt.compact ? 'TableText' : undefined }));
           break;
         case 'note': break;
-        case 'tex': doc.math(ctx.omml(it.t, false, 28)); break;
-        case 'eq': emitEq(doc, it, ctx, T, st); break;
+        case 'tex':
+          if (T.explain && it.d) lead(doc, st.text(it.d));
+          display(doc, ctx, it.t);
+          break;
+        case 'eq': emitEq(doc, it, ctx, T, st, next); break;
         case 'check': {
-          const ok = it.ok, t = it.t ? lc(st.text(it.t)).replace(/\.?\s*$/, '.') : (ok ? 'условие выполняется.' : 'условие не выполняется.');
-          const pr = doc.opt.compact ? { style: 'Calculation', keepLines: true, spacing: { before: 18, after: 20 } } : {};
-          doc.raw(`<w:p>${doc.pPr(pr)}${doc.runs('Проверка: ')}${ctx.omml(it.tex, true, doc.opt.calcSize)}${doc.runs(' – ')}${doc.runs(doc.htmlSegs(t))}</w:p>`);
+          const t = it.t ? lc(st.text(it.t)).replace(/\.?\s*$/, '.') : (it.ok ? 'условие выполняется.' : 'условие не выполняется.');
+          display(doc, ctx, it.tex, '', true);
+          doc.html('Проверка: ' + t, { style: doc.opt.compact ? 'Calculation' : undefined, keepLines: true });
           break;
         }
         case 'table': {
           st.tab++;
           doc.p('Таблица ' + st.num(st.tab) + ' – ' + plain(it.cap).replace(/\.$/, ''), { style: 'TableCaption' });
           const n = it.head.length, W = doc.textW();
-          const first = n > 2 ? Math.round(W * 0.34) : Math.round(W * 0.5);
+          const first = Math.round(W * (n === 3 ? 0.46 : n > 3 ? 0.34 : 0.5));
           const cols = n === 1 ? [W] : [first].concat(new Array(n - 1).fill(Math.floor((W - first) / (n - 1))));
           doc.table(it.head.map(h => symHtml(String(h))), it.rows.map(r => r.map(c => symHtml(String(c)))), { cols });
           break;
@@ -205,49 +217,48 @@
     }
     return it.title;
   }
-  function emitEq(doc, it, ctx, T, st) {
-    const f = ctx.F;
-    const hasF = !!it.f || !!it.s;
-    if (!hasF) {   // табличное / принятое значение — в строку
-      const val = it.raw !== undefined ? it.raw : f.n(it.v, it.sig);
-      const om = ctx.omml(it.lhs + '=' + val + (it.u ? '\\ \\text{' + it.u + '}' : ''), true, doc.opt.calcSize);
-      const d = it.d ? ' – ' + lc(st.text(it.d)).replace(/\.?\s*$/, '.') : '.';
-      doc.raw(`<w:p>${doc.pPr(doc.opt.compact ? { style: 'Calculation' } : {})}${doc.runs('Принимаем ')}${om}${doc.runs(doc.htmlSegs(d))}</w:p>`);
+  function lead(doc, text) {
+    doc.html(text, { style: doc.opt.compact ? 'Calculation' : undefined, keepNext: true, keepLines: true,
+      spacing: { before: doc.opt.compact ? 36 : 80, after: 0 } });
+  }
+  function display(doc, ctx, tex, num = '', keepNext = false) {
+    // KaTeX измеряет в CSS-пикселях, Word хранит 15 твипов на пиксель.
+    const width = (doc.textW() - 2 * doc.numberWidth(num)) / 15;
+    const lines = fitMath(tex, ctx, doc.opt.calcSize, width * 0.96);
+    doc.equation(lines.map(l => ctx.omml(l.t, false, l.size)), num, keepNext);
+  }
+  function emitEq(doc, it, ctx, T, st, next) {
+    const compact = doc.opt.compact;
+    const caption = T.explain !== false && it.d ? st.text(it.d) : '';
+    if (caption) lead(doc, caption);
+    if (!it.f && !it.s) {
+      // Справочное значение не получает номер расчётной формулы.
+      if (!caption) lead(doc, 'Принимаем');
+      display(doc, ctx, ctx.eqTex(it));
+      st.explained.add(it.lhs);
       return;
     }
-    const caption = T.explain && it.d ? st.text(it.d) : '';
-    const lines = fitMath(ctx.eqTex(it), ctx, doc.opt.calcSize);
-    st.eq++;
     const syms = T.where !== false ? symsIn(it.f || '', it.lhs).filter(k => !st.explained.has(k)) : [];
-    if (doc.opt.compact) {
-      // Резервируем 51 мм слева от коротких выражений. Длинные пояснения
-      // оставляем отдельным абзацем, чтобы узкая ячейка не растягивала строку.
-      const side = caption && plain(caption).length <= 50 && lines.length === 1 && ctx.measure(lines[0].t) * doc.opt.calcSize / 28 <= 330;
-      if (caption && !side) doc.html(caption, { style: 'Calculation', keepNext: true, spacing: { before: 36 } });
-      doc.calcRow(side ? caption : '', lines.map(l => ctx.omml(l.t, false, l.size)), T.eqNum === false ? '' : st.num(st.eq), syms.length > 0);
-    } else {
-      if (caption) doc.html(caption, { keepNext: true });
-      lines.forEach((l, k) => {
-        const om = ctx.omml(l.t, false, l.size || 28);
-        if (k < lines.length - 1) doc.math(om, { keepNext: true });
-        else if (T.eqNum === false) doc.math(om, syms.length ? { keepNext: true } : undefined);
-        else doc.mathNum(om, st.num(st.eq), syms.length > 0);
+    const separate = it.f && it.s && syms.length > 0;
+    const symbolic = separate ? it.lhs + (it.cmp || '=') + ' ' + it.f : ctx.eqTex(it);
+    const consecutive = next && !next.web && next.k === 'eq' && (!next.d || T.explain === false);
+    const end = consecutive ? ',' : '.';
+    st.eq++;
+    display(doc, ctx, symbolic + (syms.length ? ',' : end), T.eqNum === false ? '' : st.num(st.eq), syms.length > 0);
+    syms.forEach((k, i) => {
+      st.explained.add(k);
+      const [name, unit] = M().SYM[k], last = i === syms.length - 1;
+      const term = ctx.omml(k, true, doc.opt.calcSize);
+      const tail = ' – ' + name + (unit ? ', ' + unit : '') + (last ? '.' : ';');
+      const tab = compact ? 480 : 600;
+      const pre = i === 0 ? doc.runs([{ t: 'где' }, { tab: true }]) : '';
+      doc.p({ xml: pre + term + doc.runs(tail) }, {
+        style: compact ? 'Calculation' : 'Where', keepLines: true, keepNext: !last || separate,
+        tabs: [{ pos: tab }], left: tab, indent: i === 0 ? -tab : 0
       });
-    }
-    if (syms.length) {
-      const SYM = M().SYM;
-      const definitions = [];
-      syms.forEach((k, i) => {
-        st.explained.add(k);
-        const [name, unit] = SYM[k];
-        const om = ctx.omml(k, true, doc.opt.calcSize);
-        const tail = ' – ' + name + (unit ? ', ' + unit : '') + (i === syms.length - 1 ? '.' : ';');
-        if (doc.opt.compact) { definitions.push(om + doc.runs(tail)); return; }
-        doc.raw(`<w:p>${doc.pPr(Object.assign({ style: 'Where' }, i === 0 ? {} : { left: 600 }, i < syms.length - 1 ? { keepNext: true } : {}))}${doc.runs(i === 0 ? 'где ' : '')}${om}${doc.runs(tail)}</w:p>`);
-      });
-      if (definitions.length) doc.p({ xml: doc.runs('где ') + definitions.join(doc.runs(' ')) }, { style: 'Calculation', spacing: { after: 20 } });
-    }
-    st.explained.add(it.lhs);
+    });
+    if (separate) display(doc, ctx, ctx.eqTex({ ...it, f: '' }) + end);
+    for (const lhs of splitTop(it.lhs, '=')) st.explained.add(lhs.trim());
   }
 
   function intro(doc, ctx, st) {
@@ -307,6 +318,9 @@
     // В задании 6 две ступени, цепная передача и отдельный расчёт барабана.
     const calcSize = compact ? (ctx.S.P.task === 6 ? 22 : 24) : 28;
     const doc = new DOCX.Doc({ compact, calcSize, codePlain: !!T.codePlain, headLine: T.headLine || 'single', line: T.line1 ? 240 : 360 });
+    const coverMargins = doc.opt.margins;
+    // Оставляем по 5 мм до боковых линий рамки и 11 мм до верхней.
+    if (compact && T.frame) doc.opt.margins = { left: 25, right: 10, top: 16, bottom: 20 };
     const R = ctx.S.R, P = ctx.S.P;
     const st = Ctx(ctx, T);
     const secs = part === 'all' ? R.sections : R.sections.filter(s => s.tab === part);
@@ -333,7 +347,7 @@
     if (part === 'all') {
       titlePage(doc, ctx, T); taskPage(doc, ctx, T); normoPage(doc, ctx, T);
       const empty = doc.addHF('footer', '<w:p/>');
-      doc.sectionBreak({ ftr: { def: empty } });
+      doc.sectionBreak({ ftr: { def: empty }, margins: coverMargins });
       doc.p('Содержание', { style: 'TocHead' });
       const toc = [{ t: 'Введение', lvl: 1 }];
       for (const s of secs) for (const it of s.items) if (it.k === 'h' && it.lvl !== 3) toc.push({ t: it.no + ' ' + it.t, lvl: it.lvl === 1 ? 1 : 2 });

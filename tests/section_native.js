@@ -32,8 +32,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kompas-section-'));
 const file = path.join(tmp, '30_drawings.py');
 try {
   fs.writeFileSync(file, macro);
-  const py = process.env.PYTHON || (process.platform === 'win32' ? 'python' : 'python3');
-  execFileSync(py, ['-B', path.join(__dirname, 'kompas_emu', 'section_native.py'), file, tmp],
+  const { python } = require('./python');
+  execFileSync(python, ['-B', path.join(__dirname, 'kompas_emu', 'section_native.py'), file, tmp],
     { stdio: 'inherit', env: { ...process.env, PYTHONUTF8: '1' } });
 } finally {
   if (path.dirname(fs.realpathSync(tmp)) === fs.realpathSync(os.tmpdir()) && path.basename(tmp).startsWith('kompas-section-'))

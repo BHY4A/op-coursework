@@ -5,6 +5,8 @@ from model import prim_box
 
 PX = 3.0   # пикселей на мм
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf'
+if os.name == 'nt':
+    FONT = os.path.join(os.environ.get('WINDIR', r'C:\Windows'), 'Fonts', 'arial.ttf')
 
 
 def _font(h):

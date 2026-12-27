@@ -3,7 +3,8 @@
    node tests/kompas_debug_exe.js [выходной.exe] [варианты через запятую | all]
    Построитель видит debug.json, гоняет отмеченные этапы по всем вариантам подряд (по умолчанию — спецификации и чертежи,
    без 3D), пишет подробный журнал (KP_DEBUG=1) и собирает журналы и geom_*.json в debug_logs.zip. */
-const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
+const fs = require('fs'), path = require('path'), os = require('os');
+const { runPython } = require('./python');
 const { load } = require('./load.js');
 const { parseCases, params } = require('./cases.js');
 const ROOT = path.join(__dirname, '..');
@@ -43,7 +44,7 @@ with open(out, 'wb') as fo:
     fo.write(open(exe, 'rb').read() + zb + struct.pack('<Q', len(zb)) + b'KPBUILD1')
 print('\\n%s: %.1f МБ (макросы %.1f МБ)' % (out, os.path.getsize(out) / 1e6, len(zb) / 1e6))
 `;
-const r = cp.spawnSync('python3', ['-c', py, tmp, path.join(ROOT, 'dl', 'KOMPAS-Build.exe'), outExe], { encoding: 'utf8' });
+const r = runPython(['-c', py, tmp, path.join(ROOT, 'dl', 'KOMPAS-Build.exe'), outExe]);
 process.stdout.write(r.stdout + r.stderr);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(r.status);

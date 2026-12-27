@@ -131,7 +131,8 @@
         const dB = g.b1 - g.b2;
         rep.p(`Передача недогружена более чем на 10 %${o.underRef ? ' ' + o.underRef : ''}. Межосевое расстояние стандартное, поэтому уменьшаем ширину венца колеса (из σ<sub>H</sub> ~ 1/√b; не менее 0,2·<i>a</i><sub>w</sub> = ${bMin} мм и не меньше нужной по изгибной прочности): <i>b</i><sub>${i2}</sub> = ${g.b2} → ${b2n} мм, ширина шестерни <i>b</i><sub>${i1}</sub> = ${b2n + dB} мм; ψ<sub>ba</sub> = ${fnum(b2n / g.aw, 3)}. Проверку повторяем.`);
         g.b2 = b2n; g.b1 = b2n + dB; g.psiba = b2n / g.aw; g.psibd = b2n / g.d1; g.KHb = khb(g.psibd, o.col, o.hard); g.narrowed = true;
-        rep.eq({ lhs: 'K_{H\\beta}', raw: n(g.KHb, 3), d: `По ψbd = b/d = ${fnum(g.psibd, 3)} (табл. 3.5 [Ч]).`, ref: ['ch', 'табл. 3.5'] });
+        rep.eq({ lhs: '\\psi_{bd}', f: `\\dfrac{b_{${i2}}}{d_{${i1}}}`, s: `\\dfrac{${n(g.b2)}}{${n(g.d1)}}`, v: g.psibd, sig: 3, d: 'Уточнённый коэффициент ширины венца.' });
+        rep.eq({ lhs: 'K_{H\\beta}', raw: n(g.KHb, 3), d: 'Коэффициент распределения нагрузки после изменения ширины венца (табл. 3.5 [Ч]).', ref: ['ch', 'табл. 3.5'] });
         contact();
       }
     }

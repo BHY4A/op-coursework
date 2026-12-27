@@ -242,7 +242,13 @@
     segs.forEach((s, i) => {
       if (s.role !== 'bearing') return;
       const nb = [segs[i + 1], segs[i - 1]].find(q => q && q.r > s.r + 0.5 && !q.gear);
-      if (nb) frames.push({ s, face: nb === segs[i + 1] ? 'R' : 'L', fr: (s.r + nb.r) / 2, cells: ['perp', nf(tolPerp(s.d), 3), base2] });
+      if (!nb) return;
+      const right = nb === segs[i + 1];
+      // Если от этого уступа задан отступ паза, указываем допуск на
+      // продолжении торца. На узком уступе стрелка иначе попадает на фаску.
+      const onExtension = info.task === 6 && slots.some(q => q.s === nb && q.right !== right);
+      const fr = onExtension ? nb.r + 5 / k : (s.r + nb.r) / 2;
+      frames.push({ s, face: right ? 'R' : 'L', fr, cells: ['perp', nf(tolPerp(s.d), 3), base2] });
     });
     const yband = Math.max(sh.bbox(0).y2, yt + 8) + 4;
     const worm = segs.some(s => s.gear?.kind === 'worm');
@@ -712,7 +718,12 @@
     // база — на поверхности отверстия, выноска внутрь отверстия (не через материал ступицы)
     const datumLengths = kind === 'bevel' ? [rb * k - 2, rb * k - 12, 2].filter(l => l >= 1) : [3, 8, 14];
     // Между рамкой базы и длинной полкой шероховатости КОМПАС оставляем просвет.
-    const separateDatum = k < 1 && ((info.task === 1 && kind === 'wheel' && rb * k >= 17) ||
+    // У стандартной полки начало на 55 % длины отверстия. До первой
+    // размерной линии остаётся 45 % длины (оба смещения по 10 мм).
+    // В КОМПАС знак с полкой занимает 23 мм, надписи диаметра нужно ещё 6 мм.
+    const narrowWheel = kind === 'wheel' && (X(xr) - X(xl)) * 0.45 < 29;
+    const shortLeader = narrowWheel || (info.task === 1 && kind === 'wheel');
+    const separateDatum = k < 1 && ((shortLeader && rb * k >= 17) ||
       (info.task === 3 && kind === 'wormwheel'));
     const datumAt = separateDatum ? [0.9, 0.75, 0.55, 0.35] : [0.75, 0.55, 0.9, 0.35];
     sh.attempt(datumAt.flatMap(t => datumLengths.map(len => () => sh.datum(X(xl + (xr - xl) * t), Y(-rb), 90, base, { len }))));
@@ -798,8 +809,10 @@
       const ro = [[0.55, 10, 0.35], [0.7, 12, 0.35], [0.4, -10, 0.35], [0.8, 14, 0.5], [0.3, -14, 0.5]];
       // Полка КОМПАС длиннее текста знака на 11,34 мм. В узком разрезе
       // оставляем справа свободное место под надпись диаметра обода.
-      if ((info.task === 1 && kind === 'wheel') || kind === 'wormwheel')
+      if (shortLeader || kind === 'wormwheel')
         ro.unshift([0.35, 4, 0.35], [0.4, 5, 0.35]);
+      // В низком отверстии выноска уходит вправо от треугольника базы.
+      if (narrowWheel && info.task === 6 && !separateDatum) ro.unshift([0.5, 2, 0.35]);
       if (separateDatum) ro.unshift([0.32, 2, 0.35]);
       for (const t of [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) for (const dx of [10, -10, 16, -16]) for (const f of [0.35, 0.55]) ro.push([t, dx, f]);
       sh.attempt(ro.map(([t, dx, f]) => () => { const px = X(xl + (xr - xl) * t), py = Y(-rb); sh.roughLeader(px, py, px + dx, py + Math.max(4, Math.min(room * f, room - 11)), 'Ra 1,6'); }));
@@ -912,17 +925,21 @@
             const t2 = new Sheet('A1', true); t2.frame = tmp.frame;
             const ks = (() => { for (const [kk] of SCALES) if (kk * g.dst <= 70 && kk >= k) return kk; return k; })();
             hubView(t2, g, ks, 'А' + (ks !== k ? ` (${scaleText(ks)})` : ''), info.task);
-            const ax = pl.box.x1 + 2, ay = pl.dy;
+            const ay = pl.dy;
             const hub = placeGroup(sh2, t2.p, { near: [pl.box.x2 + 60, pl.dy] });
             if (!hub) continue;
             const r = g.dst / 2 * ks;
             if (sh2.cutViews) sh2.cutViews.push(cutView(pd.id, hub, 2, 1, sign * ks, ks, { x1: -r, y1: -r, x2: r, y2: r }));
             {
               const xa = pl.dx + P.x0 * k - 4;
-              const offsets = bevel ? [0, -6, -12, -18, -24] : [0, -6];
-              sh2.attempt([8, 14, -8, 20, -14, 26].flatMap(dy => offsets.map(dx => () => sh2.viewArrow(xa + dx, ay + dy, 0, 'А'))));
+              // Вся стрелка длиной 12 мм должна поместиться в рамке.
+              // Если слева идёт размер диаметра ступицы, пробуем выше него.
+              const offsets = (bevel ? [0, -6, -12, -18, -24] : [0, -6]).filter(dx => xa + dx - 12 >= sh2.frame.x1 + 1);
+              if (!offsets.length) continue;
+              const h = g.dst * k / 2;
+              const heights = [8, 14, -8, 20, -14, 26].concat([h + 8, h + 20, -h - 14].filter(dy => Math.abs(dy) < P.rmax * k));
+              sh2.attempt(heights.flatMap(dy => offsets.map(dx => () => sh2.viewArrow(xa + dx, ay + dy, 0, 'А'))));
             }
-            void ax;
           }
           return { sh: sh2, scale: scaleText(k), k, fmt };
         }

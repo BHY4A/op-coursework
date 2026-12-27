@@ -250,6 +250,22 @@ try {
     if (['reduktor_sb', 'korpus'].includes(d.id)) aws.forEach(aw => { if (!texts.some(s => s.startsWith(nf3(aw) + '±'))) fail(`${d.id}: нет межосевого ${nf3(aw)} с допуском`); });
     // обозначения для КОМПАС (размеры, выноски, позиции): описание есть, запасные отрезки есть, точки привязки — на концах линий
     const sdat = K.sheetData(d);
+    if (P.task === 6 && !process.argv[3]) {
+      if (d.id === 'val_barabana') {
+        // У обоих заплечиков стрелка допуска должна заканчиваться на
+        // выносной линии размера паза, в том числе в данных для КОМПАС.
+        const faces = sdat.dims.filter(m => m.k === 'F' && m.sym === 'perp');
+        const joined = ({ a: [, , x, y] }) => sdat.dims.some(m => m.k === 'H' &&
+          m.p.some(([type, x1, y1, x2, y2]) => type === 'L' && Math.abs(x1 - x) < 0.02 &&
+            Math.abs(x2 - x) < 0.02 && y > Math.min(y1, y2) && y < Math.max(y1, y2)));
+        if (faces.length !== 2 || !faces.every(joined)) fail('Вал барабана: привязка допусков торцов');
+      }
+      if (d.id === 'koleso_z4' && P.v === 9) {
+        const arrow = sdat.dims.find(m => m.k === 'W' && m.t === 'А');
+        if (!arrow || arrow.a[0] <= d.sh.frame.x1 || d.fmt !== 'A3' || d.scale !== '1:1')
+          fail('Колесо z4: стрелка вида А должна помещаться на А3 в масштабе 1:1');
+      }
+    }
     (sdat.dims || []).filter(m => 'HVLP'.includes(m.k)).forEach(m => { const L = m.p.filter(q => q[0] === 'L'); const near = (x, y) => L.some(q => Math.hypot(q[1] - x, q[2] - y) < 0.6 || Math.hypot(q[3] - x, q[4] - y) < 0.6); if (!m.p.length || !near(m.a[0], m.a[1]) || !near(m.a[2], m.a[3])) fail(`${d.id}: размер «${m.t}» для КОМПАС не совпадает с нарисованным`); });
     // замечания линтера — на итоговом листе (после разрывов осевых и штриховки под надписями)
     d.sh.finalize();

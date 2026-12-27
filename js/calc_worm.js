@@ -178,7 +178,8 @@
     if (O.wormSHcheck === 'met') {
       const Zh = Math.sqrt(2 * Math.cos(g.gam * D2R) / Math.sin(40 * D2R));
       rep.eq({ lhs: 'Z_{h}', f: '\\sqrt{\\dfrac{2\\cos\\gamma}{\\sin 2\\alpha_{n}}}', s: `\\sqrt{\\dfrac{2\\cos ${F.deg(g.gam)}}{\\sin 40^{\\circ}}}`, v: Zh, sig: 3 });
-      rep.p(`Коэффициент, учитывающий механические свойства пары «сталь – бронза»: <i>Z</i><sub>E</sub> = √(<i>E</i><sub>пр</sub>/(π(1 − ν²))) = √(1,32·10⁵/(π·(1 − 0,3²))) = ${fnum(O.ZE, 3)} МПа<sup>½</sup> (приведённый модуль упругости <i>E</i><sub>пр</sub> ≈ 1,32·10⁵ МПа для пар «сталь – бронза» и «сталь – чугун», ν = 0,3 [[ch|с. 26, 53]]).`);
+      rep.p('Для пар «сталь – бронза» и «сталь – чугун» приведённый модуль упругости <i>E</i><sub>пр</sub> ≈ 1,32·10⁵ МПа, коэффициент Пуассона ν = 0,3 [[ch|с. 26, 53]].');
+      rep.eq({ lhs: 'Z_{E}', f: '\\sqrt{\\dfrac{E_{пр}}{\\pi(1-\\nu^{2})}}', s: '\\sqrt{\\dfrac{1{,}32\\cdot 10^{5}}{\\pi(1-0{,}3^{2})}}', raw: `${n(O.ZE, 3)}\\ \\text{МПа}^{1/2}`, d: 'Коэффициент, учитывающий механические свойства пары «сталь – бронза».' });
       sigH = O.ZE * Zh * Math.sqrt(o.Ft2 * K / (g.d2 * g.b2 * Math.cos(g.gam * D2R)));
       rep.eq({ lhs: '\\sigma_{H}', f: 'Z_{E}\\cdot Z_{h}\\cdot \\sqrt{\\dfrac{F_{t2}\\cdot K_{v}\\cdot K_{\\beta}}{d_{2}\\cdot b_{2}\\cdot \\cos\\gamma}}', s: `${n(O.ZE, 3)}\\cdot ${n(Zh, 3)}\\cdot \\sqrt{\\dfrac{${n(o.Ft2)}\\cdot ${nx(Kv)}\\cdot ${n(Kb, 3)}}{${n(g.d2)}\\cdot ${g.b2}\\cdot \\cos ${F.deg(g.gam)}}}`, v: sigH, u: 'МПа', d: 'Расчётное контактное напряжение (формула методички).' });
     } else {

@@ -2,7 +2,7 @@
  *  1) тема — одна на все утилиты и хаб (ключ suite-theme), ставится до отрисовки страницы, без мигания;
  *  2) меню «Утилиты» в шапке (кнопка #apps) — переход между утилитами и на хаб;
  *  3) доступность, одинаковая везде: прокручиваемые области (длинные формулы, таблицы) получают фокус с клавиатуры,
- *     окна (.modal-back) удерживают фокус внутри и закрываются клавишей Esc (как кнопкой без акцента);
+ *     модальные окна и просмотр чертежей удерживают фокус внутри и закрываются клавишей Esc;
  *  4) сохранение файлов SUITE.save(name, blob): на обычном сайте — скачивание; внутри артефакта claude.ai —
  *     через окно подтверждения (возможность downloads), т.к. там страница не может скачивать сама;
  *  5) стиль оформления — один на все утилиты и хаб (ключ suite-style, атрибут data-style у <html>).
@@ -197,13 +197,14 @@
 
   /* ---------- доступность ---------- */
   var SCROLLERS = '.calc-math, .tbl, .check .body, figure.fig .fig-svg, .code pre.src';
+  function markScroller(el) {
+    var cs = getComputedStyle(el), sc = function (v) { return v === 'auto' || v === 'scroll'; };
+    var over = (sc(cs.overflowX) && el.scrollWidth > el.clientWidth + 1) || (sc(cs.overflowY) && el.scrollHeight > el.clientHeight + 1);
+    if (over && !el.hasAttribute('tabindex')) { el.tabIndex = 0; el.setAttribute('data-sx', ''); }
+    else if (!over && el.hasAttribute('data-sx')) { el.removeAttribute('tabindex'); el.removeAttribute('data-sx'); }
+  }
   function markScroll() {
-    Array.prototype.forEach.call(document.querySelectorAll(SCROLLERS), function (el) {
-      var cs = getComputedStyle(el), sc = function (v) { return v === 'auto' || v === 'scroll'; };
-      var over = (sc(cs.overflowX) && el.scrollWidth > el.clientWidth + 1) || (sc(cs.overflowY) && el.scrollHeight > el.clientHeight + 1);
-      if (over && !el.hasAttribute('tabindex')) { el.tabIndex = 0; el.setAttribute('data-sx', ''); }
-      else if (!over && el.hasAttribute('data-sx')) { el.removeAttribute('tabindex'); el.removeAttribute('data-sx'); }
-    });
+    Array.prototype.forEach.call(document.querySelectorAll(SCROLLERS), markScroller);
   }
   var sxQ = 0;
   function queueScroll() { if (sxQ) return; sxQ = requestAnimationFrame(function () { sxQ = 0; markScroll(); }); }
@@ -212,12 +213,16 @@
     if (main && window.MutationObserver) new MutationObserver(queueScroll).observe(main, { childList: true, subtree: true });
     window.addEventListener('resize', queueScroll); queueScroll();
     document.addEventListener('keydown', function (e) {
-      var back = document.querySelector('.modal-back'); if (!back) return;
+      var back = document.querySelector('.modal-back, .dw-over[aria-modal="true"]'); if (!back) return;
       var box = back.querySelector('[role="dialog"]') || back;
       if (e.key === 'Escape') {
         var esc = box.querySelector('.modal-act .btn:not(.primary)');
         if (esc) { e.preventDefault(); esc.click(); }
       } else if (e.key === 'Tab') {
+        // Лист открывается вне #main. При увеличении он сам становится
+        // доступен с клавиатуры для прокрутки стрелками.
+        var sheet = box.querySelector('.dw-big');
+        if (sheet) markScroller(sheet);
         var f = Array.prototype.filter.call(box.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'), function (el) { return !el.disabled && el.offsetParent !== null; });
         if (!f.length) return;
         var i = f.indexOf(document.activeElement);

@@ -32,6 +32,24 @@ async function check(browser, no, studio) {
     assert.equal('Открыть лист ' + await page.locator('.dw-over').getAttribute('aria-label'), label);
     await page.locator('#dwx').click();
   }
+  if (no === 19) {
+    // На узком экране у увеличенного листа есть своя остановка Tab.
+    // Переход вперёд и назад не должен уводить фокус за модальное окно.
+    await page.setViewportSize({ width: 375, height: 812 });
+    const sheet = cards.last();
+    await sheet.click();
+    await page.locator('#dwzoom').click();
+    await page.locator('#dwx').focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator('.dw-big.zoom:focus').count(), 1);
+    await page.keyboard.press('Tab');
+    assert.equal(await page.locator('.dw-bar :focus').count(), 1);
+    await page.keyboard.press('Shift+Tab');
+    assert.equal(await page.locator('.dw-big.zoom:focus').count(), 1);
+    await page.keyboard.press('Escape');
+    assert.ok(await sheet.evaluate(el => document.activeElement === el));
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
   const guides = ['Привод', 'Редуктор', 'Рама'];
   if (no === 19) guides.push('Зажим', 'Муфта');
   if (no === 24) guides.push('Вал с барабаном');

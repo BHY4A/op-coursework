@@ -3,7 +3,8 @@
    node tests/kompas_emu.js [варианты через запятую | all] [--png папка]
    Ошибки, которые настоящий КОМПАС тоже выдал бы (нет свойства, не тот тип, не передан аргумент, нет интерфейса),
    и падения макроса — код выхода 1; так же — если модель хуже сходится с журналами калибровки настоящего КОМПАС (kompas_emu/cal). Обозначения, нарисованные отрезками вместо объектов КОМПАС, — в сводке. */
-const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
+const fs = require('fs'), path = require('path'), os = require('os');
+const { python, runPython } = require('./python');
 const { load } = require('./load.js');
 const { parseCases, params } = require('./cases.js');
 const ROOT = path.join(__dirname, '..');
@@ -26,7 +27,7 @@ for (const v of vars) {
   fs.mkdirSync(dir, { recursive: true });
   for (const f of ctx.KOMPAS.files(R, P, OPT.T || {})) if (f.path === '30_drawings.py') fs.writeFileSync(path.join(dir, f.path), f.gen());
   const t0 = Date.now();
-  const r = cp.spawnSync('python3', [path.join(__dirname, 'kompas_emu', 'run.py'), path.join(dir, '30_drawings.py'), out], { encoding: 'utf8', timeout: 900000 });
+  const r = runPython([path.join(__dirname, 'kompas_emu', 'run.py'), path.join(dir, '30_drawings.py'), out], { timeout: 900000 });
   let rep = null;
   try { rep = JSON.parse(fs.readFileSync(path.join(out, 'emu_report.json'), 'utf8')); } catch (e) { /* ниже */ }
   const log = fs.existsSync(path.join(out, 'log.txt')) ? fs.readFileSync(path.join(out, 'log.txt'), 'utf8') : '';
@@ -39,7 +40,7 @@ for (const v of vars) {
     if (+m[3]) lines.push(m[1] + ' ' + m[3]);
   }
   const ov = rep ? rep.sheets.reduce((a, s) => a + s.overlaps.length, 0) : 0;
-  const ok = rep && !rep.crash && !errs.length && !fails.length;
+  const ok = r.status === 0 && rep && !rep.crash && !errs.length && !fails.length;
   if (!ok) bad++;
   console.log(`вар. ${v}: ${ok ? 'ok' : 'ОШИБКИ'} — листов ${rep ? rep.sheets.length : 0}, отрезками: ${lines.join(', ') || 'нет'}, наложений надписей ${ov} (${((Date.now() - t0) / 1000).toFixed(1)} с)`);
   if (!rep) console.log('   эмулятор не отработал:\n' + (r.stderr || '').split('\n').slice(-15).join('\n'));
@@ -60,18 +61,22 @@ console.log(`\nВариантов: ${vars.length}, с ошибками: ${bad}`)
 let calBad = 0;
 const calDir = path.join(__dirname, 'kompas_emu', 'cal');
 for (const f of fs.existsSync(calDir) ? fs.readdirSync(calDir).filter(f => f.endsWith('.meta.json')).sort() : []) {
-  const r = cp.spawnSync('python3', [path.join(__dirname, 'kompas_emu', 'calcmp.py'), '--check', path.join(calDir, f)], { encoding: 'utf8', cwd: ROOT });
+  const r = runPython([path.join(__dirname, 'kompas_emu', 'calcmp.py'), '--check', path.join(calDir, f)], { cwd: ROOT });
   process.stdout.write(r.stdout || '');
   if (r.status) { calBad++; process.stdout.write(r.stderr || ''); }
 }
 // ожидаемые габариты проб для сверки в отладочном exe (js/kompas_cal_expect.js) — по текущей модели и макросу калибровки
 {
   const tmpx = path.join(tmp, 'cal_expect.js');
-  cp.spawnSync('python3', [path.join(__dirname, 'kompas_emu', 'calcmp.py'), '--export', tmpx], { encoding: 'utf8', cwd: ROOT });
+  const result = runPython([path.join(__dirname, 'kompas_emu', 'calcmp.py'), '--export', tmpx], { cwd: ROOT });
   const cur = path.join(ROOT, 'js', 'kompas_cal_expect.js');
-  if (!fs.existsSync(tmpx) || !fs.existsSync(cur) || fs.readFileSync(tmpx, 'utf8') !== fs.readFileSync(cur, 'utf8')) {
+  const normalized = file => fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+  if (result.status !== 0 || !fs.existsSync(tmpx)) {
     calBad++;
-    console.log('js/kompas_cal_expect.js устарел (модель эмулятора или макрос калибровки изменились): python3 tests/kompas_emu/calcmp.py --export');
+    console.error('Ошибка экспорта калибровки КОМПАС', result.stderr);
+  } else if (!fs.existsSync(cur) || normalized(tmpx) !== normalized(cur)) {
+    calBad++;
+    console.log('js/kompas_cal_expect.js устарел. Для обновления выполните', python, 'tests/kompas_emu/calcmp.py --export');
   } else console.log('js/kompas_cal_expect.js: актуален');
 }
 process.exit(bad || calBad ? 1 : 0);

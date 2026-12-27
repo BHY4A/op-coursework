@@ -18,10 +18,12 @@ test('Обе вёрстки записки сохраняют расчёты, п
       const math = [];
       const xml = await REPORT.build({
         S: { P, R }, F, D: DATA, png, codeDefault: () => 'ОП', measure: t => t.length * 6,
-        eqTex: it => [it.lhs, it.f, it.s, it.raw ?? it.v, it.u].join('='),
+        eqTex: it => [it.lhs, it.f, it.s, it.raw ?? it.v, it.u].filter(v => v != null && v !== '').join('='),
         omml: t => { math.push(t); return '<m:oMath/>'; }
       }, 'all', { explain: true, ...options });
-      return { math: math.join(''), xml };
+      // Знак равенства при переносе повторяется в начале продолжения.
+      const joined = math.map((s, i) => i && math[i - 1].endsWith('=') && s.startsWith('=') ? s.slice(1) : s).join('');
+      return { math: joined, xml };
     };
     const compact = await make({}), full = await make({ compact: false });
     assert.equal(compact.math, full.math);
@@ -35,8 +37,39 @@ test('Обе вёрстки записки сохраняют расчёты, п
       const numbers = Array.from(xml.matchAll(/<w:t xml:space="preserve">\((\d+)\)<\/w:t>/g), m => +m[1]);
       const count = items.filter(it => it.k === 'eq' && (it.f || it.s)).length;
       assert.deepEqual(numbers, Array.from({ length: count }, (_, i) => i + 1));
+      const tables = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g).filter(t => t.includes('<m:oMathPara>'));
+      assert.equal(tables.length, count);
+      for (const table of tables) {
+        assert.equal(table.match(/<w:tc>/g).length, 2);
+        assert.match(table, /<w:cantSplit\/>/);
+        assert.match(table, /<w:jc w:val="right"\/>/);
+        assert.equal(table.match(/<w:t /g).length, 1, 'рядом с формулой только номер');
+      }
+      const paragraphs = xml.match(/<w:p>[\s\S]*?<\/w:p>/g);
+      const display = paragraphs.filter(p => p.includes('<m:oMathPara>'));
+      assert.ok(display.length > count);
+      for (const p of display) {
+        assert.match(p, /<m:jc m:val="center"\/>/);
+        assert.doesNotMatch(p, /<w:t /);
+      }
+      const where = paragraphs.filter(p => p.includes('>где<'));
+      assert.ok(where.length > 0);
+      for (const p of paragraphs.filter(p => p.includes('<m:oMath/>') && !p.includes('<m:oMathPara>'))) {
+        assert.equal(p.match(/<m:oMath\/>/g).length, 1, 'каждое новое обозначение на своей строке');
+      }
     }
+    const plain = await make({ eqNum: false, explain: false, where: false });
+    assert.doesNotMatch(plain.xml, />где<|>\(\d+\)<\/w:t>/);
+    assert.match(plain.xml, /<m:oMathPara>/);
   }
+});
+
+test('Уравнения переносятся по внешнему равенству, обозначения идут в порядке появления', () => {
+  const { REPORT } = load();
+  const parts = REPORT.fitMath('x=\\frac{a=b}{c}=1234=6', { measure: s => s.length }, 28, 17);
+  assert.deepEqual(Array.from(parts, p => p.t), ['x=\\frac{a=b}{c}=', '=1234=6']);
+  const t = 'L\\cdot 365\\cdot K_{г}\\cdot 24\\cdot K_{сут}';
+  assert.deepEqual(Array.from(REPORT.symsIn(t, 't_{\\Sigma}')), ['L', '365', 'K_{г}', '24', 'K_{сут}']);
 });
 
 test('Каждый вариант попадает ровно в одну группу', () => {

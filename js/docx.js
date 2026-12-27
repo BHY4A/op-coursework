@@ -89,33 +89,31 @@
   Doc.prototype.html = function (html, p, base) { return this.p(this.htmlSegs(html), p, base); };
   Doc.prototype.raw = function (xml) { this.body.push(xml); return this; };
   Doc.prototype.pageBreak = function () { this.body.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>'); return this; };
-  Doc.prototype.math = function (omml, p) {
-    this.body.push(`<w:p>${this.pPr(Object.assign({ indent: 0, align: 'center', spacing: { before: 120, after: 120 } }, p || {}))}<m:oMathPara><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>${omml}</m:oMathPara></w:p>`); return this;
+  // Формула занимает отдельную строку. Равные поля справа и слева
+  // оставляют её центр на оси полосы набора независимо от номера.
+  Doc.prototype.numberWidth = function (num) {
+    // Скобки, цифры и отбивка от формулы в твипах.
+    return num ? (String(num).length + 2) * this.opt.calcSize * 5 + 80 : 0;
   };
-  // В одной неделимой строке помещаем название величины, расчёт и номер.
-  // Если формула широкая, название выносится над ней, освобождая левую колонку.
-  Doc.prototype.calcRow = function (caption, expressions, num, keepNext) {
-    const W = this.textW(), left = caption ? tw(51) : 0, right = num ? 900 : 0;
-    const cells = [];
-    const para = (align, content) => '<w:p>' + this.pPr({
-      style: 'Calculation', keepNext, align, spacing: { before: 10, after: 10, line: 240 }
-    }) + content + '</w:p>';
-    if (left) cells.push([left, para('left', this.runs(this.htmlSegs(caption)))]);
-    cells.push([W - left - right, expressions.map(om => para('center', om)).join('')]);
-    if (right) cells.push([right, para('right', this.runs('(' + num + ')'))]);
-    const grid = cells.map(([w]) => `<w:gridCol w:w="${w}"/>`).join('');
-    const row = cells.map(([w, p]) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${p}</w:tc>`).join('');
-    return this.raw(`<w:tbl><w:tblPr><w:tblW w:w="${W}" w:type="dxa"/><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${grid}</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>${row}</w:tr></w:tbl>`);
-  };
-  /* формула по центру с номером у правого края (ГОСТ 2.105): таблица без границ */
-  Doc.prototype.mathNum = function (omml, num, keepNext) {
-    const W = this.textW();
-    const nb = '<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>';
-    const kn = keepNext ? '<w:keepNext/>' : '';
-    this.body.push(`<w:tbl><w:tblPr><w:tblW w:w="${W}" w:type="dxa"/>${nb}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid><w:gridCol w:w="${W - 900}"/><w:gridCol w:w="900"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>` +
-      `<w:tc><w:tcPr><w:tcW w:w="${W - 900}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr>${kn}<w:spacing w:before="120" w:after="120" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr><m:oMathPara><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>${omml}</m:oMathPara></w:p></w:tc>` +
-      `<w:tc><w:tcPr><w:tcW w:w="900" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr><w:p><w:pPr>${kn}<w:spacing w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="right"/></w:pPr>${this.runs('(' + num + ')')}</w:p></w:tc></w:tr></w:tbl>`);
-    return this;
+  Doc.prototype.equation = function (expressions, num, keepNext) {
+    const W = this.textW(), gutter = this.numberWidth(num);
+    const compact = this.opt.compact, gap = compact ? 8 : 100;
+    const paragraphs = expressions.map((om, i) => {
+      const first = i === 0, last = i === expressions.length - 1;
+      const pr = this.pPr({
+        style: compact ? 'Calculation' : undefined,
+        align: 'center', left: gutter, indent: 0, keepLines: true, keepNext: !last || keepNext,
+        spacing: { before: first ? gap : 0, after: last ? gap : 0, line: 240 }
+      });
+      return '<w:p>' + pr + '<m:oMathPara><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>' + om + '</m:oMathPara></w:p>';
+    }).join('');
+    if (!num) return this.raw(paragraphs);
+    const number = '<w:p>' + this.pPr({ align: 'right', keepNext, indent: 0, spacing: { line: 240 } }) +
+      this.runs('(' + num + ')', { size: this.opt.calcSize }) + '</w:p>';
+    const cell = (w, body) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${body}</w:tc>`;
+    const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(k => `<w:${k} w:val="nil"/>`).join('');
+    return this.raw(`<w:tbl><w:tblPr><w:tblW w:w="${W}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+      `<w:tblGrid><w:gridCol w:w="${W - gutter}"/><w:gridCol w:w="${gutter}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(W - gutter, paragraphs)}${cell(gutter, number)}</w:tr></w:tbl>`);
   };
   Doc.prototype.textW = function () { const m = this.opt.margins; return tw(210 - m.left - m.right); };
   /* таблица: head — массив строк/HTML, rows — массив массивов */
@@ -250,11 +248,11 @@
 
   Doc.prototype.styles = function () {
     const o = this.opt;
-    const hd = (id, name, lvl, ppr, rpr) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/>${ppr}<w:outlineLvl w:val="${lvl}"/></w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
+    const hd = (id, name, lvl, ppr, rpr) => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/><w:suppressAutoHyphens/>${ppr}<w:outlineLvl w:val="${lvl}"/></w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${o.font}" w:eastAsia="${o.font}" w:hAnsi="${o.font}" w:cs="${o.font}"/><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/><w:lang w:val="ru-RU" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="both"/></w:pPr></w:style>
-${hd('Heading1', 'heading 1', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 60 : 360}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
+${hd('Heading1', 'heading 1', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 60 : 360}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/><w:caps/>')}
 ${hd('Heading2', 'heading 2', 1, `<w:spacing w:before="${o.compact ? 120 : 360}" w:after="${o.compact ? 60 : 360}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
 ${hd('Heading3', 'heading 3', 2, `<w:spacing w:before="${o.compact ? 120 : 240}" w:after="${o.compact ? 60 : 240}" w:line="${o.compact ? 240 : o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
 ${hd('StructHead', 'Struct Heading', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 120 : 360}"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, '<w:b/><w:bCs/>')}
@@ -265,6 +263,7 @@ ${hd('StructHead', 'Struct Heading', 0, `<w:pageBreakBefore/><w:spacing w:before
 <w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepLines/><w:spacing w:before="${o.compact ? 60 : 120}" w:after="${o.compact ? 80 : 240}" w:line="${o.compact ? 240 : o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableCaption"><w:name w:val="Table Caption"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="240" w:after="60" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr><w:rPr><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="ReportBody"><w:name w:val="Report Body"/><w:basedOn w:val="TableText"/><w:pPr><w:ind w:firstLine="${o.indent}"/><w:jc w:val="both"/></w:pPr><w:rPr><w:sz w:val="${o.calcSize}"/><w:szCs w:val="${o.calcSize}"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="Calculation"><w:name w:val="Calculation"/><w:basedOn w:val="TableText"/><w:pPr><w:widowControl w:val="0"/></w:pPr><w:rPr><w:sz w:val="${o.calcSize}"/><w:szCs w:val="${o.calcSize}"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="Where"><w:name w:val="Where"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr><w:rPr>${o.codePlain ? '<w:sz w:val="24"/><w:szCs w:val="24"/>' : '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="20"/><w:szCs w:val="20"/>'}</w:rPr></w:style>

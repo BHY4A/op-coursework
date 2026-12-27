@@ -296,7 +296,8 @@
     rep.table('Диаметры ступеней валов, мм', ['Ступень', 'Вал I (червяк)', 'Вал II (колесо)'], [
       ['Выходной конец dв', dv1, dv2], ['Под уплотнение dупл', s1.dupl, s2.dupl], ['Под подшипники dподш', s1.dpodsh, s2.dpodsh], ['Под ступицу колеса dпосад', '—', dpos2], ['Опорный бурт dбурт', '—', dbur2]]);
     rep.h('1.8.2', 'Конструктивные размеры червяка', 3);
-    rep.p(`Червяк выполняется за одно целое с валом. Его основные размеры (п. 1.4.3): <i>d</i><sub>1</sub> = ${fnum(g.d1)} мм, <i>d</i><sub>a1</sub> = ${fnum(g.da1)} мм, <i>d</i><sub>f1</sub> = ${fnum(g.df1)} мм, <i>b</i><sub>1</sub> = ${g.b1} мм; радиус закругления вершины витка <i>R</i><sub>a1</sub> = 0,1<i>m</i> = ${fnum(0.1 * g.m)} мм. Для выхода режущего инструмента участки вала, прилегающие к нарезке, протачиваются до диаметра меньше <i>d</i><sub>f1</sub> [[ch|с. 323]].`);
+    rep.p(`Червяк выполняется за одно целое с валом. Его основные размеры (п. 1.4.3): <i>d</i><sub>1</sub> = ${fnum(g.d1)} мм, <i>d</i><sub>a1</sub> = ${fnum(g.da1)} мм, <i>d</i><sub>f1</sub> = ${fnum(g.df1)} мм, <i>b</i><sub>1</sub> = ${g.b1} мм. Для выхода режущего инструмента участки вала, прилегающие к нарезке, протачиваются до диаметра меньше <i>d</i><sub>f1</sub> [[ch|с. 323]].`);
+    rep.eq({ lhs: 'R_{a1}', f: '0{,}1\\cdot m', s: `0{,}1\\cdot ${nx(g.m)}`, v: 0.1 * g.m, u: 'мм', d: 'Радиус закругления вершины витка червяка.' });
     rep.h('1.8.3', 'Конструктивные размеры червячного колеса', 3);
     const dst = Math.round(1.6 * dpos2), lst = Math.max(g.b2, Math.round(1.2 * dpos2), A.lst || 0), del2 = 1.5 * g.m + 2, e = Math.round(0.25 * g.b2), del0 = Math.round(3 * g.m);
     rep.eq({ lhs: 'd_{ст}', f: '(1{,}5\\ldots 1{,}7)\\cdot d_{посад}', s: `(1{,}5\\ldots 1{,}7)\\cdot ${dpos2}`, raw: `${n(1.5 * dpos2)}\\ldots ${n(1.7 * dpos2)}\\ \\Rightarrow\\ ${dst}`, u: 'мм', d: 'Наружный диаметр ступицы колеса.' });
@@ -304,7 +305,9 @@
     rep.eq({ lhs: '\\delta_{2}', f: '1{,}5\\cdot m+2', s: `1{,}5\\cdot ${nx(g.m)}+2`, v: del2, u: 'мм', d: 'Толщина бронзового венца.' });
     rep.eq({ lhs: 'e', f: '(0{,}2\\ldots 0{,}3)\\cdot b_{2}', s: `(0{,}2\\ldots 0{,}3)\\cdot ${g.b2}`, raw: `${n(0.2 * g.b2)}\\ldots ${n(0.3 * g.b2)}\\ \\Rightarrow\\ ${e}`, u: 'мм', d: 'Толщина диска колеса.' });
     rep.eq({ lhs: '\\delta_{0}', f: '(2{,}5\\ldots 4)\\cdot m', s: `(2{,}5\\ldots 4)\\cdot ${nx(g.m)}`, raw: `${n(2.5 * g.m)}\\ldots ${n(4 * g.m)}\\ \\Rightarrow\\ ${del0}`, u: 'мм', d: 'Толщина обода колеса.' });
-    rep.p(`Радиус выточки венца <i>R</i><sub>a</sub> = 0,5<i>d</i><sub>1</sub> − <i>m</i> = ${fnum(g.Ra)} мм; радиус закругления зубьев <i>R</i><sub>f</sub> = 0,5<i>d</i><sub>1</sub> + 1,2<i>m</i> = ${fnum(g.Rf)} мм. Венец из бронзы насаживается на чугунный (СЧ15) центр с натягом и дополнительно фиксируется винтами [[ch|с. 328]].`);
+    rep.eq({ lhs: 'R_{a}', f: '0{,}5\\cdot d_{1}-m', s: `0{,}5\\cdot ${n(g.d1)}-${nx(g.m)}`, v: g.Ra, u: 'мм', d: 'Радиус выточки венца.' });
+    rep.eq({ lhs: 'R_{f}', f: '0{,}5\\cdot d_{1}+1{,}2\\cdot m', s: `0{,}5\\cdot ${n(g.d1)}+1{,}2\\cdot ${nx(g.m)}`, v: g.Rf, u: 'мм', d: 'Радиус закругления зубьев колеса.' });
+    rep.p('Венец из бронзы насаживается на чугунный (СЧ15) центр с натягом и дополнительно фиксируется винтами [[ch|с. 328]].');
     R.wheel = { dst, lst, del2, e, del0, dpos: dpos2 };
     // 1.9 корпус
     rep = sec('s19', 'shaft', 'Корпус редуктора');
@@ -396,7 +399,8 @@
     R.f1 = fpr; R.B1 = B1; R.ch1 = ch1;
     rep.h('1.11.2', 'Тихоходный вал (вал червячного колеса)', 3);
     const ang = O.chainAngle * D2R, Fcx = chn.Fc * Math.cos(ang), Fcy = chn.Fc * Math.sin(ang);
-    rep.p(`Вал воспринимает силы в зацеплении (<i>F</i><sub>t2</sub> = ${fnum(Ft2)} Н, <i>F</i><sub>r</sub> = ${fnum(Fr)} Н, <i>F</i><sub>a2</sub> = ${fnum(Ft1)} Н, момент от осевой силы <i>M</i><sub>a2</sub> = <i>F</i><sub>a2</sub><i>d</i><sub>2</sub>/2 = ${fnum(Ft1 * g.d2 / 2e3)} Н·м) и консольную силу от цепной передачи <i>F</i><sub>цеп</sub> = ${fnum(chn.Fc)} Н, направленную под углом ${O.chainAngle}° к горизонтали: <i>F</i><sub>цеп.x</sub> = ${fnum(Fcx)} Н, <i>F</i><sub>цеп.y</sub> = ${fnum(Fcy)} Н. Направления составляющих приняты наиболее неблагоприятными для опоры B.`);
+    rep.p(`Вал воспринимает силы в зацеплении (<i>F</i><sub>t2</sub> = ${fnum(Ft2)} Н, <i>F</i><sub>r</sub> = ${fnum(Fr)} Н, <i>F</i><sub>a2</sub> = ${fnum(Ft1)} Н) и консольную силу от цепной передачи <i>F</i><sub>цеп</sub> = ${fnum(chn.Fc)} Н, направленную под углом ${O.chainAngle}° к горизонтали: <i>F</i><sub>цеп.x</sub> = ${fnum(Fcx)} Н, <i>F</i><sub>цеп.y</sub> = ${fnum(Fcy)} Н. Направления составляющих приняты наиболее неблагоприятными для опоры B.`);
+    rep.eq({ lhs: 'M_{a2}', f: '\\dfrac{F_{a2}\\cdot d_{2}}{2\\cdot 10^{3}}', s: `\\dfrac{${n(Ft1)}\\cdot ${n(g.d2)}}{2\\cdot 10^{3}}`, v: Ft1 * g.d2 / 2e3, u: 'Н·м', d: 'Момент от осевой силы на червячном колесе.' });
     const B2 = M.beam(L.l2, [
       { id: 'C', x: L.a2, Fx: -Ft2, Fy: -Fr, Cy: -Ft1 * g.d2 / 2 },
       { id: 'D', x: L.l2 + L.ak2, Fx: -Fcx, Fy: -Fcy }]);
@@ -408,7 +412,10 @@
       { pl: 'y', F: 'F_{цеп.y}', Fm: Fcy, sgn: 1, a: '(l_{2}+a_{k2})', av: L.l2 + L.ak2, b: 'a_{k2}', bv: -L.ak2 }], 'II', 'l_{2}');
     rep.fig('shaft2', 'Расчётная схема и эпюры моментов вала червячного колеса', null, { kind: 'beam' });
     const MC2 = B2.at(L.a2), MB2 = B2.at(L.l2);
-    rep.p(`Изгибающие моменты: под колесом (сечение C) <i>M</i><sub>x</sub> = ${fnum(MC2.Mx / 1e3)} Н·м, <i>M</i><sub>y</sub> = ${fnum(MC2.My / 1e3)} Н·м; под подшипником B <i>M</i><sub>x</sub> = <i>F</i><sub>цеп.x</sub>·<i>a</i><sub>k2</sub> = ${fnum(MB2.Mx / 1e3)} Н·м, <i>M</i><sub>y</sub> = <i>F</i><sub>цеп.y</sub>·<i>a</i><sub>k2</sub> = ${fnum(MB2.My / 1e3)} Н·м. Крутящий момент <i>T</i><sub>II</sub> = ${fnum(K2.TII)} Н·м передаётся от колеса к звёздочке.`);
+    rep.p(`Изгибающие моменты под колесом (сечение C): <i>M</i><sub>xC</sub> = ${fnum(MC2.Mx / 1e3)} Н·м, <i>M</i><sub>yC</sub> = ${fnum(MC2.My / 1e3)} Н·м. Крутящий момент <i>T</i><sub>II</sub> = ${fnum(K2.TII)} Н·м передаётся от колеса к звёздочке.`);
+    for (const [pl, force, moment] of [['x', Fcx, MB2.Mx], ['y', Fcy, MB2.My]]) {
+      rep.eq({ lhs: `M_{${pl}B}`, f: `|F_{цеп.${pl}}|\\cdot a_{k2}\\cdot 10^{-3}`, s: `${n(Math.abs(force))}\\cdot ${n(L.ak2)}\\cdot 10^{-3}`, v: moment / 1e3, u: 'Н·м', d: `Изгибающий момент в опоре B в плоскости ${pl}Oz.` });
+    }
     const kC2 = M.key(dpos2);
     const ch2 = M.shaftCheck(rep, { sb: M.steelSb('45', dbur2).sb, n: O.nz, beta: O.betaSh, Kri: O.Kri, wMode: O.wKey, secs: [
       { id: 'C', title: 'Сечение C — под ступицей червячного колеса (шпоночный паз)', d: dpos2, M: MC2, T: K2.TII, Tsym: 'T_{II}', kind: 'key', key: kC2 },
