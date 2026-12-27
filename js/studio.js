@@ -92,7 +92,6 @@
     }
     $('#f-load').insertAdjacentHTML('afterend', '<small class="st-only st-format">Доли момента и времени. Пары разделяйте знаком «;».</small>');
     updateResults(P, R);
-    animateGears(head);
   }
 
   function updateResults(P, R) {
@@ -168,52 +167,6 @@
       [{strokeDashoffset: 100 - prevEfficiency}, {strokeDashoffset: 100 - percent}],
       {duration: 840, easing: 'cubic-bezier(.22,1,.32,1)'});
     prevEfficiency = percent;
-  }
-
-  // Спрайт подгружается только при первом наведении, в покое остаётся статичный WebP.
-  let atlas;
-  function animateGears(head) {
-    const gears = head.querySelector('.st-gears');
-    let target = 0, pos = 0, frame = 0, raf = 0, last = 0;
-    function tick(time) {
-      raf = 0;
-      if (!head.isConnected || !atlas?.naturalWidth) return;
-      const active = document.documentElement.dataset.style === 'studio' && canMove();
-      if (!active) target = pos = 0;
-      const dt = Math.min(32, time - last);
-      last = time;
-      pos += Math.sign(target - pos) * Math.min(dt / 12, Math.abs(target - pos) * (1 - Math.exp(-dt / 74)));
-      const current = Math.round(pos);
-      if (current !== frame) {
-        const ctx = gears.getContext('2d');
-        const { width: w, height: h } = gears;
-        // 7 × 6 кадров. Вырезаем в исходном разрешении без округления позиции на экране.
-        ctx.clearRect(0, 0, w, h);
-        if (current) ctx.drawImage(atlas, current % 7 * w, Math.floor(current / 7) * h, w, h, 0, 0, w, h);
-        gears.classList.toggle('st-spinning', current !== 0);
-        frame = current;
-      }
-      if (Math.abs(target - pos) > .05) play();
-    }
-    const play = () => { if (!raf) raf = requestAnimationFrame(tick); };
-    head.addEventListener('pointermove', e => {
-      if (!canMove() || document.documentElement.dataset.style !== 'studio') return;
-      if (!atlas) {
-        atlas = new Image();
-        atlas.src = 'img/studio-gears-motion.webp';
-      }
-      if (!atlas.complete) atlas.onload = play;
-      const box = head.getBoundingClientRect();
-      const x = (e.clientX - box.left) / box.width;
-      target = Math.min(41, Math.max(0, 41 * (x - .1) / .86));
-      head.style.setProperty('--beam', (x * 100) + '%');
-      play();
-    });
-    head.addEventListener('pointerleave', () => {
-      target = 0;
-      head.style.removeProperty('--beam');
-      play();
-    });
   }
 
   function render(S, go, edited = false) {

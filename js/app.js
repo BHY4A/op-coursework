@@ -40,12 +40,15 @@
     if (S.skipAuto) { S.skipAuto = false; return; }
     clearTimeout(autoTimer);
     const run = () => {
+      autoTimer = null;
       if (!S.P || !S.T) return;
       if (!lsSet(KEY.auto, { name: 'Автосохранение', at: Date.now(), mo: S.R && S.R.motor ? S.R.motor.type : '', tab: S.tab, P: S.P, T: S.T })) return;
       const row = $('#slot-auto'); if (row) { row.outerHTML = autoRowHtml(); bindAuto(); }
     };
     if (now) run(); else autoTimer = setTimeout(run, 1200);
   }
+  // При быстром переходе к другой утилите записываем только ожидающие изменения.
+  window.addEventListener('pagehide', () => { if (autoTimer !== null) autoSave(true); });
   const defP = (P) => TC.defaults(P.listNo, { task: P.task, v: P.v });
   function fresh(listNo, task, v) { const P = TC.defaults(listNo, task ? { task, v } : null); return P; }
   function normP(p) {   // дополнить сохранённое состояние новыми опциями

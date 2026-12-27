@@ -9,6 +9,11 @@
   const active = () => root.dataset.style === 'studio';
   const motion = () => !matchMedia('(prefers-reduced-motion: reduce)').matches;
   const icons = {
+    panel: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM9 4v16M5 8h1m-1 4h1',
+    time: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 6v6l4 2',
+    share: 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 4a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2',
+    book: 'M3 5q5-2 9 1 4-3 9-1v14q-5-2-9 1-4-3-9-1zM12 6v14',
+    theme: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 3v18',
     search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0Zm-2 5 6 6',
     data: 'M3 6h3m5 0h10M3 12h10m5 0h3M3 18h3m5 0h10M6 6a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Zm7 6a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Zm-7 6a2.5 2.5 0 1 0 5 0 2.5 2.5 0 1 0-5 0Z',
     motor: 'M5 7h12l2 3v7H5zM2 9v6m17-2h3M8 4h6M8 10v4m4-4v4m4-4v4M5 20h14',
@@ -119,12 +124,65 @@
     if (cmd === 'save') section('.set-saves');
     if (cmd === 'up') move($('#main'));
   }
+  // Запоминаем только идентификаторы разделов, без исходных данных расчёта.
+  const historyKey = app + '-studio-recent';
+  let recent = [], lastTab, lastVariant;
+  try {
+    const saved = JSON.parse(localStorage.getItem(historyKey));
+    if (Array.isArray(saved)) recent = saved.filter(v => typeof v === 'string').slice(0,4);
+  } catch {}
+  function trackPage() {
+    if (!active()) return;
+    const tab = $('#rail a[aria-current="page"]')?.dataset.tab;
+    if (!tab) return;
+    const variant = [$('#task-sel')?.value, $('#var-sel')?.selectedOptions[0]?.textContent].join('/');
+    if (tab !== lastTab) {
+      recent = [tab, ...recent.filter(id => id !== tab)].slice(0,4);
+      try { localStorage.setItem(historyKey, JSON.stringify(recent)); } catch {}
+    } else if (lastVariant !== variant && motion()) {
+      $('.sheet')?.classList.add('st-variant');
+      $('.var-box')?.animate([{scale:'.97'}, {scale:'1.025',offset:.45}, {scale:'1'}],
+        {duration:320, easing:'ease-out'});
+    }
+    lastVariant = variant;
+    lastTab = tab;
+  }
+  function sidebar() {
+    const toggle = document.createElement('button');
+    toggle.className = 'st-only icon-btn st-sidebar';
+    toggle.type = 'button';
+    toggle.innerHTML = icon('panel');
+    toggle.setAttribute('aria-controls','rail');
+    $('.brand').before(toggle);
+    const width = matchMedia('(min-width:1101px)');
+    let wide = false;
+    try { wide = localStorage.getItem('suite-wide') === '1'; } catch {}
+    function update() {
+      const hide = active() && width.matches && !root.classList.contains('mdoc-on') && wide;
+      root.classList.toggle('st-wide',hide);
+      toggle.title = hide ? 'Показать боковую панель' : 'Скрыть боковую панель';
+      toggle.setAttribute('aria-expanded',String(!hide));
+      toggle.setAttribute('aria-label',toggle.title);
+    }
+    toggle.onclick = () => {
+      wide = !wide;
+      try { localStorage.setItem('suite-wide', wide ? '1' : '0'); } catch {}
+      update();
+    };
+    width.addEventListener('change', update);
+    window.addEventListener('suite:style', update);
+    window.addEventListener('storage', e => {
+      if (e.key === 'suite-wide') { wide = e.newValue === '1'; update(); }
+    });
+    new MutationObserver(update).observe(root,{attributes:true,attributeFilter:['class']});
+    update();
+  }
   // Поиск строится при открытии из доступных разделов, без копии текста расчётов.
   function search() {
     const trigger = document.createElement('button');
     trigger.type = 'button';
     trigger.className = 'st-only st-search';
-    trigger.title = 'Найти раздел или параметр (Ctrl + K)';
+    trigger.title = 'Найти раздел, параметр или действие (Ctrl + K)';
     trigger.setAttribute('aria-label', trigger.title);
     trigger.setAttribute('aria-keyshortcuts', 'Control+K Meta+K');
     trigger.innerHTML = icon('search') + '<span>Найти</span><kbd>Ctrl K</kbd>';
@@ -132,10 +190,12 @@
     const dialog = document.createElement('dialog');
     dialog.className = 'st-finder';
     dialog.setAttribute('aria-label','Поиск по утилите');
-    dialog.innerHTML = `<div class="st-query">${icon('search')}<input type="search" aria-label="Раздел или параметр" autocomplete="off" placeholder="Найти раздел или параметр" role="combobox" aria-controls="st-results" aria-expanded="true" autofocus><button type="button" aria-label="Закрыть">${icon('close')}</button></div>
+    dialog.innerHTML = `<div class="st-query">${icon('search')}<input type="search" aria-label="Раздел, параметр или действие" autocomplete="off" placeholder="Раздел, параметр или номер варианта" role="combobox" aria-controls="st-results" aria-expanded="true" autofocus><button type="button" aria-label="Закрыть">${icon('close')}</button></div>
+      <div class="st-shortcuts" role="group" aria-label="Быстрые действия"></div>
       <div id="st-results" role="listbox" aria-label="Результаты поиска"></div><footer>↑ ↓ Выбор <span>Enter Открыть</span><span>Esc Закрыть</span></footer>`;
     document.body.append(dialog);
-    const input = $('input',dialog), list = $('#st-results',dialog);
+    const input = $('input',dialog), list = $('#st-results',dialog), quick = $('.st-shortcuts',dialog);
+    const normalize = value => value.toLowerCase().replace(/ё/g,'е').replace(/\s+/g,' ').trim();
     let entries, shown, index;
     function select(i) {
       const n = shown.length;
@@ -149,13 +209,46 @@
       row.scrollIntoView({block:'nearest'});
     }
     function filter() {
-      const words = input.value.toLowerCase().trim().split(/\s+/);
-      shown = entries.filter(e => words.every(w => e.text.toLowerCase().includes(w)));
+      const query = normalize(input.value);
+      const words = query.split(' ');
+      quick.hidden = !!query;
+      shown = entries.filter(e => (!e.command || query) && words.every(w => e.key.includes(w)));
+      // Номер выбирается из текущего списка, с теми же ограничениями, что и в шапке.
+      const number = query.match(/^(?:№|вариант|номер)?\s*(\d{1,3})$/)?.[1];
+      if (number) {
+        const select = $('#var-sel');
+        const option = Array.from(select.options).find(o => !o.disabled && +o.value === +number);
+        if (option && !select.disabled) shown.unshift({
+          text: (project ? 'Вариант ' : '№ ') + option.textContent,
+          type: 'Перейти', glyph:'grid', run() {
+            if (select.value === option.value) return;
+            select.value = option.value;
+            select.dispatchEvent(new Event('change', {bubbles:true}));
+          }
+        });
+      }
+      const task = $('#task-sel');
+      if (task && query) {
+        const option = Array.from(task.options).find(o => !o.disabled &&
+          o.textContent === query.replace(/^задача\s*/, '').replace(',', '.'));
+        if (option) shown.unshift({
+          text: 'Задача ' + option.textContent + ' · ' + ecoTitles[option.value],
+          type: 'Перейти', glyph:'leaf', run() {
+            if (task.value === option.value) return;
+            task.value = option.value;
+            task.dispatchEvent(new Event('change', {bubbles:true}));
+          }
+        });
+      }
       list.replaceChildren();
       shown.forEach((e, i) => {
         const row = document.createElement('div');
         row.id='st-result-'+i; row.dataset.index=i; row.setAttribute('role','option');
-        row.textContent=e.text;
+        const text = document.createElement('span');
+        text.textContent = e.text;
+        if (e.glyph instanceof SVGElement) row.append(e.glyph.cloneNode(true));
+        else row.innerHTML = icon(e.glyph);
+        row.append(text);
         const hint = document.createElement('small'); hint.textContent=e.type; row.append(hint);
         list.append(row);
       });
@@ -164,13 +257,33 @@
     }
     function open() {
       entries = [];
-      const add = (text,type,run) => entries.push({text:text.trim().replace(/\s+/g,' '),type,run});
-      for (const a of all('#rail a[data-tab]:not([hidden])')) add($('.t',a).textContent,'Раздел',()=>a.click());
-      add('Отчёт и файлы Word','Документы',()=>section('.set-rep'));
-      add('Сохранения, экспорт и импорт','Данные',()=>section('.set-saves'));
+      quick.replaceChildren();
+      const add = (text,type,run,glyph='data',command=false) => entries.push({
+        text:text.trim().replace(/\s+/g,' '),key:normalize(text),type,run,glyph,command
+      });
+      const shortcut = (glyph, name, text, run) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.innerHTML = icon(glyph);
+        btn.append(name);
+        btn.title = text;
+        btn.onclick = () => { dialog.close(); run(); };
+        quick.append(btn);
+        add(text,'Действие',run,glyph,true);
+      };
+      shortcut('report','Отчёт','Отчёт и файлы Word',()=>section('.set-rep'));
+      shortcut('save','Сохранения','Сохранения, экспорт и импорт',()=>section('.set-saves'));
+      if ($('#mdoc-btn')) shortcut('book','Методичка','Методичка PDF',()=>$('#mdoc-btn').click());
+      shortcut('share','Ссылка','Скопировать ссылку на расчёт',()=>$('#share').click());
+      const links = all('#rail a[data-tab]:not([hidden])');
+      const previous = recent.slice(1).map(id => links.find(a => a.dataset.tab === id)).filter(Boolean).slice(0,2);
+      for (const a of [...previous,...links.filter(a=>!previous.includes(a))]) {
+        const was = previous.includes(a);
+        add($('.t',a).textContent, was ? 'Недавно' : 'Раздел',()=>a.click(),was ? 'time' : $('.st-icon',a) || 'grid');
+      }
       if (!project) {
-        add('Чертежи','КОМПАС',()=>$('#rail [data-st-action="drawings"]')?.click());
-        add('3D и разрезы','КОМПАС',()=>$('#rail [data-st-action="model"]')?.click());
+        add('Чертежи','КОМПАС',()=>$('#rail [data-st-action="drawings"]')?.click(),'grid');
+        add('3D и разрезы','КОМПАС',()=>$('#rail [data-st-action="model"]')?.click(),'blocks');
       }
       for (const h of all('#main .sheet-body h2')) add(h.textContent,'На листе',()=>move(h));
       for (const l of all('#main .data-page .fld label[for]')) {
@@ -179,6 +292,13 @@
         const name = $('.st-label', l)?.textContent || $('span', l)?.textContent || l.textContent;
         const symbol = $('.sym', l)?.textContent;
         add(symbol ? name + ' · ' + symbol : name,'Параметр',()=>move(field));
+      }
+      const panel = $('.st-sidebar');
+      if (panel.offsetWidth) add(panel.title,'Вид',()=>panel.click(),'panel');
+      add($('#theme').title,'Вид',()=>$('#theme').click(),'theme');
+      add('Все утилиты','Главная',()=>location.assign('../'),'grid');
+      for (const other of SUITE.APPS) if (other.id !== app) {
+        add(other.name,'Утилита',()=>location.assign('../' + other.id + '/'),'arrow');
       }
       input.value = ''; dialog.showModal(); input.focus(); filter();
     }
@@ -189,17 +309,20 @@
     input.oninput = filter;
     dialog.onkeydown = e => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {e.preventDefault();select(index+(e.key === 'ArrowDown'?1:-1));}
-      if (e.key === 'Enter' && e.target === input) {e.preventDefault();accept(index);}
+      if (e.key === 'Enter' && e.target === input && !e.isComposing) {e.preventDefault();accept(index);}
     };
     list.onclick = e => {const option=e.target.closest('[role=option]');if (option) accept(+option.dataset.index);};
     document.addEventListener('keydown', e => {
-      if (!active() || !(e.ctrlKey || e.metaKey) || e.code!=='KeyK' || e.altKey || e.shiftKey || $('.modal-back, dialog[open], [aria-modal=true]')) return;
+      if (!active() || !(e.ctrlKey || e.metaKey) || e.code!=='KeyK' || e.altKey || e.shiftKey) return;
+      if (dialog.open) { e.preventDefault(); dialog.close(); return; }
+      if ($('.modal-back, dialog[open], [aria-modal=true]')) return;
       e.preventDefault();open();
     });
     window.addEventListener('suite:style',()=>{ if (dialog.open) dialog.close(); });
   }
   function init() {
     if (!$('#main') || !$('#rail')) return;
+    sidebar();
     search();
     const theme=$('#theme');
     const describe = () => {
@@ -217,6 +340,7 @@
     function update() {
       navigation();
       cover();
+      trackPage();
     }
     new MutationObserver(update).observe($('#main'),{childList:true});
     new MutationObserver(navigation).observe($('#rail'),{childList:true});
