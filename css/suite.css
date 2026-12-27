@@ -309,6 +309,7 @@ details.adv > .in { padding: 0 14px 14px; border-top: 1px solid var(--line); }
 .opt + .opt { border-top: 1px solid var(--line); }
 .opt-t { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .opt-t b { font-weight: 600; font-size: 14.5px; }
+.set-rep .opt-t label { cursor: pointer; }
 .opt-t span { font-size: 12.5px; color: var(--muted); }
 .seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: var(--r); overflow: hidden; background: var(--sheet-2); }
 .seg button { border: 0; background: transparent; padding: 6px 12px; font: 500 13px/1.2 var(--f-body); color: var(--muted); cursor: pointer; white-space: nowrap; }
@@ -680,20 +681,23 @@ figure.fig .plot > * { animation: suite-fade .3s var(--ease) backwards; }
   .data-page .dsec.set[data-set]::before { position: static; display: inline-block; margin: 12px 0 -4px; }
 }
 
-/* Превью ПЗ с интервалами вокруг формул и отступом первой строки расшифровки. */
+/* превью настроек отчёта: номер формулы, интервал, рамка с основной надписью, шапка таблицы, сверка */
 .ex-paper .ex-math .katex-display { margin: 0; }
 .ex-paper .ex-math .katex { font-size: 1em; }
 .ex-paper.ex-eq { font-size: 14pt; line-height: 1.5; container: equation / inline-size; }
+.ex-paper.ex-eq.lh10 { line-height: 1; }
 .ex-paper.ex-eq table.ex-tt { font-size: inherit; line-height: 1.2; }
 .ex-paper.ex-eq table.ex-tt caption { text-align: left; margin-bottom: 4px; }
-.ex-paper.ex-eq .ex-math { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; position: relative; row-gap: .35em; margin: 1.5em 0; font-style: normal; }
+.ex-paper.ex-eq .ex-math { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; position: relative; row-gap: .35em; margin: .8em 0; font-style: normal; }
+.ex-paper.ex-eq .ex-math:not(:has(.ex-no)) { justify-content: flex-start; }
 .ex-paper.ex-eq .ex-math:has(.ex-no) { padding-inline: 2.2em; }
 .ex-paper.ex-eq p { text-align: left; }
 .ex-paper.ex-eq p .katex { font-size: 1em; }
 .ex-paper .ex-math .ex-no { float: right; }
 .ex-paper.ex-eq .ex-math .ex-no { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
 @container equation (max-width: 240px) {
-  .ex-paper.ex-eq .ex-math:has(.ex-no) { padding-left: 0; }
+  .ex-paper.ex-eq .ex-math:not(:has(.ex-no)) { justify-content: flex-start; }
+.ex-paper.ex-eq .ex-math:has(.ex-no) { padding-left: 0; }
   .ex-paper.ex-eq .ex-tt :is(td, th) { padding-inline: 2px; }
 }
 @media (max-width: 380px) {
@@ -703,14 +707,13 @@ figure.fig .plot > * { animation: suite-fade .3s var(--ease) backwards; }
 }
 .ex-paper.fs12 { font-size: 11.5px; }
 .ex-paper p.where { margin: 0; text-indent: 0; text-align: left; }
-.ex-paper.ex-eq p.where:not(.where + .where) { text-indent: 1.5em; }
 .ex-paper p.where + p.where { padding-left: 1.65em; }
 .ex-paper p.toc { text-indent: 0; text-align: left; margin: 0; }
 .ex-paper p.toc.off { color: #9aa5b1; text-decoration: line-through; }
 .ex-paper p.foot { text-indent: 0; text-align: center; font-size: 11px; margin: 8px 0 0; }
 .ex-paper.framed { border: 1.5px solid #1b232c; border-radius: 0; margin-left: 12px; padding-bottom: 0; }
-.ex-stamp { display: grid; grid-template-columns: 1fr 1fr 3fr 1fr; margin: 8px -14px 0 auto; width: 78%; border-top: 1.5px solid #1b232c; border-left: 1.5px solid #1b232c; font: 10px/1.4 var(--f-body); color: #1b232c; }
-.ex-stamp span { padding: 2px 4px; border-right: 1px solid #1b232c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ex-stamp { display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; margin: 8px -14px 0; border-top: 1.5px solid #1b232c; text-align: center; font: 10px/1.4 var(--f-body); color: #1b232c; }
+.ex-stamp span { padding: 2px 4px; border-right: 1px solid #1b232c; overflow-wrap: anywhere; }
 .ex-stamp span:last-child { border-right: 0; }
 .ex-paper table.ex-tt { width: 100%; border-collapse: collapse; font-size: 12px; margin: 2px 0 4px; }
 .ex-paper table.ex-tt th, .ex-paper table.ex-tt td { border: 1px solid #1b232c; padding: 2px 5px; text-align: center; font-weight: 400; }

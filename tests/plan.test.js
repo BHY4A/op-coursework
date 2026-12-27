@@ -10,11 +10,7 @@ test('Одинаковые 14 пт для двух записок, отдель�
   // Настоящие таблицы, стили, переносы, номера и оглавление формирует DOCX.
   DOCX.Doc.prototype.htmlSegs = t => [{ t: String(t).replace(/<[^>]+>/g, '') }];
   DOCX.Doc.prototype.build = function (meta, sect) {
-    assert.equal(this.hf.length, 1);
-    assert.equal(this.hf[0].type, 'footer');
-    assert.match(this.hf[0].inner, /w:jc w:val="center".*?w:sz w:val="24".*? PAGE /s);
-    assert.match(this.sectPr(sect), /w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1701".*?<w:titlePg\/>/s);
-    return this.styles() + this.body.join('');
+    return this.styles() + this.body.join('') + this.sectPr(sect) + this.hf.map(h => h.inner).join('');
   };
   for (const no of [4, 11, 24]) {
     const P = params(TASKS_CALC, no), R = TASKS_CALC['task' + P.task](P);
@@ -24,9 +20,10 @@ test('Одинаковые 14 пт для двух записок, отдель�
       const math = [];
       const xml = await REPORT.build({
         S: { P, R }, F, D: DATA, png, codeDefault: () => 'ОП', measure: t => t.length * 6,
+        kompasFiles: () => [{ path: 'example.py', gen: () => 'pass' }],
         eqTex: it => [it.lhs, it.f, it.s, it.raw ?? it.v, it.u].filter(v => v != null && v !== '').join('='),
         omml: (t, inline, size) => { assert.equal(size, 28); math.push(t); return '<m:oMath/>'; }
-      }, 'all', { explain: true, ...options });
+      }, 'all', { explain: true, eqNum: true, ...options });
       // Знак равенства при переносе повторяется в начале продолжения.
       const joined = math.map((s, i) => i && math[i - 1].endsWith('=') && s.startsWith('=') ? s.slice(1) : s).join('');
       return { math: joined, xml };
@@ -43,11 +40,20 @@ test('Одинаковые 14 пт для двух записок, отдель�
       assert.match(xml, /<w:docDefaults>.*?<w:sz w:val="28"/);
       assert.match(xml, /w:styleId="Normal".*?w:line="360"/);
       assert.match(xml, /w:styleId="Normal".*?w:firstLine="709"/);
-      assert.match(xml, /АННОТАЦИЯ.*? NUMPAGES .*?Содержание/s);
+      assert.match(xml, /КУРСОВОЙ ПРОЕКТ.*?ЗАДАНИЕ.*?ЛИСТ НОРМОКОНТРОЛЕРА.*?Содержание/s);
+      assert.doesNotMatch(xml, /АННОТАЦИЯ/);
+      assert.match(xml, /<v:rect .*?margin-left:20mm;margin-top:5mm;width:185mm;height:287mm/);
+      assert.match(xml, /w:pgMar w:top="794" w:right="567" w:bottom="1474" w:left="1417"/);
+      assert.match(xml, / PAGEREF PZEnd /);
+      assert.match(xml, / SECTIONPAGES /);
+      assert.match(xml, /<w:textDirection w:val="btLr"/);
+      assert.equal((xml.match(/<w:pgNumType w:start="1"/g) || []).length, P.task === 1 ? 3 : 4);
+      const chapters = ['Введение', 'Расчётная часть', 'Заключение', 'Список литературы'];
+      assert.deepEqual(Array.from(xml.matchAll(/ TC "([^"]+)" /g), m => m[1]), chapters);
+      for (const title of ['Содержание', ...chapters]) assert.ok(xml.slice(xml.indexOf('<v:rect')).includes('>' + title + '</w:t>'));
       assert.match(xml, /w:styleId="Calculation".*?<w:basedOn w:val="Normal"/);
       assert.doesNotMatch(xml, /undefined|NaN|Infinity|\{fig:/);
-      assert.match(xml, /TOC \\o "1-2"/);
-      assert.match(xml, /Приложение А<.*?\(обязательное\)<.*?>Спецификации</s);
+      assert.match(xml, /TOC \\f C/);
       assert.equal((xml.match(/<w:drawing>/g) || []).length, Object.keys(png).length);
       const numbers = Array.from(xml.matchAll(/<w:t xml:space="preserve">\((\d+)\)<\/w:t>/g), m => +m[1]);
       const count = list.filter(it => it.k === 'eq' && (it.f || it.s)).length;
@@ -55,8 +61,8 @@ test('Одинаковые 14 пт для двух записок, отдель�
       const tables = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g).filter(t => t.includes('<m:oMathPara>') && t.includes('<w:t '));
       assert.equal(tables.length, count);
       for (const table of tables) {
-        assert.match(table, /w:top w:w="320"/);
-        assert.match(table, /w:bottom w:w="320"/);
+        assert.match(table, /w:top w:w="140"/);
+        assert.match(table, /w:bottom w:w="140"/);
         assert.doesNotMatch(table, /w:before="320"/);
         assert.equal(table.match(/<w:tc>/g).length, 2);
         assert.match(table, /<w:cantSplit\/>/);
@@ -66,19 +72,28 @@ test('Одинаковые 14 пт для двух записок, отдель�
       const paragraphs = xml.match(/<w:p>[\s\S]*?<\/w:p>/g);
       const display = paragraphs.filter(p => p.includes('<m:oMathPara>'));
       assert.ok(display.length >= count);
-      for (const p of display) {
-        assert.match(p, /<m:jc m:val="center"\/>/);
-        assert.doesNotMatch(p, /<w:t /);
-      }
+      for (const p of display) assert.doesNotMatch(p, /<w:t /);
       const where = paragraphs.filter(p => p.includes('>где<'));
       assert.ok(where.length > 0);
       for (const p of paragraphs.filter(p => p.includes('<m:oMath/>') && !p.includes('<m:oMathPara>'))) {
         assert.equal(p.match(/<m:oMath\/>/g).length, 1, 'каждое новое обозначение на своей строке');
       }
     }
-    const plain = await make({ eqNum: false, explain: false, where: false, line1: true, frame: true });
-    assert.match(plain.xml, />где</);
-    assert.match(plain.xml, />\(1\)<\/w:t>/);
+    for (const [result, short] of [[full, false], [compact, true]]) {
+      const without = await make({ compact: short, specs: false });
+      assert.equal(without.math, result.math);
+      assert.doesNotMatch(without.xml, /спецификац|PZEnd|SECTIONPAGES|w:textDirection|w:pgNumType/i);
+      assert.match(without.xml, / NUMPAGES /);
+      assert.equal((without.xml.match(/<w:sectPr>/g) || []).length, 6);
+      assert.match(without.xml, /<v:rect /);
+    }
+    const listing = await make({ listings: true, specs: false });
+    assert.match(listing.xml, / TC "Приложение А" .*?example\.py/s);
+    assert.doesNotMatch(listing.xml, /спецификац|Приложение Б/i);
+    const plain = await make({ eqNum: false, explain: false, where: false, line1: true, frame: false });
+    assert.doesNotMatch(plain.xml, />где<|>\(1\)<\/w:t>|<v:rect /);
+    assert.match(plain.xml, /w:styleId="Normal".*?w:line="240"/);
+    assert.match(plain.xml, /<m:jc m:val="left"\/>/);
     assert.match(plain.xml, /<m:oMathPara>/);
   }
 });

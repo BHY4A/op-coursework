@@ -119,7 +119,8 @@
           const style = it.lvl === 1 ? 'Heading1' : it.lvl === 3 ? 'Heading3' : 'Heading2';
           const top = String(it.no).split('.')[0];
           if (top !== st.sec) { st.sec = top; if (T.numSec) st.eq = st.tab = 0; }
-          doc.p(it.no + ' ' + it.t, { style, spacing: ii && items[ii - 1].k === 'h' ? { before: 0 } : undefined });
+          doc.p(it.no + ' ' + it.t, { style, toc: st.firstHeading, spacing: ii && items[ii - 1].k === 'h' ? { before: 0 } : undefined });
+          st.firstHeading = null;
           break;
         }
         case 'p': {
@@ -171,11 +172,11 @@
           if (!img) break;
           const n = st.figNums[it.id];
           if (!st.figRef.has(it.id)) doc.html(`${figLead(it)} представлена на рисунке ${n}.`.replace('представлена на рисунке', it.kind === 'beam' ? 'приведены на рисунке' : 'представлена на рисунке'), { keepNext: true });
-          const wmax = 16.5, hmax = doc.opt.compact ? 10.5 : 13;
+          const wmax = doc.textW() / 566.929, hmax = it.kind === 'layout' ? 16 : 13;
           let w = wmax, h = w * img.h / img.w; if (h > hmax) { h = hmax; w = h * img.w / img.h; }
-          if (it.kind === 'scheme' || it.kind === 'load') { w = Math.min(w, doc.opt.compact ? 12 : 14); h = w * img.h / img.w; }
+          if (it.kind === 'load') { w = Math.min(w, 12); h = w * img.h / img.w; }
           doc.image(img.data, 'png', w, h);
-          doc.p('Рисунок ' + n + ' – ' + plain(it.title).replace(/\.$/, ''), { style: 'Caption' });
+          doc.p('Рис. ' + n + ' ' + plain(it.title).replace(/\.$/, ''), { style: 'Caption' });
           break;
         }
       }
@@ -191,7 +192,7 @@
     return it.title;
   }
   function lead(doc, text) {
-    doc.html(text, { style: doc.opt.compact ? 'Calculation' : undefined, keepNext: true, keepLines: true,
+    doc.html(text, { style: doc.opt.compact ? 'Calculation' : undefined, indent: 0, align: 'left', keepNext: true, keepLines: true,
       spacing: { before: 0, after: 0 } });
   }
   function display(doc, ctx, tex, num = '', keepNext = false) {
@@ -211,9 +212,9 @@
       return;
     }
     const syms = T.where !== false ? symsIn(it.f || '', it.lhs).filter(k => !st.explained.has(k)) : [];
-    // В краткой версии буквенная запись и подстановка составляют одно уравнение.
-    // Каждое новое обозначение поясняется ниже, с собственной строки.
-    const separate = !doc.opt.compact && it.f && it.s && syms.length > 0;
+    // Вначале записываем зависимость, поясняем новые обозначения,
+    // затем показываем численную подстановку.
+    const separate = it.f && it.s && syms.length > 0;
     const symbolic = separate ? it.lhs + (it.cmp || '=') + ' ' + it.f : ctx.eqTex(it) + (it.bound || '');
     const consecutive = next && !next.web && next.k === 'eq' && (!next.d || T.explain === false);
     const end = consecutive ? ',' : '.';
@@ -224,14 +225,14 @@
       const [name, unit] = M().SYM[k], last = i === syms.length - 1;
       const term = ctx.omml(k, true, doc.opt.calcSize);
       const tail = ' – ' + name + (unit ? ', ' + unit : '') + (last ? '.' : ';');
-      const tab = doc.opt.indent + 600;
+      const tab = 600;
       const pre = i === 0 ? doc.runs([{ t: 'где' }, { tab: true }]) : '';
       doc.p({ xml: pre + term + doc.runs(tail) }, {
         style: 'Where', keepLines: true, keepNext: !last || separate,
-        tabs: [{ pos: tab }], left: tab, indent: i === 0 ? doc.opt.indent - tab : 0
+        tabs: [{ pos: tab }], left: tab, indent: i === 0 ? -tab : 0
       });
     });
-    if (separate) display(doc, ctx, ctx.eqTex({ ...it, f: '' }) + end);
+    if (separate) display(doc, ctx, ctx.eqTex({ ...it, f: '' }) + (it.bound || '') + end);
     for (const lhs of splitTop(it.lhs, '=')) st.explained.add(lhs.trim());
   }
 
@@ -256,7 +257,19 @@
       ' мин<sup>−1</sup> получено ' + ctx.F.fnum(nOut) + ' мин<sup>−1</sup>. Фактическое передаточное число привода составляет ' +
       ctx.F.fnum(uDrive) + '.';
     doc.html(st.text(result + (doc.opt.compact ? '' : ' Основные результаты:')), { keepNext: true });
-    if (!doc.opt.compact) (R.summary || []).forEach(([k, v], i, a) => doc.html('– ' + lc(k) + ' — ' + symHtml(v) + (i === a.length - 1 ? '.' : ';'), {}));
+    if (doc.opt.compact) {
+      const fmt = ctx.F.fnum;
+      doc.p(`Для привода выбран электродвигатель ${R.motor.type} мощностью ${fmt(R.motor.P)} кВт с частотой вращения ${R.motor.n} мин⁻¹.`);
+      if (P.task === 1) {
+        doc.p(`Внешний окружной модуль конической передачи составляет ${fmt(R.gC.mte)} мм. Для цилиндрической ступени приняты модуль ${fmt(R.gT.m)} мм и межосевое расстояние ${fmt(R.gT.aw)} мм.`);
+      } else {
+        const reducer = P.task === 3
+          ? `Для червячной пары приняты модуль ${fmt(R.g.m)} мм и межосевое расстояние ${fmt(R.g.aw)} мм.`
+          : `Межосевые расстояния быстроходной и тихоходной ступеней составляют ${fmt(R.gB.aw)} и ${fmt(R.gT.aw)} мм соответственно.`;
+        doc.p(reducer + ` От редуктора к рабочему органу вращение передаётся роликовой цепью ${R.chn.code}. Число зубьев ведущей звёздочки — ${R.chn.z1}, ведомой — ${R.chn.z2}.`);
+      }
+      if (R.cp?.code) doc.p('Валы двигателя и редуктора соединяет ' + lc(R.cp.code) + '.');
+    } else (R.summary || []).forEach(([k, v], i, a) => doc.html('– ' + lc(k) + ' — ' + symHtml(v) + (i === a.length - 1 ? '.' : ';'), {}));
     let bad = 0; for (const s of R.sections) for (const it of s.items) if (it.k === 'check' && !it.ok) bad++;
     doc.html(bad ? `Часть проверочных условий (${bad}) не выполняется — требуется корректировка размеров по замечаниям в соответствующих разделах.` : 'Все проверочные расчёты (контактная и изгибная выносливость передач, прочность валов, смятие шпонок, долговечность подшипников) выполняются, следовательно, принятые размеры и материалы обеспечивают работоспособность привода в течение заданного срока службы.');
   }
@@ -264,43 +277,10 @@
     const REFS = ctx.D.REFS;
     st.refs.forEach((k, i) => doc.p((i + 1) + '. ' + (REFS[k] || k), doc.opt.compact ? { keepLines: true } : {}));
   }
-  function specAppendix(doc, ctx, T, letter) {
-    const K = root.KOMPAS; if (!K) return false;
-    const sp = K.specs(ctx.S.R, ctx.S.P, T);
-    if (!sp.length) return false;
-    doc.p(`Приложение ${letter}`, { style: 'StructHead', spacing: { after: 0 } });
-    doc.p('(обязательное)', { align: 'center', indent: 0, keepNext: true });
-    doc.p('Спецификации', { align: 'center', indent: 0, keepNext: true, spacing: { before: 320, after: 320 } }, { b: true });
-    doc.p(sp.length === 1 ? 'Состав изделия приведён в таблице ' + letter + '.1.' :
-      'Состав изделий приведён в таблицах ' + letter + '.1–' + letter + '.' + sp.length + '.', { keepNext: true });
-    sp.forEach((s, i) => {
-      doc.p(`Таблица ${letter}.${i + 1} – Спецификация ${s.code} «${s.name}»`, { style: 'TableCaption' });
-      const rows = [];
-      s.sections.forEach(sec => {
-        rows.push(['', '', '', sec.title, '']);
-        for (const r of sec.items) rows.push([r.fmt || '', r.pos || '', r.code || '',
-          r.name + (r.note ? ' (' + r.note + ')' : ''), r.qty || '']);
-      });
-      // В записке графа «Зона» пуста, примечание помещается рядом с названием.
-      // Заголовки граф первой части длинной таблицы дублируем номерами на продолжении.
-      const head = ['Формат', 'Поз.', 'Обозначение', 'Наименование и примечание', 'Кол.'];
-      const opt = { cols: [1020, 630, 2950, 4074, 680], size: 24, keepTogether: true,
-        align: ['center', 'center', null, null, 'center'] };
-      if (rows.length <= 27) doc.table(head, rows, opt);
-      else {
-        const nums = head.map((_, n) => n + 1);
-        const cut = 24;
-        doc.table(head, [nums, ...rows.slice(0, cut)], { ...opt, openEnd: true, noGap: true });
-        doc.p(`Окончание таблицы ${letter}.${i + 1}`, { style: 'TableCaption', pageBreakBefore: true });
-        doc.table(nums, rows.slice(cut), opt);
-      }
-    });
-    return true;
-  }
   function listingAppendix(doc, ctx, T, letter) {
     const files = ctx.kompasFiles().filter(f => /\.py$/.test(f.path));
     if (!files.length) return false;
-    doc.p(`Приложение ${letter}`, { style: 'StructHead', spacing: { after: 0 } });
+    doc.p(`Приложение ${letter}`, { style: 'StructHead', toc: 'Приложение ' + letter, spacing: { after: 0 } });
     doc.p('(справочное)', { align: 'center', indent: 0 });
     doc.p('Макросы построения моделей и чертежей в КОМПАС-3D', { align: 'center', indent: 0, spacing: { after: 240 } }, { b: true });
     files.forEach((fl, i) => {
@@ -312,8 +292,8 @@
 
   async function build(ctx, part, T) {
     const compact = part === 'all' && T.compact !== false;
-    T = { ...T, eqNum: true, where: true, frame: false, line1: false };
-    const doc = new DOCX.Doc({ compact, codePlain: !!T.codePlain, headLine: T.headLine || 'single' });
+    T = { frame: true, eqNum: false, ...T };
+    const doc = new DOCX.Doc({ compact, line: T.line1 ? 240 : 360, codePlain: !!T.codePlain, headLine: T.headLine || 'single' });
     const R = ctx.S.R, P = ctx.S.P;
     const st = Ctx(ctx, T);
     const secs = compact ? root.REPORT_SHORT.sections(ctx, R.sections) : part === 'all' ? R.sections : R.sections.filter(s => s.tab === part);
@@ -322,44 +302,83 @@
       if (it.k === 'h') { const top = String(it.no).split('.')[0]; if (top !== sec) { sec = top; if (T.numSec) n = 0; } }
       else if (it.k === 'fig' && ctx.png[it.id]) st.figNums[it.id] = numFmt(T, sec, ++n);
     }
-    const code = (T.code || ctx.codeDefault()) + ' 00.00.00 ПЗ';
-    const hfMain = { ftr: { def: doc.addHF('footer', doc.footerNum()) }, titlePg: part === 'all', footerMm: 10 };
-    let finishAbstract;
-    if (part === 'all') {
+    const code = (T.code || ctx.codeDefault()) + '.00.00.00 ПЗ';
+    const all = part === 'all';
+    const specs = all && T.specs !== false && root.KOMPAS ? root.KOMPAS.specs(R, P, T) : [];
+    const si = root.KOMPAS && root.KOMPAS.stampInfo ? root.KOMPAS.stampInfo(T) : {};
+    const stamp = { code, dev: T.student || '', chk: T.teacher || '', norm: T.normo || '',
+      org: si.org || ('КНИТУ' + (T.group ? ' ' + T.group : '')), tc: si.tcontr, appr: si.utv,
+      lit: si.lit, date: si.dateDev, total: specs.length ? 'PAGEREF PZEnd' : 'NUMPAGES' };
+    const header = T.frame ? doc.addHF('header', doc.frameHeader()) : null;
+    const end = '<w:p><w:pPr><w:spacing w:after="0" w:line="20" w:lineRule="exact"/></w:pPr></w:p>';
+    const footer = inner => doc.addHF('footer', inner + end);
+    const margins = T.frame ? { left: 25, right: 10, top: 14, bottom: 26 } : doc.opt.margins;
+    let section, continuation;
+    // У каждой части собственный первый лист (форма 2). Остальные
+    // листы ПЗ используют общую форму 2а с тем же обозначением.
+    function start(name, spec) {
+      if (section) doc.sectionBreak(section);
+      doc.opt.margins = spec ? { left: 20, right: 5, top: 5, bottom: 20 } : margins;
+      if (!T.frame) {
+        const plain = doc.footerNum(spec ? name + '   ' + spec.code + '   ' : '');
+        section = { ftr: { def: doc.addHF('footer', plain) }, headerMm: 0, footerMm: spec ? 5 : 10, restart: !!spec };
+        return;
+      }
+      const data = spec ? { ...stamp, name, code: spec.code, total: 'SECTIONPAGES' } : { ...stamp, name };
+      if (!spec && !continuation) continuation = footer(doc.stamp2a(data));
+      section = { hdr: { def: header, first: header }, titlePg: true, restart: !!spec,
+        ftr: { def: spec ? footer(doc.stamp2a(data)) : continuation, first: footer(doc.stamp2(data)) },
+        headerMm: 0, footerMm: 5 - 20 / 56.6929 };
+    }
+    if (all) {
       const front = root.REPORT_FRONT;
       front.cover(doc, ctx, T, st, LOGO);
-      for (const page of [front.assignment, front.normcontrol, front.abstract]) {
-        doc.nextPage = true;
-        const finish = page(doc, ctx, T, st);
-        if (page === front.abstract) finishAbstract = finish;
-      }
-      doc.p('Содержание', { style: 'TocHead', pageBreakBefore: true });
-      const toc = [{ t: 'Введение', lvl: 1 }];
-      for (const s of secs) for (const it of s.items) if (it.k === 'h' && it.lvl !== 3) toc.push({ t: it.no + ' ' + it.t, lvl: it.lvl === 1 ? 1 : 2 });
-      toc.push({ t: 'Заключение', lvl: 1 }, { t: 'Список использованных источников', lvl: 1 }, { t: 'Приложение А', lvl: 1 });
-      if (T.listings) toc.push({ t: 'Приложение Б', lvl: 1 });
-      doc.toc(toc);
-      doc.p('Введение', { style: 'StructHead' });
+      doc.nextPage = true;
+      front.assignment(doc, ctx, T);
+      doc.nextPage = true;
+      front.normcontrol(doc, ctx, T);
+      doc.sectionBreak({ margins: doc.opt.margins });
+      start('Содержание');
+      doc.p('Содержание', { style: 'TocHead' });
+      const toc = ['Введение', 'Расчётная часть', 'Заключение', 'Список литературы'];
+      if (T.listings) toc.push('Приложение А');
+      doc.toc(toc.map(t => ({ t, lvl: 1 })));
+      start('Введение');
+      doc.p('Введение', { style: 'StructHead', toc: 'Введение' });
       intro(doc, ctx, st);
+      start('Расчётная часть');
+      st.firstHeading = 'Расчётная часть';
     } else {
+      start(PARTS[part] || 'Расчётная часть');
       doc.p(PARTS[part] || '', { style: 'TocHead' });
     }
     for (const s of secs) addItems(doc, s.items, ctx, T, st);
-    if (part === 'all') {
-      doc.p('Заключение', { style: 'StructHead' });
+    if (all) {
+      start('Заключение');
+      doc.p('Заключение', { style: 'StructHead', toc: 'Заключение' });
       conclusion(doc, ctx, st);
-      if (root.KOMPAS && root.KOMPAS.specs(R, P, T).length)
-        doc.p('Состав сборочных единиц приведён в приложении А.' + (T.listings ? ' Макросы построения моделей и чертежей приведены в приложении Б.' : ''));
-      doc.p('Список использованных источников', { style: 'StructHead', pageBreakBefore: true });
+      if (T.listings) doc.p('Макросы построения моделей и чертежей приведены в приложении А.');
+      start('Список литературы');
+      doc.p('Список литературы', { style: 'StructHead', toc: 'Список литературы' });
       refsList(doc, ctx, st);
-      specAppendix(doc, ctx, T, 'А');
-      if (T.listings) listingAppendix(doc, ctx, T, 'Б');
+      if (T.listings) {
+        start('Приложение А');
+        listingAppendix(doc, ctx, T, 'А');
+      }
+      // Спецификации — самостоятельные документы с собственной
+      // нумерацией листов. Счётчик листов ПЗ заканчивается перед ними.
+      if (specs.length) doc.raw('<w:bookmarkStart w:id="0" w:name="PZEnd"/><w:bookmarkEnd w:id="0"/>');
+      for (const spec of specs) {
+        start(spec.file === 'spec_privod.cdw' ? 'Привод' : spec.name, spec);
+        root.REPORT_SPEC.append(doc, spec);
+      }
+      // Иначе Word добавит после таблицы обычный абзац на новом листе.
+      if (specs.length) doc.raw(end);
     } else if (st.refs.length) {
       doc.p('Источники, на которые есть ссылки в разделе', { style: 'Heading2' });
       refsList(doc, ctx, st);
     }
-    if (finishAbstract) finishAbstract();
-    return doc.build({ title: 'Пояснительная записка ' + code, author: T.student || '', updateFields: part === 'all' }, hfMain);
+    return doc.build({ title: 'Пояснительная записка ' + code, author: T.student || '', updateFields: all }, section);
   }
   root.REPORT = { build, symsIn, fitMath };
 })(typeof window !== 'undefined' ? window : globalThis);
