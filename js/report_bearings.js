@@ -54,9 +54,12 @@
     function clampResults(items) {
       const c = R.clamp, key = c && c.key;
       if (!key) return null;
-      const result = [para('Для вала III принимаем больший момент при заданной и фактической частотах вращения зажима.')];
+      const actual = items.find(it => it.lhs === 'T_{III.ф}');
+      if (!actual || !Number.isFinite(actual.v)) return null;
+      const result = [para('При фактической частоте вращения зажима момент равен ' +
+        fnum(actual.v) + ' Н·м. Выбираем большую из двух нагрузок.')];
       for (const it of items) {
-        if (it.lhs === 'T_{III.ф}' || it.lhs === 'T_{III.max}') result.push({ ...it, d: '' });
+        if (it.lhs === 'T_{III.max}') result.push({ ...it, d: '' });
         if (it.lhs === 'd_{в3}') result.push({ ...it, d: 'Минимальный диаметр вала по кручению.' });
         if (it.lhs === '\\tau_{III}') {
           result.push(para('Диаметр концов вала ' + c.d + ' мм, под двумя втулками ' + c.D + ' мм. Изгиб от веса изделия не учитываем, так как масса и вылет не заданы.'));

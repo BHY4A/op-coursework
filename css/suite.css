@@ -680,14 +680,13 @@ figure.fig .plot > * { animation: suite-fade .3s var(--ease) backwards; }
   .data-page .dsec.set[data-set]::before { position: static; display: inline-block; margin: 12px 0 -4px; }
 }
 
-/* превью настроек отчёта: номер формулы, интервал, рамка с основной надписью, шапка таблицы, сверка */
+/* Превью ПЗ с интервалами вокруг формул и отступом первой строки расшифровки. */
 .ex-paper .ex-math .katex-display { margin: 0; }
 .ex-paper .ex-math .katex { font-size: 1em; }
 .ex-paper.ex-eq { font-size: 14pt; line-height: 1.5; container: equation / inline-size; }
-.ex-paper.ex-eq.lh10 { line-height: 1; }
 .ex-paper.ex-eq table.ex-tt { font-size: inherit; line-height: 1.2; }
 .ex-paper.ex-eq table.ex-tt caption { text-align: left; margin-bottom: 4px; }
-.ex-paper.ex-eq .ex-math { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; position: relative; row-gap: .35em; margin: .8em 0; font-style: normal; }
+.ex-paper.ex-eq .ex-math { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; position: relative; row-gap: .35em; margin: 1.5em 0; font-style: normal; }
 .ex-paper.ex-eq .ex-math:has(.ex-no) { padding-inline: 2.2em; }
 .ex-paper.ex-eq p { text-align: left; }
 .ex-paper.ex-eq p .katex { font-size: 1em; }
@@ -704,6 +703,7 @@ figure.fig .plot > * { animation: suite-fade .3s var(--ease) backwards; }
 }
 .ex-paper.fs12 { font-size: 11.5px; }
 .ex-paper p.where { margin: 0; text-indent: 0; text-align: left; }
+.ex-paper.ex-eq p.where:not(.where + .where) { text-indent: 1.5em; }
 .ex-paper p.where + p.where { padding-left: 1.65em; }
 .ex-paper p.toc { text-indent: 0; text-align: left; margin: 0; }
 .ex-paper p.toc.off { color: #9aa5b1; text-decoration: line-through; }

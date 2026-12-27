@@ -83,6 +83,10 @@
     return s ? '<w:pPr>' + s + '</w:pPr>' : '';
   };
   Doc.prototype.p = function (content, p, base) {
+    if (this.nextPage) {
+      p = { ...p, pageBreakBefore: true };
+      this.nextPage = false;
+    }
     const inner = typeof content === 'string' || Array.isArray(content) ? this.runs(content, base) : (content.xml || '');
     this.body.push(`<w:p>${this.pPr(p)}${inner}</w:p>`); return this;
   };
@@ -97,23 +101,24 @@
   };
   Doc.prototype.equation = function (expressions, num, keepNext) {
     const W = this.textW(), gutter = this.numberWidth(num);
-    const compact = this.opt.compact, gap = compact ? 28 : 100;
+    const compact = this.opt.compact, gap = 320;
     const paragraphs = expressions.map((om, i) => {
-      const first = i === 0, last = i === expressions.length - 1;
+      const last = i === expressions.length - 1;
       const pr = this.pPr({
         style: compact ? 'Calculation' : undefined,
         align: 'center', left: gutter, indent: 0, keepLines: true, keepNext: !last || keepNext,
-        spacing: { before: first ? gap : 0, after: last ? gap : 0, line: 240 }
+        spacing: { before: 0, after: 0, line: 240 }
       });
       return '<w:p>' + pr + '<m:oMathPara><m:oMathParaPr><m:jc m:val="center"/></m:oMathParaPr>' + om + '</m:oMathPara></w:p>';
     }).join('');
-    if (!num) return this.raw(paragraphs);
     const number = '<w:p>' + this.pPr({ align: 'right', keepNext, indent: 0, spacing: { line: 240 } }) +
       this.runs('(' + num + ')', { size: this.opt.calcSize }) + '</w:p>';
     const cell = (w, body) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/><w:vAlign w:val="center"/></w:tcPr>${body}</w:tc>`;
     const borders = ['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(k => `<w:${k} w:val="nil"/>`).join('');
-    return this.raw(`<w:tbl><w:tblPr><w:tblW w:w="${W}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
-      `<w:tblGrid><w:gridCol w:w="${W - gutter}"/><w:gridCol w:w="${gutter}"/></w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(W - gutter, paragraphs)}${cell(gutter, number)}</w:tr></w:tbl>`);
+    // В Word верхний интервал первого абзаца смещает только первую
+    // строку многострочного уравнения. Поля ячейки сдвигают весь блок.
+    return this.raw(`<w:tbl><w:tblPr><w:tblW w:w="${W}" w:type="dxa"/><w:tblBorders>${borders}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${gap}" w:type="dxa"/><w:left w:w="0" w:type="dxa"/><w:bottom w:w="${gap}" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+      `<w:tblGrid><w:gridCol w:w="${W - gutter}"/>${num ? '<w:gridCol w:w="' + gutter + '"/>' : ''}</w:tblGrid><w:tr><w:trPr><w:cantSplit/></w:trPr>${cell(W - gutter, paragraphs)}${num ? cell(gutter, number) : ''}</w:tr></w:tbl>`);
   };
   Doc.prototype.textW = function () { const m = this.opt.margins; return tw(210 - m.left - m.right); };
   /* таблица: head — массив строк/HTML, rows — массив массивов */
@@ -123,9 +128,9 @@
     const ncol = Math.max(head ? head.length : 0, ...rows.map(r => r.length));
     const cw = opt.cols || new Array(ncol).fill(Math.floor(W / ncol));
     const B = (v, sz) => `w:val="${v}" w:sz="${sz || 4}" w:space="0" w:color="000000"`;
-    const border = `<w:tblBorders><w:top ${B('single')}/><w:left ${B('single')}/><w:bottom ${B('single')}/><w:right ${B('single')}/><w:insideH ${B('single')}/><w:insideV ${B('single')}/></w:tblBorders>`;
+    const border = `<w:tblBorders><w:top ${B('single')}/><w:left ${B('single')}/><w:bottom ${B(opt.openEnd ? 'nil' : 'single')}/><w:right ${B('single')}/><w:insideH ${B('single')}/><w:insideV ${B('single')}/></w:tblBorders>`;
     let x = `<w:tbl><w:tblPr><w:tblW w:w="${cw.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:jc w:val="center"/>${border}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:left w:w="80" w:type="dxa"/><w:right w:w="80" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${cw.map(w => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`;
-    const size = opt.size || 24;
+    const size = opt.size || (ncol > 4 || rows.length > 6 ? 24 : 28);
     // линия под шапкой: ГОСТ 2.105 требует лишь отделить головку линией — по умолчанию обычная
     const hk = opt.headLine || this.opt.headLine || 'single';
     const hl = hk === 'double' ? B('double', 4) : hk === 'thick' ? B('single', 12) : '';
@@ -134,12 +139,14 @@
       const segs = isO ? null : this.htmlSegs(String(c === undefined || c === null ? '' : c));
       const content = segs ? this.runs(segs, { size }) : '';
       const al = hdr ? '<w:jc w:val="center"/>' : (opt.align && opt.align[k] ? `<w:jc w:val="${opt.align[k]}"/>` : '');
-      const para = isO ? `<w:p><w:pPr><w:pStyle w:val="TableText"/>${al}</w:pPr>${c.omml}</w:p>` : `<w:p><w:pPr><w:pStyle w:val="TableText"/>${al}</w:pPr>${content}</w:p>`;
+      // Небольшие таблицы переносим как единое целое, вместе с названием.
+      const pin = opt.keepTogether && !last || hdr ? '<w:keepNext/>' : '';
+      const para = isO ? `<w:p><w:pPr><w:pStyle w:val="TableText"/>${pin}${al}</w:pPr>${c.omml}</w:p>` : `<w:p><w:pPr><w:pStyle w:val="TableText"/>${pin}${al}</w:pPr>${content}</w:p>`;
       const bb = hdr && last && hl ? `<w:tcBorders><w:bottom ${hl}/></w:tcBorders>` : '';
       return `<w:tc><w:tcPr><w:tcW w:w="${cw[k]}" w:type="dxa"/>${bb}<w:vAlign w:val="center"/></w:tcPr>${para}</w:tc>`;
     };
     if (head) x += `<w:tr><w:trPr><w:tblHeader/><w:cantSplit/><w:trHeight w:val="${tw(5)}"/></w:trPr>${head.map((c, k) => cell(c, k, true, true)).join('')}</w:tr>`;
-    for (const r of rows) { const rr = r.slice(); while (rr.length < ncol) rr.push(''); x += `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${tw(opt.rowH || 5)}"/></w:trPr>${rr.map((c, k) => cell(c, k, false)).join('')}</w:tr>`; }
+    for (const r of rows) { const rr = r.slice(); while (rr.length < ncol) rr.push(''); x += `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${tw(opt.rowH || 5)}"/></w:trPr>${rr.map((c, k) => cell(c, k, false, r === rows[rows.length - 1])).join('')}</w:tr>`; }
     x += '</w:tbl>';
     this.body.push(x);
     if (!opt.noGap) this.p('', { spacing: this.opt.compact ? { line: 120, rule: 'exact' } : { line: 240 } });
@@ -157,7 +164,7 @@
   /* поле оглавления: Word обновит его при открытии (updateFields) */
   Doc.prototype.toc = function (entries) {
     const tabs = [{ val: 'right', leader: 'dot', pos: this.textW() }];
-    const pr = (lvl) => this.pPr({ style: 'TOC' + lvl, tabs, indent: 0, left: (lvl - 1) * 280 });
+    const pr = (lvl) => this.pPr({ style: 'TOC' + lvl, tabs, indent: this.opt.indent, left: 0 });
     let x = `<w:p>${pr(1)}<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> TOC \\o "1-2" \\h \\z \\u </w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
     entries.forEach((e, k) => {
       if (k > 0) x += `<w:p>${pr(e.lvl)}`;
@@ -168,71 +175,9 @@
     this.body.push(x); return this;
   };
 
-  /* ---------- колонтитулы, рамка, основная надпись ---------- */
+  /* ---------- колонтитулы и параметры листа ---------- */
   Doc.prototype.addHF = function (type, inner) { const id = 'rIdHF' + (this.hf.length + 1); this.hf.push({ id, type, file: `${type}${this.hf.length + 1}.xml`, inner }); return id; };
-  const cellP = (doc, txt, o) => {
-    o = o || {};
-    const size = o.size || 18, al = o.align || 'center';
-    const run = o.field ? doc.runs([{ field: o.field, t: o.t || '1', size }]) : doc.runs(String(txt || ''), { size, i: !!o.i, b: !!o.b });
-    return `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:left="0" w:right="0" w:firstLine="0"/><w:jc w:val="${al}"/></w:pPr>${run}</w:p>`;
-  };
-  /* таблица основной надписи: левую, правую и нижнюю линии даёт рамка листа — свои не рисуем, иначе две толстые линии
-     ложатся почти вплотную и выглядят двойной. grid — ширины колонок (мм), rows — [{h (мм), cells: [{span, vmerge: 'restart'|'cont', t, o, bTop...}]}] */
-  function stampTable(doc, grid, rows, indentMm) {
-    const thick = 'w:val="single" w:sz="12" w:space="0" w:color="000000"', thin = 'w:val="single" w:sz="4" w:space="0" w:color="000000"';
-    let x = `<w:tbl><w:tblPr><w:tblW w:w="${tw(grid.reduce((a, b) => a + b, 0))}" w:type="dxa"/><w:tblInd w:w="${tw(indentMm)}" w:type="dxa"/><w:tblBorders><w:top ${thick}/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH ${thin}/><w:insideV ${thick}/></w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="20" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="20" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${grid.map(g => `<w:gridCol w:w="${tw(g)}"/>`).join('')}</w:tblGrid>`;
-    for (const r of rows) {
-      x += `<w:tr><w:trPr><w:cantSplit/><w:trHeight w:val="${tw(r.h)}" w:hRule="exact"/></w:trPr>`;
-      let col = 0;
-      for (const c of r.cells) {
-        const span = c.span || 1, w = grid.slice(col, col + span).reduce((a, b) => a + b, 0);
-        col += span;
-        let pr = `<w:tcW w:w="${tw(w)}" w:type="dxa"/>`;
-        if (span > 1) pr += `<w:gridSpan w:val="${span}"/>`;
-        if (c.vmerge) pr += c.vmerge === 'restart' ? '<w:vMerge w:val="restart"/>' : '<w:vMerge/>';
-        if (c.thickBottom) pr += `<w:tcBorders><w:bottom ${thick}/></w:tcBorders>`;
-        pr += `<w:vAlign w:val="${c.valign || 'center'}"/>`;
-        x += `<w:tc><w:tcPr>${pr}</w:tcPr>${cellP(doc, c.t, c.o)}</w:tc>`;
-      }
-      x += '</w:tr>';
-    }
-    return x + '</w:tbl>';
-  }
-  /* форма 2 (первый лист текстового документа), 185×40 мм */
-  Doc.prototype.stamp2 = function (st) {
-    const g = [7, 10, 23, 15, 10, 70, 5, 5, 5, 15, 20];   // 185 мм
-    const s = (t, o) => ({ t, o: Object.assign({ size: 16 }, o || {}) });
-    const roleRow = (role, name, extra, date) => ({ h: 5, cells: [Object.assign({ span: 2 }, s(role, { align: 'left' })), s(name, { align: 'left' }), s(''), s(date || '', { size: 14 })].concat(extra) });
-    const lit = String(st.lit || 'У').slice(0, 3).padEnd(3, ' ').split('').map(ch => s(ch.trim()));
-    const rows = [
-      { h: 5, cells: [s(''), s(''), s(''), s(''), s(''), { span: 6, vmerge: 'restart', t: st.code, o: { size: 28 } }] },
-      { h: 5, cells: [s(''), s(''), s(''), s(''), s(''), { span: 6, vmerge: 'cont' }] },
-      { h: 5, cells: [s('Изм.'), s('Лист'), s('№ докум.'), s('Подп.'), s('Дата'), { span: 6, vmerge: 'cont' }] },
-      roleRow('Разраб.', st.dev, [{ vmerge: 'restart', t: st.name, o: { size: 24 } }, { span: 3, t: 'Лит.', o: { size: 16 } }, s('Лист'), s('Листов')], st.date),
-      roleRow('Пров.', st.chk, [{ vmerge: 'cont' }].concat(lit, [{ t: '', o: { field: 'PAGE', size: 16 } }, { t: '', o: { field: 'NUMPAGES', size: 16 } }])),
-      roleRow('Т. контр.', st.tc || '', [{ vmerge: 'cont' }, { span: 5, vmerge: 'restart', t: st.org, o: { size: 24 } }]),
-      roleRow('Н. контр.', st.norm, [{ vmerge: 'cont' }, { span: 5, vmerge: 'cont' }]),
-      roleRow('Утв.', st.appr || '', [{ vmerge: 'cont' }, { span: 5, vmerge: 'cont' }])
-    ];
-    return stampTable(this, g, rows, -(this.opt.margins.left - 20));
-  };
-  /* форма 2а (последующие листы), 185×15 мм */
-  Doc.prototype.stamp2a = function (st) {
-    const g = [7, 10, 23, 15, 10, 110, 10];
-    const s = (t, o) => ({ t, o: Object.assign({ size: 16 }, o || {}) });
-    const rows = [
-      { h: 5, cells: [s(''), s(''), s(''), s(''), s(''), { vmerge: 'restart', t: st.code, o: { size: 28 } }, s('Лист')] },
-      { h: 5, cells: [s(''), s(''), s(''), s(''), s(''), { vmerge: 'cont' }, { vmerge: 'restart', t: '', o: { field: 'PAGE', size: 22 } }] },
-      { h: 5, cells: [s('Изм.'), s('Лист'), s('№ докум.'), s('Подп.'), s('Дата'), { vmerge: 'cont' }, { vmerge: 'cont' }] }
-    ];
-    return stampTable(this, g, rows, -(this.opt.margins.left - 20));
-  };
-  /* рамка листа (20 мм слева, 5 мм с остальных сторон) — фигура VML в верхнем колонтитуле */
-  Doc.prototype.frameHeader = function () {
-    const id = ++this.shapeId;
-    return `<w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/></w:pPr><w:r><w:pict><v:rect id="frame${id}" o:spid="_x0000_s${1024 + id}" style="position:absolute;margin-left:20mm;margin-top:5mm;width:185mm;height:287mm;z-index:-251657216;mso-position-horizontal-relative:page;mso-position-vertical-relative:page" filled="f" strokecolor="black" strokeweight="1.5pt"/></w:pict></w:r></w:p>`;
-  };
-  Doc.prototype.footerNum = function () { return `<w:p><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr>${this.runs([{ field: 'PAGE', t: '2', size: 22 }])}</w:p>`; };
+  Doc.prototype.footerNum = function () { return `<w:p><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr>${this.runs([{ field: 'PAGE', t: '2', size: 24 }])}</w:p>`; };
   /* разрыв раздела: sect = { hdr: {def, first}, ftr: {def, first}, titlePg, footerMm, margins } */
   Doc.prototype.sectPr = function (o) {
     o = o || {};
@@ -252,18 +197,18 @@
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="${o.font}" w:eastAsia="${o.font}" w:hAnsi="${o.font}" w:cs="${o.font}"/><w:sz w:val="${o.size}"/><w:szCs w:val="${o.size}"/><w:lang w:val="ru-RU" w:eastAsia="en-US" w:bidi="ar-SA"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/><w:pPr><w:widowControl/><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="both"/></w:pPr></w:style>
-${hd('Heading1', 'heading 1', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 60 : 360}" w:line="${o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/><w:caps/>')}
-${hd('Heading2', 'heading 2', 1, `<w:spacing w:before="${o.compact ? 120 : 360}" w:after="${o.compact ? 60 : 360}" w:line="${o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
-${hd('Heading3', 'heading 3', 2, `<w:spacing w:before="${o.compact ? 120 : 240}" w:after="${o.compact ? 60 : 240}" w:line="${o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
-${hd('StructHead', 'Struct Heading', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="${o.compact ? 120 : 360}"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, '<w:b/><w:bCs/>')}
-<w:style w:type="paragraph" w:customStyle="1" w:styleId="TocHead"><w:name w:val="Toc Heading Plain"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="360"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/></w:rPr></w:style>
-<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="toc 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:line="240" w:lineRule="auto"/><w:ind w:left="280" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="TOC3"><w:name w:val="toc 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:ind w:left="560" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepLines/><w:spacing w:before="${o.compact ? 60 : 120}" w:after="${o.compact ? 80 : 240}" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr></w:style>
-<w:style w:type="paragraph" w:customStyle="1" w:styleId="TableCaption"><w:name w:val="Table Caption"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:keepLines/><w:spacing w:before="${o.compact ? 100 : 240}" w:after="60" w:line="${o.line}" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
+${hd('Heading1', 'heading 1', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="320" w:line="${o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
+${hd('Heading2', 'heading 2', 1, `<w:spacing w:before="640" w:after="320" w:line="${o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
+${hd('Heading3', 'heading 3', 2, `<w:spacing w:before="640" w:after="320" w:line="${o.line}"/><w:ind w:firstLine="${o.indent}"/><w:jc w:val="left"/>`, '<w:b/><w:bCs/>')}
+${hd('StructHead', 'Struct Heading', 0, `<w:pageBreakBefore/><w:spacing w:before="0" w:after="320"/><w:ind w:firstLine="0"/><w:jc w:val="center"/>`, '<w:b/><w:bCs/><w:caps/>')}
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="TocHead"><w:name w:val="Toc Heading Plain"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="320"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr><w:rPr><w:b/><w:bCs/><w:caps/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC1"><w:name w:val="toc 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:line="360" w:lineRule="auto"/><w:ind w:firstLine="709"/><w:jc w:val="left"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC2"><w:name w:val="toc 2"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:spacing w:line="360" w:lineRule="auto"/><w:ind w:firstLine="709"/><w:jc w:val="left"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="TOC3"><w:name w:val="toc 3"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:pPr><w:ind w:firstLine="709"/><w:jc w:val="left"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:styleId="Caption"><w:name w:val="caption"/><w:basedOn w:val="Normal"/><w:qFormat/><w:pPr><w:keepLines/><w:suppressAutoHyphens/><w:spacing w:before="80" w:after="320" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="center"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="TableCaption"><w:name w:val="Table Caption"/><w:basedOn w:val="Normal"/><w:pPr><w:keepNext/><w:keepLines/><w:suppressAutoHyphens/><w:spacing w:before="0" w:after="80" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="TableText"><w:name w:val="Table Text"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr><w:rPr><w:sz w:val="24"/><w:szCs w:val="24"/></w:rPr></w:style>
-<w:style w:type="paragraph" w:customStyle="1" w:styleId="Calculation"><w:name w:val="Calculation"/><w:basedOn w:val="Normal"/><w:pPr><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
+<w:style w:type="paragraph" w:customStyle="1" w:styleId="Calculation"><w:name w:val="Calculation"/><w:basedOn w:val="Normal"/><w:pPr></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="Where"><w:name w:val="Where"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="${o.line}" w:lineRule="auto"/><w:ind w:left="0" w:firstLine="0"/><w:jc w:val="left"/></w:pPr></w:style>
 <w:style w:type="paragraph" w:customStyle="1" w:styleId="Code"><w:name w:val="Code"/><w:basedOn w:val="Normal"/><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/><w:ind w:firstLine="0"/><w:jc w:val="left"/></w:pPr><w:rPr>${o.codePlain ? '<w:sz w:val="24"/><w:szCs w:val="24"/>' : '<w:rFonts w:ascii="Courier New" w:hAnsi="Courier New" w:cs="Courier New"/><w:sz w:val="20"/><w:szCs w:val="20"/>'}</w:rPr></w:style>
 <w:style w:type="table" w:default="1" w:styleId="TableNormal"><w:name w:val="Normal Table"/><w:tblPr><w:tblInd w:w="0" w:type="dxa"/><w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>

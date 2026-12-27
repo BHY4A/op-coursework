@@ -9,7 +9,13 @@ test('Одинаковые 14 пт для двух записок, отдель�
   // Перехватываем данные перед преобразованием в MathML и упаковкой ZIP.
   // Настоящие таблицы, стили, переносы, номера и оглавление формирует DOCX.
   DOCX.Doc.prototype.htmlSegs = t => [{ t: String(t).replace(/<[^>]+>/g, '') }];
-  DOCX.Doc.prototype.build = function () { return this.styles() + this.body.join(''); };
+  DOCX.Doc.prototype.build = function (meta, sect) {
+    assert.equal(this.hf.length, 1);
+    assert.equal(this.hf[0].type, 'footer');
+    assert.match(this.hf[0].inner, /w:jc w:val="center".*?w:sz w:val="24".*? PAGE /s);
+    assert.match(this.sectPr(sect), /w:pgMar w:top="1134" w:right="850" w:bottom="1134" w:left="1701".*?<w:titlePg\/>/s);
+    return this.styles() + this.body.join('');
+  };
   for (const no of [4, 11, 24]) {
     const P = params(TASKS_CALC, no), R = TASKS_CALC['task' + P.task](P);
     const items = R.sections.flatMap(s => s.items).filter(it => !it.web);
@@ -36,17 +42,22 @@ test('Одинаковые 14 пт для двух записок, отдель�
       const { xml } = result;
       assert.match(xml, /<w:docDefaults>.*?<w:sz w:val="28"/);
       assert.match(xml, /w:styleId="Normal".*?w:line="360"/);
+      assert.match(xml, /w:styleId="Normal".*?w:firstLine="709"/);
+      assert.match(xml, /АННОТАЦИЯ.*? NUMPAGES .*?Содержание/s);
       assert.match(xml, /w:styleId="Calculation".*?<w:basedOn w:val="Normal"/);
       assert.doesNotMatch(xml, /undefined|NaN|Infinity|\{fig:/);
       assert.match(xml, /TOC \\o "1-2"/);
-      assert.match(xml, /Приложение А Спецификации/);
+      assert.match(xml, /Приложение А<.*?\(обязательное\)<.*?>Спецификации</s);
       assert.equal((xml.match(/<w:drawing>/g) || []).length, Object.keys(png).length);
       const numbers = Array.from(xml.matchAll(/<w:t xml:space="preserve">\((\d+)\)<\/w:t>/g), m => +m[1]);
       const count = list.filter(it => it.k === 'eq' && (it.f || it.s)).length;
       assert.deepEqual(numbers, Array.from({ length: count }, (_, i) => i + 1));
-      const tables = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g).filter(t => t.includes('<m:oMathPara>'));
+      const tables = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g).filter(t => t.includes('<m:oMathPara>') && t.includes('<w:t '));
       assert.equal(tables.length, count);
       for (const table of tables) {
+        assert.match(table, /w:top w:w="320"/);
+        assert.match(table, /w:bottom w:w="320"/);
+        assert.doesNotMatch(table, /w:before="320"/);
         assert.equal(table.match(/<w:tc>/g).length, 2);
         assert.match(table, /<w:cantSplit\/>/);
         assert.match(table, /<w:jc w:val="right"\/>/);
@@ -54,7 +65,7 @@ test('Одинаковые 14 пт для двух записок, отдель�
       }
       const paragraphs = xml.match(/<w:p>[\s\S]*?<\/w:p>/g);
       const display = paragraphs.filter(p => p.includes('<m:oMathPara>'));
-      assert.ok(display.length > count);
+      assert.ok(display.length >= count);
       for (const p of display) {
         assert.match(p, /<m:jc m:val="center"\/>/);
         assert.doesNotMatch(p, /<w:t /);
@@ -65,8 +76,9 @@ test('Одинаковые 14 пт для двух записок, отдель�
         assert.equal(p.match(/<m:oMath\/>/g).length, 1, 'каждое новое обозначение на своей строке');
       }
     }
-    const plain = await make({ eqNum: false, explain: false, where: false });
-    assert.doesNotMatch(plain.xml, />где<|>\(\d+\)<\/w:t>/);
+    const plain = await make({ eqNum: false, explain: false, where: false, line1: true, frame: true });
+    assert.match(plain.xml, />где</);
+    assert.match(plain.xml, />\(1\)<\/w:t>/);
     assert.match(plain.xml, /<m:oMathPara>/);
   }
 });

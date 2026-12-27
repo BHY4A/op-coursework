@@ -76,11 +76,14 @@
         const before = items.slice(0, items.indexOf(fig));
         for (const q of before) {
           if (q.k === 'p' && /^Реакции опор в /.test(q.t)) continue;
-          if (!first && (q.lhs?.startsWith('R_{') || q.k === 'check' && q.tex.startsWith('\\Sigma'))) continue;
+          // Вторую плоскость рассчитываем тем же способом, обе приводим в таблице.
+          if (q.lhs?.startsWith('R_{') && (!first || !['R_{Bx}', 'R_{Ax}'].includes(q.lhs))) continue;
+          if (!first && q.k === 'check' && q.tex.startsWith('\\Sigma')) continue;
           if (q.k === 'check' && q.ok) continue;
           out.push(q.k === 'eq' ? short(q) : q);
         }
-        if (!first) out.push(...reactions(beam.B, before));
+        if (first) out.push(para('В плоскости y реакции найдены из тех же условий равновесия.'));
+        out.push(...reactions(beam.B, before));
         out.push(fig);
         for (const q of items.slice(items.indexOf(fig) + 1, start)) {
           if (q.k === 'eq') out.push(short(q));
